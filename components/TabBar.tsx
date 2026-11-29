@@ -24,6 +24,15 @@ const AIcon = {
   userPlus: svg(<><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c.8-3.5 3.4-5.5 6.5-5.5 1.6 0 3 .5 4.1 1.4" /><path d="M19 14v6M16 17h6" /></>),
 };
 
+const DocsIcon = (s: number) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" />
+    <path d="M3.5 9h17M8 4.5v-2M16 4.5v-2" />
+    <rect x="6.5" y="12" width="5" height="4.5" rx="1" />
+    <path d="M14 12.5h3.5M14 15.5h3.5" />
+  </svg>
+);
+
 type Tab = { key: string; path: string; icon: IconFn; label: string };
 
 const TABS: Tab[] = [
@@ -36,6 +45,7 @@ const TABS: Tab[] = [
   { key: "errorsearch", path: "/error-search", icon: AIcon.search, label: "에러검색" },
   { key: "manual",     path: "/manual",     icon: Icon.zap,       label: "매뉴얼" },
   { key: "quote",      path: "/quote",      icon: Icon.fileText,  label: "견적서" },
+  { key: "docs", path: "/docs", icon: DocsIcon, label: "각종서류" },
   { key: "myleave",    path: "/my-leave",   icon: AIcon.calendar, label: "휴가신청" },
 ];
 
@@ -55,7 +65,7 @@ const ADMIN_PATH_OVERRIDE: Record<string, string> = {
 // 관리자 사이드바 그룹 구성 (key만 나열 — 순서/묶음 자유롭게 수정)
 const SIDE_GROUPS: { title: string; keys: string[] }[] = [
   { title: "운영",      keys: ["home", "inspection", "inspect", "fault", "errorsearch"] },
-  { title: "현장 관리", keys: ["sites", "quote", "material"] },
+  { title: "현장 관리", keys: ["sites", "quote", "material", "docs"] },
   { title: "팀 관리",   keys: ["members", "leave", "team"] },
   { title: "자료",      keys: ["manual"] },
 ];
@@ -364,7 +374,7 @@ function AdminSidebar({ active }: { active: string }) {
 const BAR_LEFT  = ["home", "sites"];
 const BAR_RIGHT = ["inspection"];
 const BAR_CENTER = "fault";
-const MORE_KEYS = ["inspect", "errorsearch", "material", "manual", "quote", "myleave", "leave"];
+const MORE_KEYS = ["inspect", "errorsearch", "material", "manual", "quote", "myleave", "leave", "docs"];
 const FAULT_RED = "#ef4444";
 
 // ★ 하단바 스타일 선택: "indicator" (B · 옆으로 밀어서 전체 메뉴) | "center" (C · 가운데 고장접수)

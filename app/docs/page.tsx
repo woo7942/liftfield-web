@@ -1,0 +1,683 @@
+'use client';
+
+/* 각종서류 — 자재교체 사진철 / 고장처리 보고서
+   저장은 서버가 아니라 "내 PC"(브라우저 IndexedDB) 로만 합니다.
+   저장함도 사진철 / 보고서 두 개로 분리되어 있습니다. */
+
+import React, { useState, useRef, useEffect } from 'react';
+import DocsSheet, { pageCount } from '@/components/docs/DocsSheet';
+import {
+  loadDocs, saveDoc, removeDoc, loadProfile, readImage,
+  autoFileName, docTitle, DOC_TYPES, emptyDoc, todayStr, docNoOf,
+  DEF_LABELS, uid, type Doc, type Photo,
+} from '@/lib/docs-store';
+import { exportDocPDF } from '@/lib/docs-pdf';
+import './docs.css';
+
+/* ───────── 공통 입력 ───────── */
+function Field({ label, value, onChange, placeholder, type = 'text', span }: any) {
+  return (
+    <label className="fd" style={span ? { gridColumn: 'span ' + span } : undefined}>
+      <span className="fd-l">{label}</span>
+      <input className="fd-i" type={type} value={value || ''} placeholder={placeholder || ''}
+        onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+function Area({ label, value, onChange, placeholder, rows = 3 }: any) {
+  return (
+    <label className="fd">
+      <span className="fd-l">{label}</span>
+      <textarea className="fd-i fd-t" rows={rows} value={value || ''} placeholder={placeholder || ''}
+        onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+const FIT_LABEL: Record<string, string> = { cover: '칸 채우기', contain: '전체 보기' };
+const POS_MAP: Record<string, string> = { top: '50% 0%', mid: '50% 50%', bottom: '50% 100%' };
+const POS_ORDER = ['top', 'mid', 'bottom'];
+const POS_KR: Record<string, string> = { top: '위', mid: '가운데', bottom: '아래' };
+const posKey = (pos?: string) => (pos && pos.includes('0%') ? 'top' : pos && pos.includes('100%') ? 'bottom' : 'mid');
+
+/* ───────── 사진 칸 ───────── */
+function PhotoCell({ p, onPick, onChange, onClear, compact }: any) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [drag, setDrag] = useState(false);
+  const pk = posKey(p.pos);
+  return (
+    <figure className={'pc' + (compact ? ' compact' : '') + (drag ? ' drag' : '')}>
+      <figcaption>
+        <input className="pc-l" value={p.label || ''} placeholder="칸 이름"
+          onChange={(e) => onChange({ label: e.target.value })} />
+      </figcaption>
+      <div className="pc-ph"
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault(); setDrag(false);
+          if (e.dataTransfer.files?.length) onPick(e.dataTransfer.files);
+        }}>
+        {p.src ? (
+          <>
+            <img src={p.src} alt="" draggable={false}
+              style={{ objectFit: p.fit || 'cover', objectPosition: p.pos || '50% 50%' }} />
+            <div className="pc-ov" onClick={(e) => e.stopPropagation()}>
+              <button type="button" onClick={() => onChange({ fit: (p.fit || 'cover') === 'cover' ? 'contain' : 'cover' })}>
+                {FIT_LABEL[p.fit || 'cover']}
+              </button>
+              <button type="button" onClick={() => onChange({ pos: POS_MAP[POS_ORDER[(POS_ORDER.indexOf(pk) + 1) % 3]] })}>
+                위치 {POS_KR[pk]}
+              </button>
+              <button type="button" className="x" onClick={onClear} title="사진 지우기">✕</button>
+            </div>
+          </>
+        ) : (
+          <div className="pc-empty">
+            <span className="plus">+</span>
+            <span className="t">사진 넣기</span>
+            <span className="s">클릭 · 끌어놓기</span>
+          </div>
+        )}
+      </div>
+      <input ref={inputRef} type="file" accept="image/*" multiple hidden
+        onChange={(e) => { if (e.target.files?.length) onPick(e.target.files); e.target.value = ''; }} />
+    </figure>
+  );
+}
+
+/* ───────── 미리보기 ───────── */
+function Preview({ doc }: { doc: Doc }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(430);
+  useEffect(() => {
+    if (!boxRef.current) return;
+    const ro = new ResizeObserver(() => setW(Math.min(560, boxRef.current!.clientWidth)));
+    ro.observe(boxRef.current);
+    return () => ro.disconnect();
+  }, []);
+  const scale = Math.max(0.2, (w - 2) / 794);
+  return (
+    <div className="pv" ref={boxRef}>
+      <div className="pv-inner"><DocsSheet doc={doc} scale={scale} /></div>
+    </div>
+  );
+}
+
+/* ───────── 에디터 ───────── */
+function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) {
+  const isReport = doc.type === 'report';
+  const photos: Photo[] = doc.photos || [];
+  const bulkRef = useRef<HTMLInputElement>(null);
+  const [mobileTab, setMobileTab] = useState<'form' | 'preview'>('form');
+
+  const set = (k: string, v: any) => onChange({ ...doc, [k]: v, docNo: '' });
+
+  const pickInto = async (idx: number, files: FileList) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    const next = photos.slice();
+    let cursor = idx;
+    for (const f of list) {
+      try {
+        const src = await readImage(f);
+        if (cursor < next.length) next[cursor] = { ...next[cursor], src };
+        else next.push({ label: DEF_LABELS[next.length % 4] || '사진', src, fit: 'cover', pos: '50% 50%' });
+        cursor++;
+      } catch (e) {}
+    }
+    onChange({ ...doc, photos: next });
+  };
+
+  const bulkAdd = async (files: FileList) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    const next = photos.slice();
+    for (const f of list) {
+      try {
+        const src = await readImage(f);
+        const empty = next.findIndex((p) => !p.src);
+        if (empty >= 0) next[empty] = { ...next[empty], src };
+        else next.push({ label: '추가 사진', src, fit: 'cover', pos: '50% 50%' });
+      } catch (e) {}
+    }
+    onChange({ ...doc, photos: next });
+  };
+
+  const addPage = () => {
+    const next = photos.slice();
+    for (let i = 0; i < 4; i++) next.push({ label: DEF_LABELS[i], src: '', fit: 'cover', pos: '50% 50%' });
+    onChange({ ...doc, photos: next });
+  };
+  const removePage = () => {
+    if (photos.length <= 4) return;
+    onChange({ ...doc, photos: photos.slice(0, photos.length - 4) });
+  };
+
+  const pages = pageCount(doc);
+  const fileName = autoFileName(doc, 'pdf');
+
+  return (
+    <div className="ed">
+      <div className={'ed-form' + (mobileTab === 'preview' ? ' hide-m' : '')}>
+        <div className="ed-head">
+          <div>
+            <div className="ed-kind">{DOC_TYPES[doc.type as 'photo' | 'report'].label}</div>
+            <h2 className="ed-title">
+              {doc.site || '현장명'}
+              <span className="sep">·</span>
+              {[doc.dong && doc.dong + '동', doc.ho && doc.ho + '호기'].filter(Boolean).join(' ') || '동/호기'}
+            </h2>
+          </div>
+          <div className="ed-head-r">
+            <button className="btn ghost sm" onClick={onPrint}>PDF로 저장</button>
+            <button className="btn pri sm" onClick={onSave} disabled={saving}>
+              {saving ? '저장 중…' : `${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}
+            </button>
+          </div>
+        </div>
+
+        {savedAt && <div className="ed-saved">{DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장됨 · {savedAt}</div>}
+
+        <section className="card">
+          <div className="card-h"><h3>기본 정보</h3><div className="sp" /><span className="hint">앞장에 인쇄되는 항목</span></div>
+          <div className="card-b">
+            <div className="fg">
+              <Field label="현장명" value={doc.site} onChange={(v: string) => set('site', v)} placeholder="예: ○○아파트" span={2} />
+              <Field label="동" value={doc.dong} onChange={(v: string) => set('dong', v)} placeholder="101" />
+              <Field label="호기" value={doc.ho} onChange={(v: string) => set('ho', v)} placeholder="1" />
+              <Field label="교체 자재" value={doc.part} onChange={(v: string) => set('part', v)} placeholder="예: 도어머신" span={2} />
+              <Field label={isReport ? '처리 날짜' : '교체 날짜'} value={doc.date} onChange={(v: string) => set('date', v)} type="date" span={2} />
+              {isReport && <Field label="접수 일시" value={doc.receivedAt} onChange={(v: string) => set('receivedAt', v)} placeholder="예: 2026-09-12 09:40" span={2} />}
+              {isReport && <Field label="처리 일시" value={doc.doneAt} onChange={(v: string) => set('doneAt', v)} placeholder="예: 2026-09-12 12:10" />}
+            </div>
+            {!isReport && (
+              <div style={{ marginTop: 12 }}>
+                <Area label="교체 사유" value={doc.reason} onChange={(v: string) => set('reason', v)} rows={2} placeholder="예: 마모로 인한 구동 불량" />
+              </div>
+            )}
+            <div className="docno-line">
+              문서번호 <b>{docNoOf(doc)}</b> <span>· 날짜와 동/호기로 자동 생성</span>
+            </div>
+          </div>
+        </section>
+
+        {isReport && (
+          <section className="card">
+            <div className="card-h"><h3>고장 처리 내용</h3><div className="sp" /><span className="hint">보고서 본문</span></div>
+            <div className="card-b fg-col">
+              <Area label="1. 고장 증상" value={doc.symptom} onChange={(v: string) => set('symptom', v)} rows={3} />
+              <Area label="2. 원인 분석" value={doc.cause} onChange={(v: string) => set('cause', v)} rows={3} />
+              <Area label="3. 조치 내용" value={doc.action} onChange={(v: string) => set('action', v)} rows={4} />
+              <Area label="4. 소요 자재" value={doc.parts} onChange={(v: string) => set('parts', v)} rows={2} placeholder="예: 도어머신 1SET" />
+            </div>
+          </section>
+        )}
+
+        <section className="card">
+          <div className="card-h">
+            <h3>사진</h3><div className="sp" />
+            <span className="hint">{photos.filter((p) => p.src).length}장 · {pages - (isReport ? 0 : 1)}면</span>
+            <button className="btn ghost sm" onClick={() => bulkRef.current?.click()}>여러 장 넣기</button>
+            {!isReport && <button className="btn ghost sm" onClick={addPage}>+ 면 추가</button>}
+            {!isReport && photos.length > 4 && <button className="btn ghost sm" onClick={removePage}>마지막 면 삭제</button>}
+          </div>
+          <div className="card-b">
+            <div className={'photo-grid' + (isReport ? ' r2' : '')}>
+              {photos.slice(0, isReport ? 2 : photos.length).map((p, i) => (
+                <PhotoCell key={i} p={p} compact={isReport}
+                  onPick={(files: FileList) => pickInto(i, files)}
+                  onChange={(patch: any) => {
+                    const next = photos.slice();
+                    next[i] = { ...next[i], ...patch };
+                    onChange({ ...doc, photos: next });
+                  }}
+                  onClear={() => {
+                    const next = photos.slice();
+                    next[i] = { ...next[i], src: '' };
+                    onChange({ ...doc, photos: next });
+                  }} />
+              ))}
+            </div>
+            <p className="photo-tip">
+              사진은 칸 크기에 맞춰 자동으로 조정됩니다. 잘리는 부분이 어색하면 사진에 마우스를 올려 <b>칸 채우기 / 전체 보기</b>와 <b>위치</b>를 바꿔보세요.
+              {!isReport && ' 한 면에 4장씩 들어가고, 5장부터는 다음 면으로 넘어갑니다.'}
+            </p>
+            <input ref={bulkRef} type="file" accept="image/*" multiple hidden
+              onChange={(e) => { if (e.target.files?.length) bulkAdd(e.target.files); e.target.value = ''; }} />
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-h"><h3>서명 · 저장 정보</h3><div className="sp" /><span className="hint">파일명은 자동</span></div>
+          <div className="card-b">
+            <div className="fg">
+              <Field label="작성자" value={doc.author} onChange={(v: string) => set('author', v)} placeholder="예: 홍길동" />
+              <Field label="직책" value={doc.authorTitle} onChange={(v: string) => set('authorTitle', v)} placeholder="예: 대리" />
+              {isReport && <Field label="확인자" value={doc.checker} onChange={(v: string) => set('checker', v)} placeholder="예: 김철수 과장" />}
+              <Field label="회사명(상단 표기)" value={doc.company} onChange={(v: string) => set('company', v)} placeholder="예: ○○엘리베이터" span={2} />
+            </div>
+            <div className="fname">
+              <span className="fname-k">저장 파일명</span>
+              <code className="fname-v">{fileName}</code>
+            </div>
+          </div>
+        </section>
+
+        <div className="ed-bottom">
+          <button className="btn ghost" onClick={onPrint}>PDF로 저장</button>
+          <button className="btn pri" onClick={onSave} disabled={saving}>{saving ? '저장 중…' : `${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}</button>
+        </div>
+      </div>
+
+      <aside className={'ed-pv' + (mobileTab === 'form' ? ' hide-m' : '')}>
+        <div className="pv-bar">
+          <span className="pv-t">A4 미리보기</span>
+          <span className="pv-n">{pages}장</span>
+        </div>
+        <Preview doc={doc} />
+        <div className="pv-note">PDF 저장 결과와 동일한 배치입니다.</div>
+      </aside>
+
+      <div className="ed-mtab">
+        <button className={mobileTab === 'form' ? 'on' : ''} onClick={() => setMobileTab('form')}>입력</button>
+        <button className={mobileTab === 'preview' ? 'on' : ''} onClick={() => setMobileTab('preview')}>미리보기</button>
+      </div>
+    </div>
+  );
+}
+
+/* ───────── 일괄 작성 ───────── */
+function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
+  const [base, setBase] = useState<any>({
+    type: initialType || 'photo', site: '', date: todayStr(),
+    company: profile.company, author: profile.author, authorTitle: profile.authorTitle,
+  });
+  const [rows, setRows] = useState([
+    { dong: '', ho: '', part: '', reason: '' },
+    { dong: '', ho: '', part: '', reason: '' },
+  ]);
+  const [shared, setShared] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const upRef = useRef<HTMLInputElement>(null);
+
+  const setRow = (i: number, k: string, v: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const valid = rows.filter((r) => r.dong || r.ho || r.part);
+
+  const addPhotos = async (files: FileList) => {
+    const out = shared.slice();
+    for (const f of Array.from(files).filter((x) => x.type.startsWith('image/'))) {
+      try { out.push(await readImage(f)); } catch (e) {}
+    }
+    setShared(out);
+  };
+
+  const run = async () => {
+    if (!valid.length) { notify('동/호기나 자재를 한 줄 이상 입력해 주세요.'); return; }
+    setSaving(true);
+    const made: Doc[] = [];
+    for (const r of valid) {
+      const d = emptyDoc(base.type, profile);
+      Object.assign(d, {
+        site: base.site, company: base.company, author: base.author, authorTitle: base.authorTitle,
+        dong: r.dong, ho: r.ho, part: r.part, reason: r.reason, date: base.date,
+      });
+      d.docNo = docNoOf(d);
+      if (base.type === 'photo') {
+        d.photos = DEF_LABELS.map((l: string, k: number) => ({ label: l, src: shared[k] || '', fit: 'cover', pos: '50% 50%' }));
+      } else {
+        d.photos = [
+          { label: '고장 부위', src: shared[0] || '', fit: 'cover', pos: '50% 50%' },
+          { label: '조치 후', src: shared[1] || '', fit: 'cover', pos: '50% 50%' },
+        ];
+        d.symptom = r.reason;
+      }
+      await saveDoc(d);
+      made.push(d);
+    }
+    setSaving(false);
+    notify(`${made.length}건을 저장했습니다.`);
+    onDone(made);
+  };
+
+  return (
+    <>
+      <div className="phead">
+        <div>
+          <button className="back" onClick={onCancel}>‹ 각종서류 목록</button>
+          <h1>여러 건 한 번에</h1>
+          <p>같은 현장에서 여러 호기를 교체했을 때, 줄마다 서류가 하나씩 만들어집니다.</p>
+        </div>
+        <div className="phead-r">
+          <button className="btn ghost" onClick={onCancel}>취소</button>
+          <button className="btn pri" onClick={run} disabled={saving}>{saving ? '만드는 중…' : `${valid.length}건 만들기`}</button>
+        </div>
+      </div>
+
+      <section className="card">
+        <div className="card-h"><h3>공통 정보</h3><div className="sp" /><span className="hint">모든 줄에 똑같이 들어갑니다</span></div>
+        <div className="card-b">
+          <div className="fg">
+            <label className="fd">
+              <span className="fd-l">서류 종류</span>
+              <select className="fd-i" value={base.type} onChange={(e) => setBase({ ...base, type: e.target.value })}>
+                <option value="photo">자재교체 사진철</option>
+                <option value="report">고장처리 보고서</option>
+              </select>
+            </label>
+            <Field label="현장명" value={base.site} onChange={(v: string) => setBase({ ...base, site: v })} placeholder="예: ○○아파트" span={2} />
+            <Field label="날짜" value={base.date} onChange={(v: string) => setBase({ ...base, date: v })} type="date" />
+            <Field label="작성자" value={base.author} onChange={(v: string) => setBase({ ...base, author: v })} placeholder="예: 홍길동" />
+            <Field label="직책" value={base.authorTitle} onChange={(v: string) => setBase({ ...base, authorTitle: v })} placeholder="예: 대리" />
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-h">
+          <h3>호기 목록</h3><div className="sp" />
+          <span className="hint">{valid.length}건</span>
+          <button className="btn ghost sm" onClick={() => setRows([...rows, { dong: '', ho: '', part: '', reason: '' }])}>+ 줄 추가</button>
+        </div>
+        <div className="card-b">
+          <div className="batch-head"><span>동</span><span>호기</span><span>교체 자재</span><span>사유 / 증상</span><span /></div>
+          {rows.map((r, i) => (
+            <div className="batch-row" key={i}>
+              <input className="fd-i" value={r.dong} onChange={(e) => setRow(i, 'dong', e.target.value)} placeholder="101" />
+              <input className="fd-i" value={r.ho} onChange={(e) => setRow(i, 'ho', e.target.value)} placeholder="1" />
+              <input className="fd-i" value={r.part} onChange={(e) => setRow(i, 'part', e.target.value)} placeholder="도어머신" />
+              <input className="fd-i" value={r.reason} onChange={(e) => setRow(i, 'reason', e.target.value)} placeholder="예: 개폐 불량" />
+              <button className="rm" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : rows)} title="줄 삭제">✕</button>
+            </div>
+          ))}
+          <p className="photo-tip">줄마다 문서번호가 <b>날짜-동</b> 형식으로 자동 생성되고, 파일명은 <b>현장_동호기_자재_날짜.pdf</b>로 저장됩니다.</p>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-h">
+          <h3>공통 사진</h3><div className="sp" />
+          <span className="hint">{shared.length}장 · 모든 문서에 같은 사진이 들어갑니다</span>
+          <button className="btn ghost sm" onClick={() => upRef.current?.click()}>사진 넣기</button>
+        </div>
+        <div className="card-b">
+          <div className="shared-strip">
+            {[0, 1, 2, 3].map((i) => (
+              <div className="sh" key={i}>
+                <span className="sh-l">{DEF_LABELS[i]}</span>
+                <div className="sh-ph" onClick={() => upRef.current?.click()}>
+                  {shared[i] ? <img src={shared[i]} alt="" /> : <span>+</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <input ref={upRef} type="file" accept="image/*" multiple hidden
+            onChange={(e) => { if (e.target.files?.length) addPhotos(e.target.files); e.target.value = ''; }} />
+          <p className="photo-tip">사진 없이도 서류는 만들어지고, 나중에 각 문서를 열어 사진만 채워 넣을 수 있습니다.</p>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/* ───────── 페이지 ───────── */
+export default function DocsPage() {
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'edit' | 'batch'>('list');
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [tab, setTab] = useState<'photo' | 'report'>('photo');
+  const [batchType, setBatchType] = useState<'photo' | 'report'>('photo');
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState('');
+  const [busy, setBusy] = useState('');
+  const [toast, setToast] = useState('');
+  const [q, setQ] = useState('');
+  const [month, setMonth] = useState('');
+  const [printTarget, setPrintTarget] = useState<Doc | null>(null);
+  const [profile] = useState(() => (typeof window === 'undefined' ? { company: '', author: '', authorTitle: '' } : loadProfile()));
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const notify = (m: string) => {
+    setToast(m);
+    window.setTimeout(() => setToast(''), 2800);
+  };
+
+  useEffect(() => { (async () => { setDocs(await loadDocs()); setLoading(false); })(); }, []);
+  const refresh = async () => setDocs(await loadDocs());
+
+  const ofType = (t: string) => docs.filter((d) => d.type === t);
+  const thisMonth = new Date().toISOString().slice(0, 7);
+
+  const newDoc = (t: 'photo' | 'report') => {
+    setTab(t);
+    setDoc(emptyDoc(t, profile));
+    setSavedAt('');
+    setView('edit');
+  };
+
+  const save = async () => {
+    if (!doc) return;
+    setSaving(true);
+    const stamped: Doc = { ...doc, updatedAt: new Date().toISOString(), docNo: docNoOf(doc) };
+    await saveDoc(stamped);
+    setDoc(stamped);
+    await refresh();
+    setSaving(false);
+    setTab(stamped.type);
+    setSavedAt(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+    notify(`${DOC_TYPES[stamped.type as 'photo' | 'report'].saveLabel}에 저장했습니다 · ` + autoFileName(stamped, 'pdf'));
+  };
+
+  const del = async (d: Doc) => {
+    if (!window.confirm(`"${docTitle(d)}" 서류를 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`)) return;
+    await removeDoc(d.id, d.type);
+    await refresh();
+    if (doc && doc.id === d.id) { setDoc(null); setView('list'); }
+    notify('삭제했습니다.');
+  };
+
+  const print = async (d?: Doc) => {
+    const target = d || doc;
+    if (!target) return;
+    setBusy('PDF 만드는 중…');
+    setPrintTarget(target);
+    await new Promise((r) => setTimeout(r, 280));
+    try {
+      const name = await exportDocPDF(target);
+      notify('PDF 저장 완료 · ' + name);
+    } catch (e) {
+      console.warn(e);
+      notify('PDF 생성에 실패했습니다. 브라우저 인쇄(Ctrl+P)를 이용해 주세요.');
+    }
+    setBusy('');
+  };
+
+  const exportBackup = () => {
+    const blob = new Blob([JSON.stringify({ v: 2, exportedAt: new Date().toISOString(), docs }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `각종서류_백업_${todayStr()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    notify('백업 파일을 내려받았습니다.');
+  };
+
+  const importBackup = async (files: FileList) => {
+    const f = files[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      const list = Array.isArray(data) ? data : data.docs || [];
+      if (!list.length) { notify('가져올 서류가 없습니다.'); return; }
+      for (const d of list) { d.id = d.id || uid(); await saveDoc(d); }
+      await refresh();
+      notify(`${list.length}건을 가져왔습니다.`);
+    } catch (e) {
+      notify('백업 파일을 읽지 못했습니다.');
+    }
+  };
+
+  const shown = ofType(tab).filter((d) => {
+    if (month && !(d.updatedAt || '').startsWith(month)) return false;
+    if (q) {
+      const hay = [d.site, d.dong, d.ho, d.part, d.reason, d.author, d.symptom].join(' ');
+      if (!hay.includes(q.trim())) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+
+  const meta = DOC_TYPES[tab];
+  const printing = printTarget || doc;
+
+  return (
+    <div className="docsRoot">
+      {loading ? (
+        <div className="loading">불러오는 중…</div>
+      ) : view === 'list' ? (
+        <main className="main">
+          <div className="phead">
+            <div>
+              <h1>각종서류</h1>
+              <p>자재교체 사진철과 고장처리 보고서를 <b>저장함을 나누어</b> 내 PC에 보관합니다. 서버로 올라가지 않습니다.</p>
+            </div>
+            <div className="phead-r">
+              <button className="btn ghost" onClick={() => fileRef.current?.click()}>가져오기</button>
+              <button className="btn ghost" onClick={exportBackup}>백업</button>
+              <button className="btn ghost" onClick={() => { setBatchType(tab); setView('batch'); }}>여러 건 한 번에</button>
+            </div>
+          </div>
+
+          <div className="binrow">
+            {(['photo', 'report'] as const).map((k) => {
+              const on = tab === k;
+              const n = ofType(k).length;
+              const recent = ofType(k).slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+              return (
+                <button key={k} className={'bin' + (on ? ' on' : '')} onClick={() => setTab(k)}>
+                  <div className="bin-top">
+                    <span className={'tag ' + (k === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[k].short}</span>
+                    <b>{DOC_TYPES[k].saveLabel}</b>
+                    <em>{n}</em>
+                  </div>
+                  <div className="bin-sub">{DOC_TYPES[k].desc}</div>
+                  <div className="bin-mini">
+                    <span>이번 달 {ofType(k).filter((d) => (d.updatedAt || '').startsWith(thisMonth)).length}건</span>
+                    <span>최근 {recent ? String(recent.updatedAt || '').slice(0, 10) : '—'}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="sectionhead">
+            <h2>{meta.label} <span>{ofType(tab).length}건</span></h2>
+            <div className="sp" />
+            <input className="inp" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+            {month && <button className="btn ghost sm" onClick={() => setMonth('')}>전체 기간</button>}
+            <input className="inp search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="현장명·동·호기·자재 검색" />
+            <button className="btn pri" onClick={() => newDoc(tab)}>{meta.short} 만들기</button>
+          </div>
+
+          {ofType(tab).length === 0 ? (
+            <div className="emptybox">
+              <b>{meta.saveLabel}이 비어 있습니다</b>
+              <p>{meta.desc}</p>
+              <div className="eb-btns">
+                <button className="btn pri" onClick={() => newDoc(tab)}>{meta.short} 만들기</button>
+                <button className="btn ghost" onClick={() => { setBatchType(tab); setView('batch'); }}>여러 건 한 번에</button>
+              </div>
+            </div>
+          ) : shown.length === 0 ? (
+            <div className="emptybox sm"><b>조건에 맞는 서류가 없습니다</b></div>
+          ) : (
+            <>
+              <div className="tablewrap desk-only">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>서류</th><th>현장</th><th>동/호기</th><th>자재 · 사유</th><th>날짜</th><th className="r">사진</th><th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((d) => (
+                      <tr key={d.id} onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
+                        <td>
+                          <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].short}</span>
+                          <div className="cellsub">{String(d.updatedAt || '').slice(0, 10)} 저장</div>
+                        </td>
+                        <td className="strong">{d.site || '—'}</td>
+                        <td>{[d.dong && d.dong + '동', d.ho && d.ho + '호기'].filter(Boolean).join(' ') || '—'}</td>
+                        <td className="wrap">
+                          <b>{d.part || '—'}</b>
+                          {d.reason && <span>{d.reason}</span>}
+                          {d.type === 'report' && d.symptom && <span>{d.symptom}</span>}
+                        </td>
+                        <td className="mono">{d.date || '—'}</td>
+                        <td className="r mono">{(d.photos || []).filter((p) => p.src).length}</td>
+                        <td className="r" onClick={(e) => e.stopPropagation()}>
+                          <button className="btn tiny" onClick={() => print(d)}>PDF</button>
+                          <button className="btn tiny danger" onClick={() => del(d)}>삭제</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="cardlist mob-only">
+                {shown.map((d) => (
+                  <div className="dcard" key={d.id} onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
+                    <div className="dcard-top">
+                      <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].short}</span>
+                      <b>{d.site || '—'}</b>
+                      <span className="mono dim">{[d.dong && d.dong + '동', d.ho && d.ho + '호기'].filter(Boolean).join(' ')}</span>
+                    </div>
+                    <div className="dcard-mid">{d.part || '—'}{d.reason ? ' · ' + d.reason : ''}</div>
+                    <div className="dcard-bot">
+                      <span className="mono">{d.date}</span>
+                      <span>{autoFileName(d, 'pdf')}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="store-note">
+            <b>저장 위치</b> 이 브라우저(내 PC)의 로컬 저장소 · IndexedDB.<br />
+            사진철과 보고서는 <b>서로 다른 저장함</b>에 들어가고, 다른 PC·브라우저와 자동으로 공유되지 않습니다. 보관용은 목록의 <b>PDF</b>로 내려받아 두세요.
+          </div>
+        </main>
+      ) : view === 'batch' ? (
+        <main className="main">
+          <Batch profile={profile} initialType={batchType} notify={notify}
+            onCancel={() => setView('list')}
+            onDone={async (made: Doc[]) => {
+              await refresh();
+              if (made.length === 1) { setDoc(made[0]); setSavedAt(''); setView('edit'); }
+              else { setTab((made[0]?.type || 'photo') as any); setView('list'); }
+            }} />
+        </main>
+      ) : (
+        <main className="main editor-main">
+          <button className="back" onClick={() => setView('list')}>‹ 각종서류 목록</button>
+          {doc && (
+            <Editor doc={doc} onChange={setDoc} onSave={save} saving={saving} savedAt={savedAt}
+              onPrint={() => print()} busy={busy} />
+          )}
+        </main>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+      {busy && <div className="pdfbusy">{busy}</div>}
+
+      <input ref={fileRef} type="file" accept=".json,application/json" hidden
+        onChange={(e) => { if (e.target.files?.length) importBackup(e.target.files); e.target.value = ''; }} />
+
+      {/* PDF/인쇄 전용 (화면 밖) */}
+      <div id="docs-printroot" aria-hidden="true" data-doc={printing ? printing.id || 'tmp' : ''}>
+        {printing && <DocsSheet doc={printing} scale={1} />}
+      </div>
+    </div>
+  );
+}
