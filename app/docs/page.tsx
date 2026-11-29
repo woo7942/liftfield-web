@@ -421,6 +421,62 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
 }
 
 /* ───────── 페이지 ───────── */
+/* [lf-docs-bin-menu] 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
+function DocsTools({ open, setOpen, onImport, onBackup, onBatch, batchLabel }: any) {
+  const ICONS: Record<string, React.ReactNode> = {
+    in: <><path d="M12 3.6v9.6m0 0 3.3-3.3M12 13.2 8.7 9.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
+    out: <><path d="M12 13.2V3.6m0 0 3.3 3.3M12 3.6 8.7 6.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
+    multi: <><rect x="3.8" y="8.2" width="11" height="11.6" rx="1.8" /><path d="M7.6 8.2V5.8A1.6 1.6 0 0 1 9.2 4.2h9.2a1.6 1.6 0 0 1 1.6 1.6v9.4a1.6 1.6 0 0 1-1.6 1.6h-2.4" /></>,
+  };
+  const items = [
+    { k: 'in', t: '가져오기', d: '백업 파일(.json)에서 서류 불러오기', run: onImport },
+    { k: 'out', t: '백업', d: '내 서류 전부를 파일 하나로 내려받기', run: onBackup },
+    { k: 'multi', t: '여러 건 한 번에', d: batchLabel + ' 여러 건을 한 번에 작성', run: onBatch },
+  ];
+  return (
+    <div className="tools">
+      <button className={'btn ghost tools-btn' + (open ? ' on' : '')}
+        onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+        도구
+        <svg className="car" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6 9.5l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="tools-menu" role="menu">
+          <div className="tm-h">파일</div>
+          {items.slice(0, 2).map((it) => (
+            <button key={it.k} role="menuitem" className="tm-item"
+              onClick={() => { setOpen(false); it.run(); }}>
+              <span className="tm-ic">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  {ICONS[it.k]}
+                </svg>
+              </span>
+              <span className="tm-tx"><b>{it.t}</b><span>{it.d}</span></span>
+            </button>
+          ))}
+          <div className="tm-h">작성</div>
+          {items.slice(2).map((it) => (
+            <button key={it.k} role="menuitem" className="tm-item"
+              onClick={() => { setOpen(false); it.run(); }}>
+              <span className="tm-ic">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  {ICONS[it.k]}
+                </svg>
+              </span>
+              <span className="tm-tx"><b>{it.t}</b><span>{it.d}</span></span>
+            </button>
+          ))}
+          <div className="tm-f">저장 위치 · 이 PC(브라우저) 안</div>
+        </div>
+      )}
+    </div>
+  );
+}
 export default function DocsPage() {
   const [docs, setDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -437,6 +493,24 @@ export default function DocsPage() {
   const [printTarget, setPrintTarget] = useState<Doc | null>(null);
   const [profile] = useState(() => (typeof window === 'undefined' ? { company: '', author: '', authorTitle: '' } : loadProfile()));
   const fileRef = useRef<HTMLInputElement>(null);
+
+
+  /* [lf-docs-bin-menu] 도구 메뉴 열림 상태 · 바깥 클릭 / Esc 로 닫힘 */
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) setToolsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setToolsOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [toolsOpen]);
 
   const notify = (m: string) => {
     setToast(m);
@@ -542,29 +616,48 @@ export default function DocsPage() {
               <p>자재교체 사진철과 고장처리 보고서를 <b>저장함을 나누어</b> 내 PC에 보관합니다. 서버로 올라가지 않습니다.</p>
             </div>
             <div className="phead-r">
-              <button className="btn ghost" onClick={() => fileRef.current?.click()}>가져오기</button>
-              <button className="btn ghost" onClick={exportBackup}>백업</button>
-              <button className="btn ghost" onClick={() => { setBatchType(tab); setView('batch'); }}>여러 건 한 번에</button>
+              {/* [lf-docs-bin-menu] 가져오기 / 백업 / 여러 건 → 한 개의 '도구' 메뉴 */}
+              <div className="tools" ref={toolsRef}>
+                <DocsTools open={toolsOpen} setOpen={setToolsOpen}
+                  onImport={() => fileRef.current?.click()}
+                  onBackup={exportBackup}
+                  onBatch={() => { setBatchType(tab); setView('batch'); }}
+                  batchLabel={meta.label} />
+              </div>
             </div>
           </div>
 
-          <div className="binrow">
+          {/* [lf-docs-bin-menu] 저장함은 '고르는 카드' — 지금 보는 곳 / 눌러서 전환을 글자로 표시 */}
+          <div className="binsw-h">
+            <b>저장함 2개</b>
+            <span>사진철과 보고서는 서로 다른 곳에 저장됩니다 · 카드를 눌러 전환</span>
+          </div>
+
+          <div className="binsw" role="tablist" aria-label="저장함 선택">
             {(['photo', 'report'] as const).map((k) => {
               const on = tab === k;
               const n = ofType(k).length;
+              const monthN = ofType(k).filter((d) => (d.updatedAt || '').startsWith(thisMonth)).length;
               const recent = ofType(k).slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
               return (
-                <button key={k} className={'bin' + (on ? ' on' : '')} onClick={() => setTab(k)}>
-                  <div className="bin-top">
-                    <span className={'tag ' + (k === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[k].short}</span>
-                    <b>{DOC_TYPES[k].saveLabel}</b>
-                    <em>{n}</em>
-                  </div>
-                  <div className="bin-sub">{DOC_TYPES[k].desc}</div>
-                  <div className="bin-mini">
-                    <span>이번 달 {ofType(k).filter((d) => (d.updatedAt || '').startsWith(thisMonth)).length}건</span>
-                    <span>최근 {recent ? String(recent.updatedAt || '').slice(0, 10) : '—'}</span>
-                  </div>
+                <button key={k} role="tab" aria-selected={on} onClick={() => setTab(k)}
+                  className={'bin2 ' + (k === 'report' ? 'b' : 'a') + (on ? ' on' : '')}>
+                  <span className="b2-top">
+                    <span className="b2-ic" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        {k === 'photo'
+                          ? <><rect x="3.4" y="5.6" width="17.2" height="12.8" rx="2.2" /><circle cx="9" cy="10.4" r="1.5" /><path d="M4.6 16.6l4.5-4.1 3.3 3 3-2.6 3.9 3.3" /></>
+                          : <><path d="M6.4 3.4h7.6l4.6 4.6v12.6H6.4z" /><path d="M13.8 3.6v4.6h4.6" /><path d="M9.2 12.4h5.6M9.2 15.8h4" /></>}
+                      </svg>
+                    </span>
+                    <b className="b2-tt">{DOC_TYPES[k].saveLabel}</b>
+                    <span className="b2-n">{n}<em>건</em></span>
+                  </span>
+                  <span className="b2-d">{DOC_TYPES[k].desc}</span>
+                  <span className="b2-ft">
+                    <span className="b2-s">{on ? '지금 보는 중' : '눌러서 전환'}</span>
+                    <span className="b2-m">이번 달 {monthN}건 · 최근 {recent ? String(recent.updatedAt || '').slice(5, 10).replace('-', '/') : '—'}</span>
+                  </span>
                 </button>
               );
             })}

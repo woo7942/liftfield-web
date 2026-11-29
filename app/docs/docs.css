@@ -437,3 +437,62 @@ table.doc-info td.wrapcell { line-height: 1.45; }
   .docsRoot .toast {bottom: 34px;}
   .docsRoot .ed-mtab {bottom: 24px;}
 }
+
+/* ============================================================================
+   [lf-docs-bin-menu]  저장함은 '누르는 카드', 가져오기·백업은 '도구' 메뉴 안으로
+   - 카드마다 "지금 보는 중 / 눌러서 전환" 을 글자로 적어 눌러야 하는 곳임을 알린다
+   - 헤더에 흩어져 있던 3개 버튼(가져오기 / 백업 / 여러 건 한 번에)을 한 버튼 안에 모은다
+   ============================================================================ */
+.docsRoot .binsw-h {display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; flex-wrap: wrap;}
+.docsRoot .binsw-h b {font-size: 12.5px; font-weight: 800; color: var(--ink2);}
+.docsRoot .binsw-h span {font-size: 11.5px; color: var(--ink3);}
+.docsRoot .binsw {display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 18px;}
+.docsRoot .bin2 {
+  display: flex; flex-direction: column; text-align: left; position: relative; min-width: 0;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 10px;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.docsRoot .bin2:hover {border-color: #cfd4dc; background: #fcfcfd;}
+.docsRoot .bin2.on {border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset; background: #fff;}
+.docsRoot .b2-top {display: flex; align-items: center; gap: 8px; min-width: 0;}
+.docsRoot .b2-ic {flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: #f1f3f7; color: #5a6270;}
+.docsRoot .bin2.a .b2-ic {background: #eef1fd; color: #3451c7;}
+.docsRoot .bin2.b .b2-ic {background: #fdf0ea; color: #b4531c;}
+.docsRoot .bin2.on .b2-ic {background: var(--ink); color: #fff;}
+.docsRoot .b2-tt {font-size: 14px; font-weight: 800; letter-spacing: -.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.docsRoot .b2-n {margin-left: auto; font-size: 15px; font-weight: 800; letter-spacing: -.3px; font-variant-numeric: tabular-nums;}
+.docsRoot .b2-n em {font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--ink3); margin-left: 1px;}
+.docsRoot .b2-d {font-size: 11.5px; color: var(--ink3); line-height: 1.45; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;}
+.docsRoot .b2-ft {display: flex; align-items: center; gap: 8px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line2);}
+.docsRoot .b2-s {flex: none; font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 5px; background: #f1f3f7; color: var(--ink2);}
+.docsRoot .bin2:not(.on) .b2-s {background: #fff; border: 1px dashed #d5dae2; color: #8a909c; font-weight: 700;}
+.docsRoot .bin2.on .b2-s {background: var(--ink); color: #fff;}
+.docsRoot .b2-m {margin-left: auto; font-size: 10.5px; color: #a2a9b4; font-variant-numeric: tabular-nums; white-space: nowrap;}
+
+/* 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
+.docsRoot .tools {position: relative;}
+.docsRoot .tools-btn {gap: 6px;}
+.docsRoot .tools-btn.on {border-color: #c9d0db; color: var(--ink); background: #f7f8fa;}
+.docsRoot .tools-btn .car {transition: transform .16s; opacity: .55;}
+.docsRoot .tools-btn.on .car {transform: rotate(180deg);}
+.docsRoot .tools-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); width: 268px; z-index: 40;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 5px;
+  box-shadow: 0 18px 40px -16px rgba(15, 23, 42, .28), 0 2px 8px rgba(15, 23, 42, .06);
+}
+.docsRoot .tm-h {font-size: 10.5px; font-weight: 800; letter-spacing: .4px; color: #a3a9b4; padding: 7px 9px 4px;}
+.docsRoot .tm-item {display: flex; align-items: flex-start; gap: 9px; width: 100%; text-align: left; padding: 8px 9px; border-radius: 8px;}
+.docsRoot .tm-item:hover {background: #f5f6f9;}
+.docsRoot .tm-ic {flex: none; width: 24px; height: 24px; border-radius: 7px; background: #f1f3f7; color: #5a6270; display: grid; place-items: center;}
+.docsRoot .tm-item:hover .tm-ic {background: #e9edf3;}
+.docsRoot .tm-tx {display: flex; flex-direction: column; gap: 1px; min-width: 0;}
+.docsRoot .tm-tx b {font-size: 12.5px; font-weight: 700;}
+.docsRoot .tm-tx span {font-size: 11px; color: var(--ink3); line-height: 1.4;}
+.docsRoot .tm-f {font-size: 10.5px; color: #a3a9b4; padding: 8px 9px 5px; margin-top: 3px; border-top: 1px solid var(--line2);}
+
+@media (max-width: 860px) {
+  .docsRoot .binsw {grid-template-columns: 1fr; gap: 8px;}
+  .docsRoot .b2-d {display: none;}
+  .docsRoot .binsw-h span {display: none;}
+  .docsRoot .tools-menu {width: min(300px, calc(100vw - 40px));}
+}
