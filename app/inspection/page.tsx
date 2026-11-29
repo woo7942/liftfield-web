@@ -76,6 +76,8 @@ export default function InspectionPage() {
 
   // elevator_id -> UnitInspection
   const [rawUnits, setRawUnits] = useState<Record<string, UnitInspection>>({});
+  // 승강기 정보가 없는 현장은 site_id + unit_no 로 저장된다 → { site_id: { 순번: 기록 } }
+  const [legacyUnits, setLegacyUnits] = useState<Record<string, Record<number, UnitInspection>>>({});
   const [noteMap, setNoteMap] = useState<Record<string, NoteRow>>({});
 
   const [mapReady, setMapReady] = useState(false);
@@ -90,6 +92,14 @@ export default function InspectionPage() {
   const [panelNote, setPanelNote] = useState('');
   const [panelDate, setPanelDate] = useState('');
   const [panelSaving, setPanelSaving] = useState(false);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<any>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2600);
+  };
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const [reportGenerating, setReportGenerating] = useState(false);
   const [reportPreviewOpen, setReportPreviewOpen] = useState(false);
   const [reportPreviewImg, setReportPreviewImg] = useState('');
@@ -145,14 +155,24 @@ export default function InspectionPage() {
   useEffect(() => {
     if (!userInfo) return;
     const loadSites = async () => {
-      let q = supabase.from('sites')
-        .select('id, site_name, name, address, team, lat, lng, elevator_count, manager_name, phone')
-        .eq('company_id', userInfo.companyId)
-        .order('name');
-      if (!isAdmin) q = q.eq('team', userInfo.team);
-      const { data, error } = await q;
-      if (error) { console.error(error); return; }
-      setSites((data || []).map((s: any) => ({
+      const build = () => {
+        let q = supabase.from('sites')
+          .select('id, site_name, name, address, team, lat, lng, elevator_count, manager_name, phone')
+          .eq('company_id', userInfo.companyId)
+          .order('name').order('id');
+        if (!isAdmin) q = q.eq('team', userInfo.team);
+        return q;
+      };
+      // 1회 1,000행 제한 → 끝까지 나눠 받기
+      const rows: any[] = [];
+      const PAGE = 1000;
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await build().range(from, from + PAGE - 1);
+        if (error) { console.error(error); break; }
+        rows.push(...(data || []));
+        if (!data || data.length < PAGE) break;
+      }
+      setSites(rows.map((s: any) => ({
         id: s.id,
         name: s.name || s.site_name || '',   // ← name을 우선 사용
         address: s.address || '',
@@ -168,30 +188,50 @@ export default function InspectionPage() {
   }, [userInfo, isAdmin]);
 
   // ── 승강기(호기) 목록 로드: elevators 테이블에서 실제 동/호기 정보 ──
-useEffect(() => {
-  if (!userInfo || sites.length === 0) return;   // ✅ sites가 로드된 뒤에 실행
-  const loadElevators = async () => {
-    const siteIds = sites.map(s => s.id);
-    const { data, error } = await supabase
-      .from('elevators')
-      .select('id, site_id, dong, hogi_no, installation_place')
-      .in('site_id', siteIds);   // ✅ company_id 대신 site_id 기준으로 조회 (누락 방지)
-    if (error) { console.error(error); return; }
-    setElevators((data || []).map((e: any) => ({
-      id: e.id,
-      siteId: e.site_id,
-      dong: e.dong || '동 미지정',
-      hogiNo: e.hogi_no || '',
-      installationPlace: e.installation_place || '',
-    })));
-  };
-  loadElevators();
-}, [userInfo, sites]);   // ✅ sites가 바뀔 때도 다시 불러오도록 의존성 추가
+  //  · 현장 id 를 한 번에 .in() 에 넣으면 주소가 길어져 조회가 통째로 실패한다 → 150곳씩 나눠 조회
+  //  · Supabase 는 1회 1,000행까지만 응답 → 1,000대 단위로 끝까지 받아온다
+  //    (이 처리가 없으면 1,000대 이후 현장은 "승강기 미등록 현장"이 되어 점검완료가 저장되지 않았다)
+  useEffect(() => {
+    if (!userInfo || sites.length === 0) return;   // ✅ sites가 로드된 뒤에 실행
+    const loadElevators = async () => {
+      const siteIds = sites.map(s => s.id);
+      const rows: any[] = [];
+      const PAGE = 1000;
+      for (let i = 0; i < siteIds.length; i += 150) {
+        const chunk = siteIds.slice(i, i + 150);
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await supabase
+            .from('elevators')
+            .select('id, site_id, dong, hogi_no, installation_place')
+            .in('site_id', chunk)   // ✅ company_id 대신 site_id 기준으로 조회 (누락 방지)
+            .order('id')
+            .range(from, from + PAGE - 1);
+          if (error) { console.error(error); break; }
+          rows.push(...(data || []));
+          if (!data || data.length < PAGE) break;
+        }
+      }
+      setElevators(rows.map((e: any) => ({
+        id: e.id,
+        siteId: e.site_id,
+        dong: e.dong || '동 미지정',
+        hogiNo: e.hogi_no || '',
+        installationPlace: e.installation_place || '',
+      })));
+    };
+    loadElevators();
+  }, [userInfo, sites]);   // ✅ sites가 바뀔 때도 다시 불러오도록 의존성 추가
 
 
   const filteredSites = isAdmin && filterTeam !== '전체'
     ? sites.filter(s => s.team === filterTeam)
     : sites;
+
+  // ── 지도에 좌표가 없어 마커가 안 찍히는 현장 ──
+  const noCoordSites = useMemo(
+    () => filteredSites.filter(s => s.lat == null || s.lng == null),
+    [filteredSites]
+  );
 
   // ── 현장별 승강기 그룹 (동 -> 호기 배열), 정렬 포함 ──
   const elevatorsBySite = useMemo(() => {
@@ -233,44 +273,75 @@ useEffect(() => {
   }, [sites, elevatorsBySite]);
 
   // ── 선택된 월의 호기별 점검 기록 + 비고 로드 ──
+  //  ① Supabase 는 한 번에 1,000행까지만 돌려준다 → 1,000행 단위로 끝까지 나눠 받기
+  //     (이 처리가 없어서, 호기가 많은 회사는 뒤쪽 현장 기록이 아예 안 읽혔다)
+  //  ② 승강기 정보가 없는 현장은 unit_no(순번) 방식으로 저장된다 → 그 행도 같이 읽는다
   const loadInspections = useCallback(async () => {
     if (!userInfo) return;
-    const [unitsRes, notesRes] = await Promise.all([
-      supabase.from('site_inspection_units').select('*')
-        .eq('company_id', userInfo.companyId).eq('year', year).eq('month', month),
-      supabase.from('site_inspections').select('site_id, note')
-        .eq('company_id', userInfo.companyId).eq('year', year).eq('month', month),
+    const PAGE = 1000;
+    const fetchAll = async (build: () => any) => {
+      const rows: any[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await build().range(from, from + PAGE - 1);
+        if (error) return { rows, error };
+        rows.push(...(data || []));
+        if (!data || data.length < PAGE) break;
+      }
+      return { rows, error: null as any };
+    };
+
+    const [unitsAll, notesAll] = await Promise.all([
+      fetchAll(() => supabase.from('site_inspection_units').select('*')
+        .eq('company_id', userInfo.companyId).eq('year', year).eq('month', month)
+        .order('site_id').order('unit_no', { ascending: true, nullsFirst: true })),
+      fetchAll(() => supabase.from('site_inspections').select('site_id, note')
+        .eq('company_id', userInfo.companyId).eq('year', year).eq('month', month)
+        .order('site_id')),
     ]);
-    if (unitsRes.error) { console.error(unitsRes.error); return; }
+    if (unitsAll.error) console.error(unitsAll.error);
+
     const raw: Record<string, UnitInspection> = {};
-    (unitsRes.data || []).forEach((r: any) => {
-      if (!r.elevator_id) return; // 예전 unit_no 방식 레거시 행은 건너뜀
-      raw[r.elevator_id] = {
+    const legacy: Record<string, Record<number, UnitInspection>> = {};
+    unitsAll.rows.forEach((r: any) => {
+      const info: UnitInspection = {
         elevatorId: r.elevator_id,
-        completed: r.completed,
+        completed: r.completed === true,
         completedBy: r.completed_by,
         completedAt: r.completed_at,
         inspectionDate: r.inspection_date,
       };
+      if (r.elevator_id) {
+        raw[r.elevator_id] = info;
+      } else if (r.site_id && r.unit_no) {
+        // 승강기 미등록 현장의 unit_no 행 → 현장 안 순번으로 보관
+        (legacy[r.site_id] = legacy[r.site_id] || {})[Number(r.unit_no)] = { ...info, elevatorId: `unit-${r.site_id}-${r.unit_no}` };
+      }
     });
     setRawUnits(raw);
+    setLegacyUnits(legacy);
 
     const notes: Record<string, NoteRow> = {};
-    (notesRes.data || []).forEach((r: any) => { notes[r.site_id] = { note: r.note || '' }; });
+    notesAll.rows.forEach((r: any) => { notes[r.site_id] = { note: r.note || '' }; });
     setNoteMap(notes);
   }, [userInfo, year, month]);
 
   useEffect(() => { loadInspections(); }, [loadInspections]);
 
   // ── 현장별 호기 배열 (완료 상태 병합) ──
+  //   승강기가 등록된 현장 : elevator_id 로 매칭
+  //   승강기가 없는 현장   : unit_no(순번) 로 매칭 — 이걸 안 하면 저장해도 "미완료"로 다시 보였다
   const inspectionUnitsMap = useMemo(() => {
     const map: Record<string, UnitInspection[]> = {};
     sites.forEach(site => {
       const base = siteUnitsBase[site.id] || [];
-      map[site.id] = base.map(e => rawUnits[e.id] || { elevatorId: e.id, completed: false });
+      const leg = legacyUnits[site.id] || {};
+      map[site.id] = base.map((e, i) => {
+        const hit = rawUnits[e.id] || (e.id.startsWith('virtual-') ? leg[i + 1] : undefined);
+        return hit ? { ...hit, elevatorId: e.id } : { elevatorId: e.id, completed: false };
+      });
     });
     return map;
-  }, [sites, siteUnitsBase, rawUnits]);
+  }, [sites, siteUnitsBase, rawUnits, legacyUnits]);
 
   // ✅ "완료" 박스를 눌렀을 때는 이미 전체완료된 현장을 지도에서 숨김
   const mapSites = useMemo(() => {
@@ -288,7 +359,6 @@ useEffect(() => {
     const q = siteSearchQuery.trim().toLowerCase();
     if (!q) return [];
     return filteredSites
-      .filter(s => s.lat != null && s.lng != null)
       .filter(s =>
         s.name?.toLowerCase().includes(q) ||
         s.address?.toLowerCase().includes(q)
@@ -484,24 +554,48 @@ useEffect(() => {
         const { error: unitErr } = await supabase
           .from('site_inspection_units')
           .upsert(unitPayloads, { onConflict: 'elevator_id,year,month' });
-        if (unitErr) throw unitErr;
+        if (unitErr) {
+          // (elevator_id, year, month) 유니크 인덱스가 없는 DB → 지우고 다시 넣기
+          console.warn('upsert 실패, 삭제 후 재입력으로 재시도', unitErr);
+          const del = await supabase.from('site_inspection_units').delete()
+            .eq('company_id', userInfo.companyId).eq('site_id', selectedSite.id)
+            .eq('year', year).eq('month', month)
+            .in('elevator_id', realUnits.map(u => u.elevatorId));
+          if (del.error) throw unitErr;
+          const { error: insErr } = await supabase.from('site_inspection_units').insert(unitPayloads);
+          if (insErr) throw insErr;
+        }
       } else {
-        // 승강기 정보가 없는 현장: 기존 unit_no 방식으로라도 저장(현장당 1행)
-        const unitPayloads = panelUnits.map((u, idx) => ({
-          company_id: userInfo.companyId,
-          site_id: selectedSite.id,
-          year, month,
-          unit_no: idx + 1,
-          completed: u.completed,
-          completed_by: u.completed ? userInfo.name : null,
-          completed_at: u.completed ? new Date().toISOString() : null,
-          inspection_date: u.completed ? (panelDate || null) : null,
-          updated_at: new Date().toISOString(),
-        }));
-        const { error: unitErr } = await supabase
+        // 승강기 정보가 없는 현장: unit_no(순번) 방식으로 저장
+        //  · (site_id, year, month, unit_no) 유니크 인덱스가 없는 DB도 있어서
+        //    upsert 가 실패하면 "이번 달 이 현장 행을 지우고 새로 넣기"로 한 번 더 시도한다.
+        const unitPayloads = panelUnits.map((u, idx) => {
+          const prev = legacyUnits[selectedSite.id]?.[idx + 1];
+          const wasCompleted = prev?.completed === true;
+          return {
+            company_id: userInfo.companyId,
+            site_id: selectedSite.id,
+            elevator_id: null,
+            year, month,
+            unit_no: idx + 1,
+            completed: u.completed,
+            completed_by: u.completed ? (wasCompleted ? prev?.completedBy : userInfo.name) : null,
+            completed_at: u.completed ? (wasCompleted ? prev?.completedAt : new Date().toISOString()) : null,
+            inspection_date: u.completed ? (wasCompleted ? (prev?.inspectionDate ?? panelDate ?? null) : (panelDate || null)) : null,
+            updated_at: new Date().toISOString(),
+          };
+        });
+        const { error: upErr } = await supabase
           .from('site_inspection_units')
           .upsert(unitPayloads, { onConflict: 'site_id,year,month,unit_no' });
-        if (unitErr) throw unitErr;
+        if (upErr) {
+          const del = await supabase.from('site_inspection_units').delete()
+            .eq('company_id', userInfo.companyId).eq('site_id', selectedSite.id)
+            .eq('year', year).eq('month', month).is('elevator_id', null);
+          if (del.error) throw upErr;
+          const { error: insErr } = await supabase.from('site_inspection_units').insert(unitPayloads);
+          if (insErr) throw insErr;
+        }
       }
 
       const { error: noteErr } = await supabase
@@ -514,12 +608,14 @@ useEffect(() => {
           inspection_date: panelDate || null,
           updated_at: new Date().toISOString(),
         }, { onConflict: 'site_id,year,month' });
-      if (noteErr) throw noteErr;
+      if (noteErr) console.warn('비고 저장 실패', noteErr);
 
       await loadInspections();
+      const doneN = panelUnits.filter(u => u.completed).length;
+      showToast(`저장했어요 · ${selectedSite.name} ${doneN}/${panelUnits.length}호기 완료`);
       setSelectedSite(null);
     } catch (e: any) {
-      alert('저장 실패: ' + e.message);
+      alert('저장 실패: ' + (e?.message || e));
     } finally {
       setPanelSaving(false);
     }
@@ -861,6 +957,42 @@ useEffect(() => {
         <p style={{ fontSize: 11, color: C.inkFaint, textAlign: 'center' }}>
           🟢 전체완료 · 🟠 일부완료 · ⚪ 미점검 &nbsp;|&nbsp; 현장 마커를 클릭하면 점검 처리를 할 수 있어요.
         </p>
+
+        {/* 좌표가 없어 지도에 찍히지 않는 현장 — 여기서 바로 점검 처리 */}
+        {noCoordSites.length > 0 && (
+          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 14, padding: '14px 16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 800, color: '#92400e' }}>
+                지도에 표시되지 않는 현장 {noCoordSites.length}곳
+              </span>
+              <span style={{ fontSize: 11.5, color: '#a16207' }}>
+                주소는 있는데 위도·경도가 없어 마커가 안 찍혀요. 아래에서 바로 점검 처리할 수 있어요.
+              </span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {noCoordSites.map(site => {
+                const units = inspectionUnitsMap[site.id] || [];
+                const done = units.filter(u => u.completed).length;
+                const all = units.length > 0 && done === units.length;
+                const color = all ? C.green : done > 0 ? C.amber : C.inkFaint;
+                return (
+                  <button
+                    key={site.id}
+                    onClick={() => goToSite(site)}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 10px',
+                      borderRadius: 8, border: `1px solid ${color}55`, background: '#fff', cursor: 'pointer',
+                      fontSize: 12, fontWeight: 700, color: C.ink,
+                    }}
+                  >
+                    {site.name}
+                    <span style={{ fontSize: 10.5, fontWeight: 800, color }}>{done}/{units.length}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ✅ 같은 주소/근접 좌표에 여러 현장이 묶여 있을 때 선택 목록 모달 */}
@@ -946,7 +1078,14 @@ useEffect(() => {
 
               <div className="bg-gray-50 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between mb-1">
-                  <p className="text-xs font-bold text-gray-500">{year}년 {MONTHS[month - 1]} 호기별 점검 상태</p>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-gray-500">{year}년 {MONTHS[month - 1]} 호기별 점검 상태</p>
+                    {panelUnits.length > 0 && panelUnits.every(u => u.elevatorId.startsWith('virtual-')) && (
+                      <p className="text-[11px] text-amber-600 mt-0.5 leading-snug">
+                        승강기 정보가 등록되지 않은 현장이라 순번(1,2,3…)으로 저장돼요.
+                      </p>
+                    )}
+                  </div>
                   {panelUnits.length > 1 && (
                     <div className="flex gap-1">
                       <button onClick={() => toggleAllUnits(true)} className="text-[11px] px-2 py-1 rounded-lg bg-green-100 text-green-700 font-semibold">전체완료</button>
@@ -1045,6 +1184,14 @@ useEffect(() => {
             </div>
           </div>
         </div>
+      )}
+
+      {toast && (
+        <div style={{
+          position: 'fixed', left: '50%', bottom: 92, transform: 'translateX(-50%)', zIndex: 400,
+          background: '#16191f', color: '#fff', fontSize: 13, fontWeight: 700, padding: '11px 18px',
+          borderRadius: 10, boxShadow: '0 10px 28px -8px rgba(0,0,0,.4)', maxWidth: '86vw', lineHeight: 1.5,
+        }}>{toast}</div>
       )}
 
       <TabBar active="inspection" />
