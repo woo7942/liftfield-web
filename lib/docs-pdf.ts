@@ -27,7 +27,7 @@ export async function exportDocPDF(doc: any, rootId = 'docs-printroot'): Promise
 
   for (let i = 0; i < pages.length; i++) {
     const canvas = await html2canvas(pages[i], {
-      scale: 1.7,
+      scale: 2.4,
       backgroundColor: '#ffffff',
       useCORS: true,
       logging: false,

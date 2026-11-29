@@ -325,3 +325,51 @@ table.doc-info td.wrapcell { line-height: 1.45; }
   .docsRoot .desk-only { display: none; }
   .docsRoot .mob-only { display: block; }
 }
+
+/* LF-BORDER-FIX */
+/* 사진철 1장 표 — 겹치는 테두리 제거(각 선을 한 번만 그림) + 정수 두께 1px */
+/* 기존 규칙을 지우지 않고 뒤에서 덮어씁니다. 이 블록을 지우면 원래대로 돌아갑니다. */
+
+.pg-cover table.doc-info {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+  border-top: 1px solid #17181b !important;
+  border-left: 1px solid #17181b !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+}
+.pg-cover table.doc-info th,
+.pg-cover table.doc-info td {
+  border: 0 !important;
+  border-right: 1px solid #17181b !important;
+  border-bottom: 1px solid #17181b !important;
+}
+
+.pg-cover .doc-sign {
+  border: 1px solid #17181b !important;
+  box-sizing: border-box !important;
+}
+.pg-cover .doc-sign .lb {
+  border: 0 !important;
+  border-bottom: 1px solid #17181b !important;
+}
+.pg-cover .doc-sign .val {
+  border: 0 !important;
+}
+
+/* 고장처리 보고서 표도 같은 방식으로 — 겹침 반올림 방지 */
+.p3 table.doc-info {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+  border-top: 1px solid #17181b !important;
+  border-left: 1px solid #17181b !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+}
+.p3 table.doc-info th,
+.p3 table.doc-info td {
+  border: 0 !important;
+  border-right: 1px solid #17181b !important;
+  border-bottom: 1px solid #17181b !important;
+}
+/* LF-BORDER-FIX-END */
