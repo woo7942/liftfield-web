@@ -244,16 +244,17 @@ export function docTitle(doc: Doc | null | undefined) {
   return `${doc.site || '현장'} ${doc.dong ? doc.dong + '동 ' : ''}${doc.ho ? doc.ho + '호기 ' : ''}${doc.part || '자재교체'}`;
 }
 
+/* [lf-docs-batch-split] 화면에 보이는 이름은 줄이지 않고 정식 명칭으로 쓴다 */
 export const DOC_TYPES = {
   photo: {
-    key: 'photo', label: '자재교체 사진철', short: '사진철', en: 'PHOTO REPORT',
+    key: 'photo', label: '자재교체 사진철', short: '자재교체 사진철', badge: '자재교체 사진철', en: 'PHOTO REPORT',
     desc: '앞장 표지 + 뒷장 사진 4칸. 사진철만 따로 모아 저장합니다.',
-    saveLabel: '사진철 저장함',
+    saveLabel: '자재교체 사진철 저장함',
   },
   report: {
-    key: 'report', label: '고장처리 보고서', short: '보고서', en: 'FAULT REPORT',
+    key: 'report', label: '고장처리 보고서', short: '고장처리 보고서', badge: '고장처리 보고서', en: 'FAULT REPORT',
     desc: '증상·원인·조치를 A4 한 장에. 보고서만 따로 모아 저장합니다.',
-    saveLabel: '보고서 저장함',
+    saveLabel: '고장처리 보고서 저장함',
   },
 };
 

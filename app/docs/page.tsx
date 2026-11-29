@@ -301,6 +301,10 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
   const [saving, setSaving] = useState(false);
   const upRef = useRef<HTMLInputElement>(null);
 
+  const isReport = base.type === 'report';
+  const meta = DOC_TYPES[base.type as 'photo' | 'report'];
+  const sharedLabels = isReport ? ['고장 부위', '조치 후'] : DEF_LABELS;
+
   const setRow = (i: number, k: string, v: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const valid = rows.filter((r) => r.dong || r.ho || r.part);
 
@@ -336,7 +340,7 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
       made.push(d);
     }
     setSaving(false);
-    notify(`${made.length}건을 저장했습니다.`);
+    notify(`${meta.short} ${made.length}건을 저장했습니다.`);
     onDone(made);
   };
 
@@ -345,8 +349,10 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
       <div className="phead">
         <div>
           <button className="back" onClick={onCancel}>‹ 각종서류 목록</button>
-          <h1>여러 건 한 번에</h1>
-          <p>같은 현장에서 여러 호기를 교체했을 때, 줄마다 서류가 하나씩 만들어집니다.</p>
+          <h1>{meta.short} 여러 건</h1>
+          <p>{isReport
+            ? '같은 현장에서 여러 호기를 처리했을 때, 줄마다 고장처리 보고서가 하나씩 만들어집니다.'
+            : '같은 현장에서 여러 호기를 교체했을 때, 줄마다 자재교체 사진철이 하나씩 만들어집니다.'}</p>
         </div>
         <div className="phead-r">
           <button className="btn ghost" onClick={onCancel}>취소</button>
@@ -358,13 +364,18 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
         <div className="card-h"><h3>공통 정보</h3><div className="sp" /><span className="hint">모든 줄에 똑같이 들어갑니다</span></div>
         <div className="card-b">
           <div className="fg">
-            <label className="fd">
+            <div className="fd fd-full">
               <span className="fd-l">서류 종류</span>
-              <select className="fd-i" value={base.type} onChange={(e) => setBase({ ...base, type: e.target.value })}>
-                <option value="photo">자재교체 사진철</option>
-                <option value="report">고장처리 보고서</option>
-              </select>
-            </label>
+              <div className="typesw">
+                {(['photo', 'report'] as const).map((k) => (
+                  <button key={k} type="button" className={'tsw' + (base.type === k ? ' on' : '')}
+                    onClick={() => setBase({ ...base, type: k })}>
+                    <b>{DOC_TYPES[k].short}</b>
+                    <span>{k === 'photo' ? '표지 + 사진 4칸' : '증상 · 원인 · 조치'}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <Field label="현장명" value={base.site} onChange={(v: string) => setBase({ ...base, site: v })} placeholder="예: ○○아파트" span={2} />
             <Field label="날짜" value={base.date} onChange={(v: string) => setBase({ ...base, date: v })} type="date" />
             <Field label="작성자" value={base.author} onChange={(v: string) => setBase({ ...base, author: v })} placeholder="예: 홍길동" />
@@ -375,36 +386,40 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
 
       <section className="card">
         <div className="card-h">
-          <h3>호기 목록</h3><div className="sp" />
+          <h3>{isReport ? '호기별 고장' : '호기 목록'}</h3><div className="sp" />
           <span className="hint">{valid.length}건</span>
           <button className="btn ghost sm" onClick={() => setRows([...rows, { dong: '', ho: '', part: '', reason: '' }])}>+ 줄 추가</button>
         </div>
         <div className="card-b">
-          <div className="batch-head"><span>동</span><span>호기</span><span>교체 자재</span><span>사유 / 증상</span><span /></div>
+          <div className="batch-head"><span>동</span><span>호기</span><span>{isReport ? '고장 부위' : '교체 자재'}</span><span>{isReport ? '증상' : '교체 사유'}</span><span /></div>
           {rows.map((r, i) => (
             <div className="batch-row" key={i}>
               <input className="fd-i" value={r.dong} onChange={(e) => setRow(i, 'dong', e.target.value)} placeholder="101" />
               <input className="fd-i" value={r.ho} onChange={(e) => setRow(i, 'ho', e.target.value)} placeholder="1" />
-              <input className="fd-i" value={r.part} onChange={(e) => setRow(i, 'part', e.target.value)} placeholder="도어머신" />
-              <input className="fd-i" value={r.reason} onChange={(e) => setRow(i, 'reason', e.target.value)} placeholder="예: 개폐 불량" />
+              <input className="fd-i" value={r.part} onChange={(e) => setRow(i, 'part', e.target.value)} placeholder={isReport ? '도어머신 · 도어롤러' : '도어머신'} />
+              <input className="fd-i" value={r.reason} onChange={(e) => setRow(i, 'reason', e.target.value)} placeholder={isReport ? '예: 문이 닫히지 않음' : '예: 개폐 불량'} />
               <button className="rm" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : rows)} title="줄 삭제">✕</button>
             </div>
           ))}
-          <p className="photo-tip">줄마다 문서번호가 <b>날짜-동</b> 형식으로 자동 생성되고, 파일명은 <b>현장_동호기_자재_날짜.pdf</b>로 저장됩니다.</p>
+          <p className="photo-tip">
+            {isReport
+              ? <>줄마다 문서번호가 <b>날짜-동</b> 형식으로 자동 생성되고, 파일명은 <b>현장_동호기_고장처리보고서_날짜.pdf</b>로 저장됩니다.</>
+              : <>줄마다 문서번호가 <b>날짜-동</b> 형식으로 자동 생성되고, 파일명은 <b>현장_동호기_자재_날짜.pdf</b>로 저장됩니다.</>}
+          </p>
         </div>
       </section>
 
       <section className="card">
         <div className="card-h">
           <h3>공통 사진</h3><div className="sp" />
-          <span className="hint">{shared.length}장 · 모든 문서에 같은 사진이 들어갑니다</span>
+          <span className="hint">{Math.min(shared.length, sharedLabels.length)}장 · 모든 문서에 같은 사진이 들어갑니다</span>
           <button className="btn ghost sm" onClick={() => upRef.current?.click()}>사진 넣기</button>
         </div>
         <div className="card-b">
-          <div className="shared-strip">
-            {[0, 1, 2, 3].map((i) => (
-              <div className="sh" key={i}>
-                <span className="sh-l">{DEF_LABELS[i]}</span>
+          <div className={'shared-strip' + (isReport ? ' two' : '')}>
+            {sharedLabels.map((l: string, i: number) => (
+              <div className="sh" key={l}>
+                <span className="sh-l">{l}</span>
                 <div className="sh-ph" onClick={() => upRef.current?.click()}>
                   {shared[i] ? <img src={shared[i]} alt="" /> : <span>+</span>}
                 </div>
@@ -413,7 +428,11 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
           </div>
           <input ref={upRef} type="file" accept="image/*" multiple hidden
             onChange={(e) => { if (e.target.files?.length) addPhotos(e.target.files); e.target.value = ''; }} />
-          <p className="photo-tip">사진 없이도 서류는 만들어지고, 나중에 각 문서를 열어 사진만 채워 넣을 수 있습니다.</p>
+          <p className="photo-tip">
+            {isReport
+              ? <>고장 부위와 조치 후 사진이 모든 보고서에 같은 순서로 들어갑니다. 사진 없이도 보고서는 만들어집니다.</>
+              : <>사진 없이도 서류는 만들어지고, 나중에 각 문서를 열어 사진만 채워 넣을 수 있습니다.</>}
+          </p>
         </div>
       </section>
     </>
@@ -422,19 +441,34 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
 
 /* ───────── 페이지 ───────── */
 /* [lf-docs-bin-menu] 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
-function DocsTools({ open, setOpen, onImport, onBackup, onBatch, batchLabel }: any) {
+/* [lf-docs-batch-split] '여러 건 한 번에'를 자재교체 사진철 / 고장처리 보고서 두 줄로 나눈다 */
+function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
   const ICONS: Record<string, React.ReactNode> = {
     in: <><path d="M12 3.6v9.6m0 0 3.3-3.3M12 13.2 8.7 9.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
     out: <><path d="M12 13.2V3.6m0 0 3.3 3.3M12 3.6 8.7 6.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
-    multi: <><rect x="3.8" y="8.2" width="11" height="11.6" rx="1.8" /><path d="M7.6 8.2V5.8A1.6 1.6 0 0 1 9.2 4.2h9.2a1.6 1.6 0 0 1 1.6 1.6v9.4a1.6 1.6 0 0 1-1.6 1.6h-2.4" /></>,
+    photo: <><rect x="3.4" y="5.6" width="17.2" height="12.8" rx="2.2" /><circle cx="9" cy="10.4" r="1.5" /><path d="M4.6 16.6l4.5-4.1 3.3 3 3-2.6 3.9 3.3" /></>,
+    report: <><path d="M6.4 3.4h7.6l4.6 4.6v12.6H6.4z" /><path d="M13.8 3.6v4.6h4.6" /><path d="M9.2 12.4h5.6M9.2 15.8h4" /></>,
   };
-  const items = [
+  const fileItems = [
     { k: 'in', t: '가져오기', d: '백업 파일(.json)에서 서류 불러오기', run: onImport },
     { k: 'out', t: '백업', d: '내 서류 전부를 파일 하나로 내려받기', run: onBackup },
-    { k: 'multi', t: '여러 건 한 번에', d: batchLabel + ' 여러 건을 한 번에 작성', run: onBatch },
   ];
+  const batchItems = [
+    { k: 'photo', t: '자재교체 사진철 여러 건', d: '표지 + 사진 4칸 · 여러 호기를 한 번에', run: () => onBatch('photo') },
+    { k: 'report', t: '고장처리 보고서 여러 건', d: '증상·원인·조치 · 여러 호기를 한 번에', run: () => onBatch('report') },
+  ];
+  const row = (it: any) => (
+    <button key={it.k} role="menuitem" className="tm-item" onClick={() => { setOpen(false); it.run(); }}>
+      <span className="tm-ic">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          {ICONS[it.k]}
+        </svg>
+      </span>
+      <span className="tm-tx"><b>{it.t}</b><span>{it.d}</span></span>
+    </button>
+  );
   return (
-    <div className="tools">
+    <>
       <button className={'btn ghost tools-btn' + (open ? ' on' : '')}
         onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
@@ -448,33 +482,13 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch, batchLabel }: a
       {open && (
         <div className="tools-menu" role="menu">
           <div className="tm-h">파일</div>
-          {items.slice(0, 2).map((it) => (
-            <button key={it.k} role="menuitem" className="tm-item"
-              onClick={() => { setOpen(false); it.run(); }}>
-              <span className="tm-ic">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  {ICONS[it.k]}
-                </svg>
-              </span>
-              <span className="tm-tx"><b>{it.t}</b><span>{it.d}</span></span>
-            </button>
-          ))}
+          {fileItems.map(row)}
           <div className="tm-h">작성</div>
-          {items.slice(2).map((it) => (
-            <button key={it.k} role="menuitem" className="tm-item"
-              onClick={() => { setOpen(false); it.run(); }}>
-              <span className="tm-ic">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  {ICONS[it.k]}
-                </svg>
-              </span>
-              <span className="tm-tx"><b>{it.t}</b><span>{it.d}</span></span>
-            </button>
-          ))}
+          {batchItems.map(row)}
           <div className="tm-f">저장 위치 · 이 PC(브라우저) 안</div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 export default function DocsPage() {
@@ -621,8 +635,8 @@ export default function DocsPage() {
                 <DocsTools open={toolsOpen} setOpen={setToolsOpen}
                   onImport={() => fileRef.current?.click()}
                   onBackup={exportBackup}
-                  onBatch={() => { setBatchType(tab); setView('batch'); }}
-                  batchLabel={meta.label} />
+                  onBatch={(t: 'photo' | 'report') => { setBatchType(t); setView('batch'); }}
+                  />
               </div>
             </div>
           </div>
@@ -630,7 +644,7 @@ export default function DocsPage() {
           {/* [lf-docs-bin-menu] 저장함은 '고르는 카드' — 지금 보는 곳 / 눌러서 전환을 글자로 표시 */}
           <div className="binsw-h">
             <b>저장함 2개</b>
-            <span>사진철과 보고서는 서로 다른 곳에 저장됩니다 · 카드를 눌러 전환</span>
+            <span>자재교체 사진철과 고장처리 보고서는 서로 다른 곳에 저장됩니다 · 카드를 눌러 전환</span>
           </div>
 
           <div className="binsw" role="tablist" aria-label="저장함 선택">
@@ -678,7 +692,7 @@ export default function DocsPage() {
               <p>{meta.desc}</p>
               <div className="eb-btns">
                 <button className="btn pri" onClick={() => newDoc(tab)}>{meta.short} 만들기</button>
-                <button className="btn ghost" onClick={() => { setBatchType(tab); setView('batch'); }}>여러 건 한 번에</button>
+                <button className="btn ghost" onClick={() => { setBatchType(tab); setView('batch'); }}>{meta.short} 여러 건</button>
               </div>
             </div>
           ) : shown.length === 0 ? (
@@ -696,7 +710,7 @@ export default function DocsPage() {
                     {shown.map((d) => (
                       <tr key={d.id} onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
                         <td>
-                          <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].short}</span>
+                          <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].badge}</span>
                           <div className="cellsub">{String(d.updatedAt || '').slice(0, 10)} 저장</div>
                         </td>
                         <td className="strong">{d.site || '—'}</td>
@@ -722,7 +736,7 @@ export default function DocsPage() {
                 {shown.map((d) => (
                   <div className="dcard" key={d.id} onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
                     <div className="dcard-top">
-                      <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].short}</span>
+                      <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].badge}</span>
                       <b>{d.site || '—'}</b>
                       <span className="mono dim">{[d.dong && d.dong + '동', d.ho && d.ho + '호기'].filter(Boolean).join(' ')}</span>
                     </div>
@@ -739,7 +753,7 @@ export default function DocsPage() {
 
           <div className="store-note">
             <b>저장 위치</b> 이 브라우저(내 PC)의 로컬 저장소 · IndexedDB.<br />
-            사진철과 보고서는 <b>서로 다른 저장함</b>에 들어가고, 다른 PC·브라우저와 자동으로 공유되지 않습니다. 보관용은 목록의 <b>PDF</b>로 내려받아 두세요.
+            자재교체 사진철과 고장처리 보고서는 <b>서로 다른 저장함</b>에 들어가고, 다른 PC·브라우저와 자동으로 공유되지 않습니다. 보관용은 목록의 <b>PDF</b>로 내려받아 두세요.
           </div>
         </main>
       ) : view === 'batch' ? (

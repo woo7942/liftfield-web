@@ -496,3 +496,39 @@ table.doc-info td.wrapcell { line-height: 1.45; }
   .docsRoot .binsw-h span {display: none;}
   .docsRoot .tools-menu {width: min(300px, calc(100vw - 40px));}
 }
+
+/* ============================================================================
+   [lf-docs-batch-split]  '여러 건 한 번에'를 사진철 / 고장처리 보고서 두 줄로 나눈다
+   - 도구 메뉴: 파일(가져오기·백업) / 작성(사진철 여러 건 · 보고서 여러 건)
+   - 일괄 작성 화면: 서류 종류를 고르는 두 칸, 보고서는 사진 2칸
+   ============================================================================ */
+.docsRoot .tools-menu {width: 300px;}
+.docsRoot .fd-full {grid-column: 1 / -1;}
+.docsRoot .typesw {display: grid; grid-template-columns: 1fr 1fr; gap: 8px;}
+.docsRoot .tsw {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; min-width: 0;
+  padding: 9px 12px 10px; border-radius: 9px; border: 1px solid var(--line); background: #fff;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.docsRoot .tsw:hover {border-color: #cfd4dc; background: #fcfcfd;}
+.docsRoot .tsw.on {border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset; background: #fff;}
+.docsRoot .tsw b {font-size: 13px; font-weight: 800; letter-spacing: -.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.docsRoot .tsw span {font-size: 11.5px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.docsRoot .shared-strip.two {grid-template-columns: 1fr 1fr;}
+
+/* 저장함 이름이 길어져도 편집 화면 버튼이 넘치지 않게 */
+.docsRoot .ed-head-r {flex-wrap: wrap; justify-content: flex-end;}
+/* 이름을 줄이지 않고 그대로 쓰므로, 좁은 칸에서는 줄바꿈으로 받는다 */
+.docsRoot .tag {white-space: nowrap; font-size: 11.5px;}
+.docsRoot .dcard-top {flex-wrap: wrap; row-gap: 4px;}
+.docsRoot .dcard-top .dim {margin-left: 0;}
+.docsRoot .sectionhead h2 {letter-spacing: -.4px;}
+.docsRoot .ed-bottom {flex-wrap: wrap;}
+
+@media (max-width: 860px) {
+  .docsRoot .tools-menu {width: min(320px, calc(100vw - 28px));}
+  .docsRoot .typesw {grid-template-columns: 1fr;}
+}
+@media (max-width: 520px) {
+  .docsRoot .ed-head-r .btn {height: auto; min-height: 38px; padding: 7px 12px; white-space: normal; text-align: center; line-height: 1.25;}
+}
