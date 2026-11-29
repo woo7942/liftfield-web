@@ -385,15 +385,23 @@ function BottomTabBar({ active, isAdmin }: { active: string; isAdmin: boolean })
 }
 
 // ─────────────────────────────────────────────
-// B · 인디케이터형 — 8개 메뉴 전부, 좌우로 밀어서 이동
+// B · 인디케이터형 — 메뉴 전부, 좁은 화면에서는 좌우로 밀어서 이동
+//   · PC(≥768px): 10개 메뉴가 한 줄에 전부 보이고 그대로 클릭 (가로 스크롤 없음)
+//   · 그보다 좁을 때: 가로 스크롤 + 마우스 휠·드래그로도 넘길 수 있게
+//     (예전에는 스크롤바가 숨겨져 있어 마우스만으로는 뒤쪽 메뉴를 고를 수 없었음)
 // ─────────────────────────────────────────────
+// [lf-tabbar-wide]
 function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }) {
   const router = useRouter();
+  const wide = useIsDesktop(); // PC 폭이면 스크롤 없이 전체 표시
   const scrollRef = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ left: false, right: false });
+  const [hovered, setHovered] = useState<string | null>(null);
+  const drag = useRef({ down: false, x: 0, left: 0, moved: false });
 
   const check = () => {
     const el = scrollRef.current; if (!el) return;
+    if (wide) { setEdge({ left: false, right: false }); return; }
     setEdge({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
   };
 
@@ -401,12 +409,40 @@ function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }
   useEffect(() => {
     const el = scrollRef.current; if (!el) return;
     const btn = el.querySelector<HTMLElement>(`[data-key="${active}"]`);
-    if (btn) el.scrollLeft = Math.max(0, btn.offsetLeft - (el.clientWidth - btn.offsetWidth) / 2);
+    if (btn && !wide) el.scrollLeft = Math.max(0, btn.offsetLeft - (el.clientWidth - btn.offsetWidth) / 2);
     check();
     el.addEventListener("scroll", check, { passive: true });
     window.addEventListener("resize", check);
     return () => { el.removeEventListener("scroll", check); window.removeEventListener("resize", check); };
-  }, [active]);
+  }, [active, wide]);
+
+  // 마우스 휠(세로) → 가로 스크롤. 트랙패드 가로 스와이프는 기본 동작 그대로 둠
+  useEffect(() => {
+    const el = scrollRef.current; if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (wide) return;
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      el.scrollLeft += e.deltaY;
+      e.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [wide]);
+
+  // 마우스로 잡고 끌어서 넘기기 (드래그 후에는 클릭으로 오인하지 않음)
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current; if (!el || wide) return;
+    if (e.pointerType !== "mouse") return; // 터치는 기본 스와이프 그대로
+    drag.current = { down: true, x: e.clientX, left: el.scrollLeft, moved: false };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current; if (!el || !drag.current.down) return;
+    const dx = e.clientX - drag.current.x;
+    if (!drag.current.moved && Math.abs(dx) > 6) drag.current.moved = true;
+    if (drag.current.moved) el.scrollLeft = drag.current.left - dx;
+  };
+  const endDrag = () => { drag.current.down = false; };
 
   const fade = (side: "left" | "right") => (
     <div style={{
@@ -423,29 +459,52 @@ function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }
       borderTop: `1px solid ${C.line}`, boxShadow: "0 -4px 16px rgba(15,23,42,.05)",
       paddingBottom: "env(safe-area-inset-bottom)",
     }}>
-      <div style={{ position: "relative", maxWidth: 640, margin: "0 auto" }}>
-        {fade("left")}
-        {fade("right")}
+      <div style={{ position: "relative", maxWidth: wide ? 1180 : 640, margin: "0 auto" }}>
+        {!wide && fade("left")}
+        {!wide && fade("right")}
         <div
           ref={scrollRef}
           className="lf-tabscroll"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerLeave={endDrag}
+          onPointerCancel={endDrag}
           style={{
-            display: "flex", overflowX: "auto", scrollSnapType: "x proximity",
-            WebkitOverflowScrolling: "touch", scrollbarWidth: "none", padding: "0 6px",
+            display: "flex",
+            overflowX: wide ? "visible" : "auto",
+            scrollSnapType: wide ? undefined : "x proximity",
+            WebkitOverflowScrolling: "touch",
+            scrollbarWidth: "none",
+            padding: wide ? "0 10px" : "0 6px",
+            cursor: wide ? "default" : "grab",
+            userSelect: "none",
           }}
         >
           {tabs.map((t) => {
             const on = t.key === active;
             const isFault = t.key === "fault";
-            const color = on ? (isFault ? FAULT_RED : C.primary) : C.inkFaint;
+            const hov = hovered === t.key && !on;
+            const color = on ? (isFault ? FAULT_RED : C.primary) : hov ? C.ink : C.inkFaint;
             return (
               <button
                 key={t.key}
                 data-key={t.key}
-                onClick={() => router.push(t.path)}
+                onClick={() => {
+                  if (drag.current.moved) { drag.current.moved = false; return; } // 끌어서 넘긴 경우엔 이동 안 함
+                  router.push(t.path);
+                }}
+                onMouseEnter={() => setHovered(t.key)}
+                onMouseLeave={() => setHovered((h) => (h === t.key ? null : h))}
+                title={t.label}
                 style={{
-                  flex: "0 0 auto", width: "max(20%, 72px)", height: 66, background: "none", border: "none",
-                  cursor: "pointer", position: "relative", scrollSnapAlign: "start",
+                  flex: wide ? "1 1 0" : "0 0 auto",
+                  width: wide ? "auto" : "max(20%, 72px)",
+                  minWidth: 0,
+                  height: wide ? 70 : 66,
+                  background: "none", border: "none",
+                  cursor: "pointer", position: "relative",
+                  scrollSnapAlign: wide ? undefined : "start",
                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
                   color, WebkitTapHighlightColor: "transparent",
                 }}
@@ -456,20 +515,22 @@ function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }
                   background: isFault ? FAULT_RED : C.primary,
                   transform: `translateX(-50%) scaleX(${on ? 1 : 0})`, transition: "transform .2s",
                 }} />
-                {/* 아이콘 하이라이트 */}
+                {/* 아이콘 하이라이트 (PC 호버 시에도 반응) */}
                 <span style={{
-                  display: "flex", alignItems: "center", justifyContent: "center", width: 48, height: 28, borderRadius: 14,
-                  background: on ? (isFault ? `${FAULT_RED}18` : `${C.primary}16`) : "transparent", transition: "background .2s",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  width: wide ? 54 : 48, height: 30, borderRadius: 15,
+                  background: on ? (isFault ? `${FAULT_RED}18` : `${C.primary}16`) : hov ? "#f1f3f5" : "transparent",
+                  transition: "background .15s",
                 }}>
-                  {t.icon(21)}
+                  {t.icon(wide ? 22 : 21)}
                 </span>
-                <span style={{ fontSize: 11, fontWeight: on ? 800 : 600, whiteSpace: "nowrap" }}>{t.label}</span>
+                <span style={{ fontSize: wide ? 12 : 11, fontWeight: on ? 800 : 600, whiteSpace: "nowrap" }}>{t.label}</span>
               </button>
             );
           })}
         </div>
       </div>
-      <style>{`.lf-tabscroll::-webkit-scrollbar{display:none}`}</style>
+      <style>{`.lf-tabscroll::-webkit-scrollbar{display:none}@media (min-width:768px){.lf-tabscroll{touch-action:auto}}`}</style>
     </nav>
   );
 }
