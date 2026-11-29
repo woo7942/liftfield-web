@@ -13,6 +13,7 @@ import {
 } from '@/lib/docs-store';
 import { exportDocPDF } from '@/lib/docs-pdf';
 import './docs.css';
+import TabBar from '@/components/TabBar';
 
 /* ───────── 공통 입력 ───────── */
 function Field({ label, value, onChange, placeholder, type = 'text', span }: any) {
@@ -670,6 +671,8 @@ export default function DocsPage() {
 
       {toast && <div className="toast">{toast}</div>}
       {busy && <div className="pdfbusy">{busy}</div>}
+
+      <TabBar active="docs" />
 
       <input ref={fileRef} type="file" accept=".json,application/json" hidden
         onChange={(e) => { if (e.target.files?.length) importBackup(e.target.files); e.target.value = ''; }} />

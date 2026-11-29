@@ -373,3 +373,67 @@ table.doc-info td.wrapcell { line-height: 1.45; }
   border-bottom: 1px solid #17181b !important;
 }
 /* LF-BORDER-FIX-END */
+/* ============================================================================
+   [lf-docs-unify]  bottom tab bar clearance + same rhythm as the other screens
+   (quote / inspection: 22px title, flat filter row, quiet table header,
+    no card-inside-card, bottom bar never covers content)
+   ============================================================================ */
+.docsRoot .main {padding: 26px 32px 116px; max-width: 1080px;}
+.docsRoot .phead {align-items: center; margin-bottom: 18px;}
+.docsRoot .phead h1 {font-size: 22px; font-weight: 800; letter-spacing: -.4px;}
+.docsRoot .phead p {font-size: 12.5px; margin-top: 5px; line-height: 1.5; max-width: 74ch;}
+.docsRoot .btn {height: 36px; padding: 0 14px; border-radius: 10px;}
+.docsRoot .btn.sm, .docsRoot .btn.ghost.sm {height: 31px; padding: 0 11px;}
+
+/* storage switcher: two flat tabs instead of two heavy cards */
+.docsRoot .binrow {display: flex; gap: 26px; margin: 0 0 16px; border-bottom: 1px solid var(--line);}
+.docsRoot .bin {
+  flex: 0 0 auto; background: none; border: 0; border-radius: 0; box-shadow: none !important;
+  padding: 0 2px 11px; position: relative; transition: none;
+}
+.docsRoot .bin::after {
+  content: ""; position: absolute; left: 2px; right: 2px; bottom: -1px; height: 2px; border-radius: 2px;
+  background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .16s ease;
+}
+.docsRoot .bin.on::after {transform: scaleX(1);}
+.docsRoot .bin:hover {border: 0;}
+.docsRoot .bin-top {gap: 8px;}
+.docsRoot .bin-top b {font-size: 14.5px; font-weight: 800; letter-spacing: -.2px;}
+.docsRoot .bin-top .tag {font-size: 11px; padding: 2px 7px;}
+.docsRoot .bin-top em {margin-left: 8px; font-size: 13px;}
+.docsRoot .bin-sub {display: none;}
+.docsRoot .bin-mini {margin-top: 4px; gap: 10px; font-size: 11.5px; color: #9aa1ac;}
+
+/* section head behaves like the filter row of the other list screens */
+.docsRoot .sectionhead {gap: 6px; margin: 0 0 12px;}
+.docsRoot .sectionhead h2 {font-size: 15px; letter-spacing: -.2px;}
+.docsRoot .inp {height: 32px; border-radius: 8px; font-size: 12.5px;}
+.docsRoot .inp.search {width: 190px;}
+.docsRoot .sectionhead .btn.pri {height: 33px; background: var(--ink); border-color: var(--ink);}
+
+/* table: quieter header, roomier rows */
+.docsRoot .tablewrap {border-radius: 12px;}
+.docsRoot thead th {background: #fff; border-bottom: 1px solid var(--line); padding: 11px 18px;}
+.docsRoot tbody td {padding: 13px 18px;}
+.docsRoot .store-note {margin-top: 16px; font-size: 12px;}
+.docsRoot .emptybox {padding: 48px 24px;}
+
+/* editor + overlay layers must clear the fixed bar */
+.docsRoot .editor-main {padding-bottom: 124px;}
+.docsRoot .ed-mtab {bottom: calc(84px + env(safe-area-inset-bottom));}
+.docsRoot .toast {bottom: calc(92px + env(safe-area-inset-bottom));}
+.docsRoot .back {margin-bottom: 10px;}
+
+@media (max-width: 860px) {
+  .docsRoot .main {padding: 18px 16px 108px;}
+  .docsRoot .binrow {gap: 18px;}
+  .docsRoot .phead h1 {font-size: 20px;}
+  .docsRoot .bin-top b {font-size: 13.5px;}
+  .docsRoot .bin-mini {font-size: 11px;}
+  .docsRoot .inp.search {width: 100%;}
+  .docsRoot .editor-main {padding-bottom: 116px;}
+}
+@media (min-width: 861px) {
+  .docsRoot .toast {bottom: 34px;}
+  .docsRoot .ed-mtab {bottom: 24px;}
+}
