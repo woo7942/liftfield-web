@@ -403,7 +403,7 @@ function BottomTabBar({ active, isAdmin }: { active: string; isAdmin: boolean })
 // [lf-tabbar-wide]
 function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }) {
   const router = useRouter();
-  const wide = useIsDesktop(); // PC 폭이면 스크롤 없이 전체 표시
+  const wide = false as boolean; // [lf-tabbar-five] 5 per view at every width - swipe / wheel / drag for the rest
   const scrollRef = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ left: false, right: false });
   const [hovered, setHovered] = useState<string | null>(null);
@@ -509,7 +509,7 @@ function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }
                 title={t.label}
                 style={{
                   flex: wide ? "1 1 0" : "0 0 auto",
-                  width: wide ? "auto" : "max(20%, 72px)",
+                  width: wide ? "auto" : "max(19%, 68px)",
                   minWidth: 0,
                   height: wide ? 70 : 66,
                   background: "none", border: "none",
@@ -540,7 +540,7 @@ function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }
           })}
         </div>
       </div>
-      <style>{`.lf-tabscroll::-webkit-scrollbar{display:none}@media (min-width:768px){.lf-tabscroll{touch-action:auto}}`}</style>
+      <style>{`.lf-tabscroll::-webkit-scrollbar{display:none}.lf-tabscroll{scrollbar-width:none;-ms-overflow-style:none}`}</style>
     </nav>
   );
 }
