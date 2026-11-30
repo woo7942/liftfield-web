@@ -532,3 +532,61 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 @media (max-width: 520px) {
   .docsRoot .ed-head-r .btn {height: auto; min-height: 38px; padding: 7px 12px; white-space: normal; text-align: center; line-height: 1.25;}
 }
+
+/* ============================================================================
+   [lf-docs-tools-sheet]  휴대폰에서 도구 메뉴가 왼쪽으로 잘리던 문제
+   - 원인: 드롭다운이 position:absolute + right:0 이라 '도구' 버튼(폭 90px)을
+     기준으로 잡혀 왼쪽으로 66px 삐져나갔다. .ring / .tools 가 기준을 잡는
+     한, 기준 요소를 아무리 바꿔도 폭이 좁으면 같은 문제가 다시 생긴다.
+   - 해결: 폭 860px 이하에서는 absolute 드롭다운을 쓰지 않고,
+     화면 아래에서 올라오는 시트(position:fixed, 좌우 12px)로 바꾼다.
+     기준 요소와 무관해져 구조적으로 잘릴 수 없다.
+   ============================================================================ */
+.docsRoot .toolsheet-bg {display: none;}
+.docsRoot .toolsheet-h {display: none;}
+.docsRoot .tm-go {display: none;}
+
+@media (max-width: 860px) {
+  .docsRoot .phead-r {width: 100%; margin-left: 0; justify-content: flex-end; gap: 8px;}
+  .docsRoot .phead-r .btn.pri {flex: 1 1 auto; min-width: 0; justify-content: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+  .docsRoot .tools-btn {height: 40px; padding: 0 13px;}
+
+  /* 뒤를 덮는 막 */
+  .docsRoot .toolsheet-bg {
+    display: block; position: fixed; inset: 0; z-index: 90;
+    background: rgba(16, 19, 24, .42); backdrop-filter: blur(1.5px);
+    animation: tsfb .16s ease;
+  }
+  @keyframes tsfb {from {opacity: 0;} to {opacity: 1;}}
+
+  /* 아래에서 올라오는 시트 */
+  .docsRoot .tools-menu {
+    position: fixed; left: 12px; right: 12px; bottom: 76px; top: auto;  /* 하단 탭바 위 */
+    width: auto; max-height: min(68vh, 520px); overflow-y: auto; z-index: 91;
+    border-radius: 16px; padding: 6px 6px 4px;
+    box-shadow: 0 -12px 46px -12px rgba(12, 16, 24, .42), 0 2px 8px rgba(12, 16, 24, .08);
+    animation: tsup .2s cubic-bezier(.2, .9, .3, 1);
+    overscroll-behavior: contain;
+  }
+  @keyframes tsup {from {transform: translateY(14px); opacity: 0;} to {transform: none; opacity: 1;}}
+
+  .docsRoot .toolsheet-h {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px 8px;
+  }
+  .docsRoot .toolsheet-h b {font-size: 14px; font-weight: 800; letter-spacing: -.2px;}
+  .docsRoot .ts-x {width: 28px; height: 28px; border-radius: 8px; background: #f1f3f7;
+    color: #5a6270; font-size: 12px; display: grid; place-items: center;}
+  .docsRoot .ts-x:active {background: #e6eaef;}
+
+  .docsRoot .tm-item {padding: 11px 12px; border-radius: 10px; align-items: center;}
+  .docsRoot .tm-item:active {background: #f2f4f7;}
+  .docsRoot .tm-tx {flex: 1; gap: 2px;}
+  .docsRoot .tm-tx b {font-size: 13.5px;}
+  .docsRoot .tm-tx span {font-size: 11.5px;}
+  .docsRoot .tm-ic {width: 28px; height: 28px; border-radius: 8px;}
+  .docsRoot .tm-go {display: block; color: #c3c8d1; flex: none;}
+  .docsRoot .tm-h {padding: 9px 12px 4px;}
+  .docsRoot .tm-f {padding: 10px 12px 6px; margin-top: 4px;}
+}
