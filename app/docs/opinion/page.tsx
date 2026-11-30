@@ -1,14 +1,17 @@
 'use client';
 
 /* 소견서 — /docs/opinion
-   자재교체 사진철 / 고장처리 보고서를 만들다가 교체주기·점검 포인트를 바로 확인한다.
-   사진은 사용자가 직접 찍어 넣고, 내 PC(브라우저) 안에만 저장한다. */
+   부품의 교체주기·점검 포인트를 현장에서 바로 확인하고,
+   부품 사진 2장 + 소견을 적어 저장한 뒤 A4 PDF로 출력한다.
+   사진과 소견은 내 PC(IndexedDB)에만 저장된다. */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import '../docs.css';
 import './opinion.css';
 import TabBar from '@/components/TabBar';
 import { PARTS as PARTS_DATA } from './opinion-data';
+import { loadDocs, saveDoc, removeDoc, readImage, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
+import { exportOpinionPDF } from '@/lib/opinion-pdf';
 
 /* ───────── 타입 ───────── */
 type Part = {
@@ -25,10 +28,13 @@ const KIND: Record<string, { label: string; short: string }> = {
   escalator: { label: '에스컬레이터·무빙워크', short: 'ES' },
 };
 const SEC_ORDER = ['기계실', '승강로', '승강장', '카', '의장품', '주행부'];
+
+/* 부품 사진은 2장만 */
+const PART_ALL: Part[] = [...PARTS_DATA.elevator, ...PARTS_DATA.escalator] as Part[];
+
 const SHOT_LABELS = [
-  { t: '교체 전', h: '고장 난 상태 그대로' },
-  { t: '명판 · 품번', h: '명판이 읽히게 가까이' },
-  { t: '교체 후', h: '새 부품 장착 모습' },
+  { t: '부품 사진 1', h: '교체 전 · 명판이 읽히게' },
+  { t: '부품 사진 2', h: '교체 후 · 장착된 모습' },
 ];
 
 function cycleYears(c?: string) {
@@ -40,11 +46,14 @@ function cycleYears(c?: string) {
 
 /* ───────── 내 사진 (이 브라우저에만) ───────── */
 const PH_KEY = 'lf.parts.photos.v1';
-const loadPhotos = (): Record<string, string> => {
-  try { return JSON.parse(window.localStorage.getItem(PH_KEY) || '{}'); } catch (e) { return {}; }
+const NOTE_KEY = 'lf.parts.notes.v1';
+const HEAD_KEY = 'lf.parts.head.v1';
+
+const loadMap = (key: string): Record<string, string> => {
+  try { return JSON.parse(window.localStorage.getItem(key) || '{}'); } catch (e) { return {}; }
 };
-const storePhotos = (o: Record<string, string>) => {
-  try { window.localStorage.setItem(PH_KEY, JSON.stringify(o)); } catch (e) { /* 용량 초과 */ }
+const storeMap = (key: string, o: Record<string, string>) => {
+  try { window.localStorage.setItem(key, JSON.stringify(o)); } catch (e) { /* 용량 초과 */ }
 };
 
 /* 긴 변 1400px / JPEG 0.82 — 원본 그대로 쌓이면 저장 공간이 금방 찬다 */
@@ -123,7 +132,7 @@ function Shot({ id, label, hint, src, onChange, onZoom }: any) {
 }
 
 /* ───────── 상세 ───────── */
-function PartSheet({ p, photos, setPhoto, onZoom }: any) {
+function PartSheet({ p, photos, setPhoto, note, setNote, onZoom }: any) {
   const [shown, setShown] = useState(10);
   useEffect(() => { setShown(10); }, [p && p.id]);
   if (!p) return <div className="sheet"><div className="empty">목록에서 부품을 고르세요</div></div>;
@@ -182,8 +191,8 @@ function PartSheet({ p, photos, setPhoto, onZoom }: any) {
 
       <div className="shots">
         <div className="shots-h">
-          <b>내 사진</b>
-          <span>{p.kr} — 현장에서 찍은 사진을 붙여 두세요</span>
+          <b>부품 사진</b>
+          <span>{p.kr} — 현장에서 찍은 사진 2장</span>
           <span className="sp" />
           <span className="tip">이 브라우저에만 저장 · 서버로 올라가지 않습니다</span>
         </div>
@@ -197,6 +206,90 @@ function PartSheet({ p, photos, setPhoto, onZoom }: any) {
                 onZoom={onZoom} />
             );
           })}
+        </div>
+
+        <label className="notewrap">
+          <span className="cap">소견 메모</span>
+          <textarea value={note || ''} onChange={(e) => setNote(e.target.value)}
+            placeholder="측정값 · 마모 상태 · 교체 판단 근거를 적어 두세요. 소견서에 그대로 인쇄됩니다."
+            rows={3} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/* ───────── A4 소견서 (인쇄 · PDF 용) ───────── */
+function OpinionSheet({ p, photos, note, head }: any) {
+  const shots = SHOT_LABELS.map((s, i) => ({ label: s.t, src: photos[p.id + '-' + i] || '' }));
+  return (
+    <div className="doc-pagewrap" data-opinion={p.id}>
+      <div className="doc-page op-page">
+        <div className="doc-frame">
+          <div className="op-in">
+            <div className="op-hd">
+              <div>
+                <div className="op-kicker">부품 교체 소견서</div>
+                <h1>{p.kr}</h1>
+                <div className="op-en">{p.en}</div>
+              </div>
+              <table className="op-meta">
+                <tbody>
+                  <tr><th>현장</th><td>{head.site || '—'}</td></tr>
+                  <tr><th>동 / 호기</th><td>{[head.dong && head.dong + '동', head.ho && head.ho + '호기'].filter(Boolean).join(' ') || '—'}</td></tr>
+                  <tr><th>기종</th><td>{KIND[p.kind === 'e' ? 'elevator' : 'escalator'].label}</td></tr>
+                  <tr><th>작성일</th><td>{head.date || todayStr()}</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="op-line">
+              <span>{KIND[p.kind === 'e' ? 'elevator' : 'escalator'].short}</span><i />
+              <span>{p.sec || '—'}</span><i />
+              <span>교체 권고 {p.cycle || '—'}</span>
+              {p.run && <><i /><span>사용 {p.run}</span></>}
+            </div>
+
+            <div className="op-shots">
+              {shots.map((s, i) => (
+                <figure key={i}>
+                  <div className="op-ph">
+                    {s.src ? <img src={s.src} alt={s.label} /> : <span>사진 없음</span>}
+                  </div>
+                  <figcaption>{s.label}</figcaption>
+                </figure>
+              ))}
+            </div>
+
+            <div className="op-blk">
+              <h3>소견</h3>
+              <p className="op-note">{note ? note : '—'}</p>
+            </div>
+
+            {p.check && p.check.length > 0 && (
+              <div className="op-blk">
+                <h3>점검 포인트</h3>
+                <ul>{p.check.slice(0, 6).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
+              </div>
+            )}
+            {p.repl && p.repl.length > 0 && (
+              <div className="op-blk">
+                <h3>교체 기준</h3>
+                <ul>{p.repl.slice(0, 5).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
+              </div>
+            )}
+            {p.law && (
+              <div className="op-blk">
+                <h3>승강기 검사기준</h3>
+                <p className="op-law">{p.law}</p>
+              </div>
+            )}
+
+            <div className="op-sign">
+              <div><span>작성자</span><b>{head.author || ''}</b></div>
+              <div><span>확인자</span><b /></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -212,19 +305,55 @@ export default function OpinionPage() {
   const [sel, setSel] = useState<Part | null>(null);
   const [open, setOpen] = useState(false);
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [head, setHead] = useState({ site: '', dong: '', ho: '', author: '', date: todayStr() });
   const [zoom, setZoom] = useState('');
+  const [saved, setSaved] = useState<Doc[]>([]);
+  const [printTarget, setPrintTarget] = useState<any>(null);
+  const [busy, setBusy] = useState('');
+  const [toast, setToast] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { setPhotos(loadPhotos()); }, []);
+  useEffect(() => {
+    setPhotos(loadMap(PH_KEY));
+    setNotes(loadMap(NOTE_KEY));
+    try {
+      const h = JSON.parse(window.localStorage.getItem(HEAD_KEY) || '{}');
+      setHead((prev) => ({ ...prev, ...h, date: todayStr() }));
+    } catch (e) { /* 무시 */ }
+    (async () => {
+      const all = await loadDocs();
+      setSaved(all.filter((d) => d.type === 'opinion'));
+    })();
+  }, []);
+
+  const notify = (m: string) => { setToast(m); window.setTimeout(() => setToast(''), 2600); };
 
   const setPhoto = useCallback((key: string, val: string) => {
     setPhotos((prev) => {
       const next = { ...prev };
       if (val) next[key] = val; else delete next[key];
-      storePhotos(next);
+      storeMap(PH_KEY, next);
       return next;
     });
   }, []);
+
+  const setNote = useCallback((partId: string, val: string) => {
+    setNotes((prev) => {
+      const next = { ...prev };
+      if (val) next[partId] = val; else delete next[partId];
+      storeMap(NOTE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const setHeadField = (k: string, v: string) => {
+    setHead((prev) => {
+      const next = { ...prev, [k]: v };
+      try { window.localStorage.setItem(HEAD_KEY, JSON.stringify(next)); } catch (e) { /* 무시 */ }
+      return next;
+    });
+  };
 
   const all = kind === 'elevator' ? DATA.elevator : DATA.escalator;
   const counts = useMemo(() => {
@@ -247,6 +376,7 @@ export default function OpinionPage() {
   }, [all, sec, q, sort]);
 
   const current = sel || list[0] || null;
+  const note = current ? (notes[current.id] || '') : '';
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -257,6 +387,109 @@ export default function OpinionPage() {
     return () => window.removeEventListener('keydown', h);
   }, [open, zoom]);
 
+  const refreshSaved = async () => {
+    const all2 = await loadDocs();
+    setSaved(all2.filter((d) => d.type === 'opinion'));
+  };
+
+  /* 저장 — 부품·사진 2장·소견·현장 정보를 한 건으로 */
+  const save = async () => {
+    if (!current) return;
+    setBusy('저장 중…');
+    const shots = SHOT_LABELS.map((s, i) => ({ label: s.t, src: photos[current.id + '-' + i] || '', fit: 'cover', pos: '50% 50%' }));
+    if (!shots.some((s) => s.src) && !note.trim()) {
+      setBusy('');
+      notify('사진이나 소견을 먼저 넣어 주세요.');
+      return;
+    }
+    const d: Doc = {
+      id: uid(),
+      type: 'opinion',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      site: head.site, dong: head.dong, ho: head.ho,
+      author: head.author, date: head.date || todayStr(),
+      part: current.kr,
+      partId: current.id,
+      partEn: current.en,
+      partKind: current.kind,
+      partSec: current.sec,
+      cycle: current.cycle || '',
+      note,
+      photos: shots,
+    };
+    const ok = await saveDoc(d);
+    await refreshSaved();
+    setBusy('');
+    notify(ok ? '소견서를 저장했습니다 · ' + docTitle(d) : '저장하지 못했습니다.');
+  };
+
+  /* 출력 — 화면 밖 A4 1장을 렌더해 PDF로. 저장본과 지금 화면 모두 같은 모양으로 만든다 */
+  const print = async (src?: Doc) => {
+    let shot: any;
+    if (src) {
+      const part = PART_ALL.find((p) => p.id === src.partId) || null;
+      if (!part) { notify('부품 정보를 찾지 못했습니다. 소견서를 다시 저장해 주세요.'); return; }
+      const map: Record<string, string> = {};
+      (src.photos || []).forEach((ph: any, i: number) => { if (ph.src) map[part.id + '-' + i] = ph.src; });
+      shot = {
+        key: part.id,
+        doc: { ...src, part: src.part || part.kr },
+        part,
+        photos: map,
+        note: src.note || '',
+        head: { site: src.site, dong: src.dong, ho: src.ho, author: src.author, date: src.date },
+      };
+    } else {
+      if (!current) return;
+      shot = {
+        key: current.id,
+        doc: { site: head.site, dong: head.dong, ho: head.ho, author: head.author, date: head.date, part: current.kr },
+        part: current,
+        photos,
+        note,
+        head,
+      };
+    }
+    setBusy('PDF 만드는 중…');
+    setPrintTarget(shot);
+    await new Promise((r) => setTimeout(r, 340));
+    try {
+      const name = await exportOpinionPDF(shot.doc, shot.key);
+      notify('PDF 저장 완료 · ' + name);
+    } catch (e) {
+      console.warn(e);
+      notify('PDF 생성에 실패했습니다. 브라우저 인쇄(Ctrl+P)를 이용해 주세요.');
+    }
+    setBusy('');
+    setPrintTarget(null);
+  };
+
+  /* 저장한 소견서 다시 열기 */
+  const reopen = (d: Doc) => {
+    const part = PART_ALL.find((p) => p.id === d.partId);
+    if (part) {
+      setKind(d.partKind === 's' ? 'escalator' : 'elevator');
+      setSel(part);
+      setOpen(true);
+    }
+    setHead((prev) => ({ ...prev, site: d.site || '', dong: d.dong || '', ho: d.ho || '', author: d.author || '', date: d.date || todayStr() }));
+    if (d.partId) {
+      const add: Record<string, string> = {};
+      (d.photos || []).forEach((s: any, i: number) => { if (s.src) add[d.partId + '-' + i] = s.src; });
+      setPhotos((prev) => { const n = { ...prev, ...add }; storeMap(PH_KEY, n); return n; });
+      setNotes((prev) => { const n = { ...prev, [d.partId]: d.note || '' }; storeMap(NOTE_KEY, n); return n; });
+    }
+    notify('저장한 소견서를 열었습니다.');
+  };
+
+  const del = async (d: Doc) => {
+    if (!window.confirm('이 소견서를 삭제할까요?\n사진과 소견이 함께 지워집니다.')) return;
+    await removeDoc(d.id, 'opinion');
+    await refreshSaved();
+    notify('삭제했습니다.');
+  };
+
   const secs = SEC_ORDER.filter((s) => counts[s]);
 
   return (
@@ -266,7 +499,7 @@ export default function OpinionPage() {
           <div>
             <button className="back" onClick={() => { window.location.href = '/docs'; }}>‹ 각종서류</button>
             <h1>소견서</h1>
-            <p>부품의 교체주기 · 점검 포인트 · 교체 기준을 현장에서 바로 확인하고, 내가 찍은 사진을 부품별로 붙여 둡니다.</p>
+            <p>부품의 교체주기 · 점검 포인트를 확인하고, <b>부품 사진 2장</b>과 소견을 적어 저장한 뒤 A4로 출력합니다.</p>
           </div>
           <div className="phead-r">
             <label className="pinp">
@@ -285,6 +518,18 @@ export default function OpinionPage() {
               ))}
             </div>
           </div>
+        </div>
+
+        {/* 현장 · 작성 정보 — 소견서 머리말 */}
+        <div className="opbar">
+          <label><span>현장</span><input value={head.site} onChange={(e) => setHeadField('site', e.target.value)} placeholder="현장명" /></label>
+          <label><span>동</span><input value={head.dong} onChange={(e) => setHeadField('dong', e.target.value)} placeholder="101" inputMode="numeric" /></label>
+          <label><span>호기</span><input value={head.ho} onChange={(e) => setHeadField('ho', e.target.value)} placeholder="1" inputMode="numeric" /></label>
+          <label><span>작성자</span><input value={head.author} onChange={(e) => setHeadField('author', e.target.value)} placeholder="이름" /></label>
+          <label><span>작성일</span><input type="date" value={head.date} onChange={(e) => setHeadField('date', e.target.value)} /></label>
+          <span className="sp" />
+          <button className="btn ghost sm" onClick={() => print()} disabled={!current || !!busy}>PDF 출력</button>
+          <button className="btn pri sm" onClick={save} disabled={!current || !!busy}>{busy || '소견서 저장'}</button>
         </div>
 
         <div className={'partsGrid' + (open ? ' open' : '')}>
@@ -310,6 +555,27 @@ export default function OpinionPage() {
               ))}
             </div>
             <p className="pTip"><b>교체 권고</b>는 카다로그 기준값입니다. 실제 판단은 <b>교체 기준</b>과 검사기준을 함께 보세요.</p>
+
+            {saved.length > 0 && (
+              <div className="savedbox">
+                <h4>저장한 소견서 <em>{saved.length}</em></h4>
+                <ul>
+                  {saved.slice(0, 8).map((d) => (
+                    <li key={d.id}>
+                      <button className="sb-open" onClick={() => reopen(d)}>
+                        <b>{d.part || '소견서'}</b>
+                        <span>{[d.site, d.dong && d.dong + '동', d.ho && d.ho + '호기'].filter(Boolean).join(' ') || '현장 미입력'}</span>
+                        <em>{d.date}</em>
+                      </button>
+                      <span className="sb-btns">
+                        <button onClick={() => print(d)} title="PDF">PDF</button>
+                        <button className="dim" onClick={() => del(d)} title="삭제">✕</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </aside>
 
           <section className="pList">
@@ -344,7 +610,9 @@ export default function OpinionPage() {
 
           <div className="pDetail">
             <div className="mobbar"><button onClick={() => setOpen(false)}>‹ 목록</button></div>
-            <PartSheet p={current} photos={photos} setPhoto={setPhoto} onZoom={setZoom} />
+            <PartSheet p={current} photos={photos} setPhoto={setPhoto}
+              note={note} setNote={(v: string) => current && setNote(current.id, v)}
+              onZoom={setZoom} />
           </div>
         </div>
       </main>
@@ -355,6 +623,20 @@ export default function OpinionPage() {
           <button className="close" onClick={() => setZoom('')}>✕</button>
         </div>
       )}
+
+      {toast && <div className="optoast">{toast}</div>}
+
+      {/* PDF 생성용 — 화면 밖에 A4 1장을 렌더 (data-opinion 으로 대상 확인) */}
+      <div id="opinion-printroot" aria-hidden="true">
+        {printTarget && (
+          <OpinionSheet
+            p={printTarget.part}
+            photos={printTarget.photos}
+            note={printTarget.note}
+            head={printTarget.head}
+          />
+        )}
+      </div>
 
       <TabBar active="docs" />
     </div>

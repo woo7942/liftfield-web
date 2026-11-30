@@ -120,7 +120,7 @@
 .partsRoot .shots-h > span {font-size: 11.5px; color: var(--ink3);}
 .partsRoot .shots-h .sp {flex: 1;}
 .partsRoot .shots-h .tip {font-size: 11px; color: #9a9fa7;}
-.partsRoot .shotgrid {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px;}
+
 .partsRoot .shot {display: flex; flex-direction: column; gap: 6px; min-width: 0;}
 .partsRoot .cap {display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--ink2);}
 .partsRoot .cap em {font-style: normal; font-family: var(--mono); font-size: 9.5px; color: #b3b7bd;}
@@ -187,3 +187,153 @@
   .partsRoot .shotgrid {grid-template-columns: 1fr;}
 }
 .partsRoot .mobbar {display: none;}
+
+/* ============================================================================
+   [lf-opinion-photo2] 소견서 — 부품 사진 2장 · 소견 메모 · 저장 · A4 출력
+   앞선 3칸 사진 그리드를 2칸으로 줄이고, 소견서를 실제 서류로 쓸 수 있게 만든다.
+   ============================================================================ */
+
+/* 사진은 2장 */
+.partsRoot .shotgrid {grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;}
+.partsRoot .shot .slot {aspect-ratio: 4 / 3; min-height: 110px;}
+
+/* 소견 메모 */
+.partsRoot .notewrap {display: block; margin-top: 13px;}
+.partsRoot .notewrap .cap {display: block; margin-bottom: 6px;}
+.partsRoot .notewrap textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 74px;
+  border: 1px solid #dcd9d0; border-radius: 9px; background: #fff;
+  padding: 10px 12px; font: inherit; font-size: 12.5px; line-height: 1.65; color: var(--ink);
+}
+.partsRoot .notewrap textarea::placeholder {color: #a9aeb6;}
+.partsRoot .notewrap textarea:focus {outline: none; border-color: #2b3b55; box-shadow: 0 0 0 3px rgba(43, 59, 85, .08);}
+
+/* 현장 · 작성 정보 바 */
+.partsRoot .opbar {
+  display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 11px 12px; background: #fff;
+  border: 1px solid var(--line2); border-radius: 11px;
+}
+.partsRoot .opbar label {display: flex; flex-direction: column; gap: 4px; min-width: 84px;}
+.partsRoot .opbar label span {font-size: 10.5px; font-weight: 700; letter-spacing: .4px; color: var(--ink3);}
+.partsRoot .opbar input {
+  height: 32px; padding: 0 9px; border: 1px solid #dcd9d0; border-radius: 8px;
+  background: #fdfcf9; font: inherit; font-size: 12.5px; color: var(--ink); width: 100%; box-sizing: border-box;
+}
+.partsRoot .opbar input:focus {outline: none; border-color: #2b3b55; background: #fff;}
+.partsRoot .opbar label:first-child {min-width: 148px;}
+.partsRoot .opbar .sp {flex: 1;}
+
+/* 저장한 소견서 목록 */
+.partsRoot .savedbox {margin-top: 16px; border-top: 1px solid var(--line2); padding-top: 12px;}
+.partsRoot .savedbox h4 {display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800;
+  letter-spacing: .5px; color: var(--ink3); margin-bottom: 8px;}
+.partsRoot .savedbox h4 em {font-style: normal; font-family: var(--mono); font-size: 10px; color: #9a9fa7;}
+.partsRoot .savedbox ul {list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px;}
+.partsRoot .savedbox li {display: flex; align-items: stretch; gap: 4px;}
+.partsRoot .sb-open {
+  flex: 1; min-width: 0; text-align: left; border: 1px solid transparent; border-radius: 7px;
+  background: #fbfaf7; padding: 6px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px;
+}
+.partsRoot .sb-open:hover {border-color: #dcd9d0; background: #fff;}
+.partsRoot .sb-open b {font-size: 11.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.partsRoot .sb-open span {font-size: 10.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.partsRoot .sb-open em {font-style: normal; font-family: var(--mono); font-size: 9.5px; color: #a9aeb6;}
+.partsRoot .sb-btns {display: flex; flex-direction: column; gap: 3px;}
+.partsRoot .sb-btns button {
+  border: 1px solid #dcd9d0; background: #fff; border-radius: 6px; cursor: pointer;
+  font: inherit; font-size: 9.5px; font-weight: 700; color: var(--ink2); padding: 2px 6px; line-height: 1.5;
+}
+.partsRoot .sb-btns button:hover {border-color: #2b3b55; color: #2b3b55;}
+.partsRoot .sb-btns button.dim {color: #a9aeb6;}
+
+/* 알림 */
+.partsRoot .optoast {
+  position: fixed; left: 50%; bottom: 78px; transform: translateX(-50%);
+  background: #16191f; color: #fff; font-size: 12.5px; font-weight: 600;
+  padding: 9px 15px; border-radius: 999px; z-index: 60; box-shadow: 0 12px 28px -12px rgba(0, 0, 0, .45);
+}
+
+
+/* ── 인쇄용 A4 소견서 ───────────────────────────────────────────────────────
+   사진 2장이 남는 세로 공간을 모두 차지하고, 글이 길면 사진이 줄어든다.
+   (사진을 고정 높이로 두면 아래가 크게 비어 A4 한 장이 허전해진다) */
+#opinion-printroot {position: absolute; left: -20000px; top: 0; width: 794px; display: block; pointer-events: none;}
+
+.doc-page.op-page {padding: 0;}
+.op-page .doc-frame {padding: 8px;}
+.op-page .op-in {
+  height: 100%; box-sizing: border-box; padding: 19px 22px 16px;
+  display: flex; flex-direction: column; gap: 11px;
+}
+
+/* 머리말 */
+.op-page .op-hd {
+  display: grid; grid-template-columns: minmax(0, 1fr) 246px; gap: 14px; align-items: start;
+  border-bottom: 2px solid #17181b; padding-bottom: 10px;
+}
+.op-page .op-kicker {font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: #6b7079;}
+.op-page .op-hd h1 {
+  font-size: 24px; font-weight: 800; letter-spacing: -.7px; margin: 3px 0 1px;
+  color: #16191f; line-height: 1.18; word-break: keep-all;
+}
+.op-page .op-en {font-size: 10.5px; color: #8a8f98; letter-spacing: .2px; word-break: break-word;}
+.op-page .op-meta {width: 100%; border-collapse: collapse; font-size: 10px; table-layout: fixed;}
+.op-page .op-meta th {
+  text-align: left; font-weight: 700; color: #6b7079; background: #f4f3ef;
+  border: 1px solid #d9d6cd; padding: 3px 6px; white-space: nowrap; width: 54px;
+}
+.op-page .op-meta td {
+  border: 1px solid #d9d6cd; padding: 3px 7px; color: #16191f; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 구분선 — 한 줄 고정 */
+.op-page .op-line {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 10px; color: #4c515a; font-weight: 700; letter-spacing: .1px;
+}
+.op-page .op-line i {width: 1px; height: 8px; background: #cfccc2; flex: none;}
+
+/* 사진 2장 — 남는 공간을 차지 */
+.op-page .op-shots {display: grid; grid-template-columns: 1fr 1fr; gap: 11px; flex: 1 1 auto; min-height: 150px;}
+.op-page .op-shots figure {margin: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0;}
+.op-page .op-ph {
+  flex: 1 1 auto; min-height: 0; border: 1px solid #17181b; background: #f4f3ef;
+  display: grid; place-items: center; overflow: hidden;
+}
+.op-page .op-ph img {width: 100%; height: 100%; object-fit: cover; display: block;}
+.op-page .op-ph span {font-size: 10px; color: #a3a7ae; letter-spacing: .4px;}
+.op-page .op-shots figcaption {
+  flex: none; font-size: 9.5px; font-weight: 700; color: #4c515a; letter-spacing: .2px;
+}
+
+/* 본문 블록 */
+.op-page .op-blk {flex: none;}
+.op-page .op-blk h3 {
+  font-size: 10px; font-weight: 800; letter-spacing: .9px; color: #16191f;
+  margin: 0 0 4px; padding-left: 7px; border-left: 3px solid #17181b; line-height: 1.2;
+}
+.op-page .op-blk ul {margin: 0; padding-left: 15px; font-size: 10px; line-height: 1.6; color: #2c313a;}
+.op-page .op-blk li {margin-bottom: 1px;}
+.op-page .op-note {
+  font-size: 11px; line-height: 1.7; color: #16191f; white-space: pre-wrap;
+  border: 1px solid #d9d6cd; background: #fcfbf8; padding: 8px 11px; min-height: 54px; margin: 0;
+}
+.op-page .op-law {font-size: 10px; line-height: 1.6; color: #4c515a; margin: 0;}
+
+/* 서명 */
+.op-page .op-sign {
+  flex: none; margin-top: auto; display: flex; gap: 26px; justify-content: flex-end;
+  padding-top: 9px; border-top: 1px solid #d9d6cd;
+}
+.op-page .op-sign div {display: flex; align-items: flex-end; gap: 8px;}
+.op-page .op-sign span {font-size: 9.5px; font-weight: 700; color: #6b7079;}
+.op-page .op-sign b {
+  display: inline-block; min-width: 100px; height: 25px; border-bottom: 1px solid #17181b;
+  font-size: 11px; font-weight: 700; color: #16191f; text-align: center; line-height: 25px;
+}
+
+@media (max-width: 980px) {
+  .partsRoot .opbar label {min-width: 78px;}
+}

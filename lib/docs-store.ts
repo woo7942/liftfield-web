@@ -4,19 +4,20 @@
    ───────────────────────────────────────────────────────────── */
 export type Photo = { label: string; src: string; fit?: 'cover' | 'contain'; pos?: string };
 export type Doc = Record<string, any>;
-export type DocType = 'photo' | 'report';
+export type DocType = 'photo' | 'report' | 'opinion';
 export type Profile = { company: string; author: string; authorTitle: string };
 
 export const DB_NAME = 'liftfield_docs';
-export const DB_VER = 2;
+export const DB_VER = 3;
 const LEGACY_STORE = 'docs';
 const MIG_KEY = 'lf_docs_migrated_v2';
 const PROFILE_KEY = 'lf_docs_profile_v1';
 
 /* 저장함 분리: 자재교체 사진철 / 고장처리 보고서 */
-export const STORES: Record<DocType, string> = { photo: 'photo_docs', report: 'report_docs' };
+export const STORES: Record<DocType, string> = { photo: 'photo_docs', report: 'report_docs', opinion: 'opinion_docs' };
 
 export const DEF_LABELS = ['자재 입고', '교체 전', '교체 후', '폐자재'];
+export const OPINION_LABELS = ['부품 사진 1', '부품 사진 2'];
 
 let _db: IDBDatabase | null = null;
 
@@ -51,8 +52,13 @@ function lsWrite(list: Doc[]): void {
 }
 
 function storeOf(type?: string): string {
-  const t = (type === 'report' ? 'report' : 'photo') as DocType;
+  const t: DocType = type === 'report' ? 'report' : type === 'opinion' ? 'opinion' : 'photo';
   return STORES[t];
+}
+
+/* 저장함 종류 정규화 — 소견서는 opinion, 나머지는 photo/report */
+export function typeOf(t?: string): DocType {
+  return t === 'report' ? 'report' : t === 'opinion' ? 'opinion' : 'photo';
 }
 
 function getAll(db: IDBDatabase, name: string): Promise<Doc[]> {
@@ -87,13 +93,15 @@ export async function loadDocs(): Promise<Doc[]> {
   try {
     const db = await openDB();
     await migrateLegacy(db);
-    const [photo, report] = await Promise.all([
+    const [photo, report, opinion] = await Promise.all([
       getAll(db, STORES.photo),
       getAll(db, STORES.report),
+      getAll(db, STORES.opinion),
     ]);
     return [
       ...photo.map((d: Doc) => ({ ...d, type: 'photo' })),
       ...report.map((d: Doc) => ({ ...d, type: 'report' })),
+      ...opinion.map((d: Doc) => ({ ...d, type: 'opinion' })),
     ];
   } catch {
     return lsAll();
@@ -101,7 +109,7 @@ export async function loadDocs(): Promise<Doc[]> {
 }
 
 export async function saveDoc(doc: Doc): Promise<boolean> {
-  const t: DocType = doc.type === 'report' ? 'report' : 'photo';
+  const t: DocType = typeOf(doc.type);
   try {
     const db = await openDB();
     await new Promise<void>((resolve, reject) => {
@@ -222,6 +230,9 @@ export function autoFileName(doc: Doc | null, ext = 'pdf'): string {
   if (dh) parts.push(dh);
   if (doc.type === 'report') {
     parts.push('고장처리보고서');
+  } else if (doc.type === 'opinion') {
+    parts.push(safeName(doc.part) || '부품');
+    parts.push('소견서');
   } else {
     parts.push(safeName(doc.part) || '자재교체');
     parts.push('사진철');
@@ -234,6 +245,7 @@ export function docTitle(doc: Doc | null): string {
   if (!doc) return '';
   const head = `${doc.site || '현장'} ${doc.dong ? doc.dong + '동 ' : ''}${doc.ho ? doc.ho + '호기 ' : ''}`;
   if (doc.type === 'report') return head + '고장처리 보고서';
+  if (doc.type === 'opinion') return head + (doc.part || '부품') + ' 소견서';
   return head + (doc.part || '자재교체');
 }
 
@@ -243,6 +255,11 @@ export const DOC_TYPES = {
     key: 'photo', label: '자재교체 사진철', short: '자재교체 사진철', badge: '자재교체 사진철', en: 'PHOTO REPORT',
     desc: '앞장 표지 + 뒷장 사진 4칸. 사진철만 따로 모아 저장합니다.',
     saveLabel: '자재교체 사진철 저장함',
+  },
+  opinion: {
+    key: 'opinion', label: '소견서', short: '소견서', badge: '소견서', en: 'PART OPINION',
+    desc: '부품 사진 2장 + 소견을 A4 한 장으로. 소견서만 따로 모아 저장합니다.',
+    saveLabel: '소견서 저장함',
   },
   report: {
     key: 'report', label: '고장처리 보고서', short: '고장처리 보고서', badge: '고장처리 보고서', en: 'FAULT REPORT',
@@ -260,7 +277,7 @@ export const todayStr = (): string => {
 };
 
 export function emptyDoc(type?: string, profile?: Partial<Profile>): Doc {
-  const t: DocType = type === 'report' ? 'report' : 'photo';
+  const t: DocType = typeOf(type);
   const base: Doc = {
     id: uid(),
     type: t,
@@ -276,6 +293,11 @@ export function emptyDoc(type?: string, profile?: Partial<Profile>): Doc {
   };
   if (t === 'photo') {
     base.photos = DEF_LABELS.map((l: string) => ({ label: l, src: '', fit: 'cover', pos: '50% 50%' }));
+  } else if (t === 'opinion') {
+    /* 부품 사진은 2장만 */
+    base.photos = OPINION_LABELS.map((l: string) => ({ label: l, src: '', fit: 'cover', pos: '50% 50%' }));
+    base.note = '';
+    base.partId = '';
   } else {
     base.photos = [
       { label: '고장 부위', src: '', fit: 'cover', pos: '50% 50%' },
