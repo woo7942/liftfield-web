@@ -1,12 +1,12 @@
 'use client';
-// lf-auth-reset-v1
+// lf-auth-reset-v2
 // ────────────────────────────────────────────────────────────────
 //  components/RecoveryRedirect.tsx
 //
-//  비밀번호 재설정 메일 링크가 엉뚱한 주소('/' , '/login', '/settings'
-//  등)로 떨어지면, 그 화면은 세션을 기다리다 그대로 멈춥니다.
-//  토큰이 보이는 순간 /auth/reset 으로 넘겨서 항상 같은 화면에서
-//  끝나게 만듭니다. app/layout.tsx 의 <body> 안에 한 번만 두세요.
+//  비밀번호 재설정 메일 링크가 엉뚱한 주소('/' , '/login')로 떨어지면
+//  그 화면은 세션을 기다리다 그대로 멈춥니다. 토큰이 보이는 순간
+//  /auth/reset 으로 넘겨서 항상 같은 화면에서 끝나게 만듭니다.
+//  app/layout.tsx 의 <body> 안에 한 번만 두세요.
 // ────────────────────────────────────────────────────────────────
 import { useEffect } from 'react';
 
@@ -14,7 +14,6 @@ export default function RecoveryRedirect() {
   useEffect(() => {
     const { pathname, search, hash } = window.location;
 
-    // 이미 재설정 화면 / OAuth 콜백이면 손대지 않습니다.
     if (pathname.indexOf('/auth/reset') === 0) return;
     if (pathname.indexOf('/auth/callback') === 0) return;
 
@@ -29,7 +28,8 @@ export default function RecoveryRedirect() {
       queryType === 'recovery' ||
       !!q.get('token_hash') ||
       (!!h.get('access_token') && hashType !== 'signup') ||
-      (!!q.get('code') && pathname.indexOf('/auth') !== 0);
+      (!!q.get('code') && pathname.indexOf('/auth') !== 0) ||
+      !!q.get('error_description');
 
     if (!isRecovery) return;
     window.location.replace('/auth/reset' + search + hash);
