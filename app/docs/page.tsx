@@ -442,12 +442,18 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
 /* ───────── 페이지 ───────── */
 /* [lf-docs-bin-menu] 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
 /* [lf-docs-batch-split] '여러 건 한 번에'를 자재교체 사진철 / 고장처리 보고서 두 줄로 나눈다 */
+/* [lf-docs-bin-menu] 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
+/* [lf-docs-batch-split] '여러 건 한 번에'를 자재교체 사진철 / 고장처리 보고서 두 줄로 나눈다
+   [lf-docs-tools-sheet] 폭 860px 이하에서는 오른쪽 정렬 드롭다운 대신
+   화면 아래에서 올라오는 시트로 바꾼다. 좁은 요소를 기준으로 잡아
+   왼쪽으로 잘리던 문제가 구조적으로 사라진다. */
 function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
   const ICONS: Record<string, React.ReactNode> = {
     in: <><path d="M12 3.6v9.6m0 0 3.3-3.3M12 13.2 8.7 9.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
     out: <><path d="M12 13.2V3.6m0 0 3.3 3.3M12 3.6 8.7 6.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
     photo: <><rect x="3.4" y="5.6" width="17.2" height="12.8" rx="2.2" /><circle cx="9" cy="10.4" r="1.5" /><path d="M4.6 16.6l4.5-4.1 3.3 3 3-2.6 3.9 3.3" /></>,
     report: <><path d="M6.4 3.4h7.6l4.6 4.6v12.6H6.4z" /><path d="M13.8 3.6v4.6h4.6" /><path d="M9.2 12.4h5.6M9.2 15.8h4" /></>,
+    parts: <><path d="M4.2 7.4 12 3.4l7.8 4v9.2L12 20.6 4.2 16.6z" /><path d="M4.2 7.4 12 11.4l7.8-4M12 11.4v9.2" /></>,
   };
   const fileItems = [
     { k: 'in', t: '가져오기', d: '백업 파일(.json)에서 서류 불러오기', run: onImport },
@@ -457,6 +463,9 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
     { k: 'photo', t: '자재교체 사진철 여러 건', d: '표지 + 사진 4칸 · 여러 호기를 한 번에', run: () => onBatch('photo') },
     { k: 'report', t: '고장처리 보고서 여러 건', d: '증상·원인·조치 · 여러 호기를 한 번에', run: () => onBatch('report') },
   ];
+  const refItems = [
+    { k: 'parts', t: '서비스 부품 카다로그', d: '교체주기 · 점검 포인트 · 내 사진', run: () => { window.location.href = '/docs/parts'; } },
+  ];
   const row = (it: any) => (
     <button key={it.k} role="menuitem" className="tm-item" onClick={() => { setOpen(false); it.run(); }}>
       <span className="tm-ic">
@@ -465,6 +474,9 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
         </svg>
       </span>
       <span className="tm-tx"><b>{it.t}</b><span>{it.d}</span></span>
+      <svg className="tm-go" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 5l7 7-7 7" />
+      </svg>
     </button>
   );
   return (
@@ -480,13 +492,23 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
         </svg>
       </button>
       {open && (
-        <div className="tools-menu" role="menu">
-          <div className="tm-h">파일</div>
-          {fileItems.map(row)}
-          <div className="tm-h">작성</div>
-          {batchItems.map(row)}
-          <div className="tm-f">저장 위치 · 이 PC(브라우저) 안</div>
-        </div>
+        <>
+          {/* 시트 뒤를 덮는 막 — 바깥을 누르면 닫힌다 */}
+          <div className="toolsheet-bg" onClick={() => setOpen(false)} />
+          <div className="tools-menu" role="menu">
+            <div className="toolsheet-h">
+              <b>도구</b>
+              <button className="ts-x" onClick={() => setOpen(false)} aria-label="닫기">✕</button>
+            </div>
+            <div className="tm-h">파일</div>
+            {fileItems.map(row)}
+            <div className="tm-h">작성</div>
+            {batchItems.map(row)}
+            <div className="tm-h">자료</div>
+            {refItems.map(row)}
+            <div className="tm-f">저장 위치 · 이 PC(브라우저) 안</div>
+          </div>
+        </>
       )}
     </>
   );
