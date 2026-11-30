@@ -556,3 +556,22 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 @media (max-width: 860px) {
   .docsRoot .binsw {grid-template-columns: 1fr;}
 }
+
+/* ============================================================================
+   [lf-photo-table-v1] cover / report tables - same thin 1px line everywhere
+   border-collapse + 1.2px was rounded differently per line in the PDF and
+   some shared edges disappeared. Each cell now owns its right/bottom line,
+   the table owns top/left, all exactly 1px.
+   ============================================================================ */
+table.doc-info {
+  border-collapse: separate !important; border-spacing: 0 !important;
+  border-top: 1px solid #17181b !important; border-left: 1px solid #17181b !important;
+}
+table.doc-info th, table.doc-info td {
+  border: 0 !important;
+  border-right: 1px solid #17181b !important;
+  border-bottom: 1px solid #17181b !important;
+  background-clip: padding-box;
+}
+.doc-sign .lb  { border: 1px solid #17181b !important; }
+.doc-sign .val { border: 1px solid #17181b !important; border-top: 0 !important; }
