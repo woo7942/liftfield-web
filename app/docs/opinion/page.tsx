@@ -1,14 +1,14 @@
 'use client';
 
-/* 서비스 부품 카다로그 — /docs/parts
+/* 소견서 — /docs/opinion
    자재교체 사진철 / 고장처리 보고서를 만들다가 교체주기·점검 포인트를 바로 확인한다.
    사진은 사용자가 직접 찍어 넣고, 내 PC(브라우저) 안에만 저장한다. */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import './docs.css';
-import './parts.css';
+import '../docs.css';
+import './opinion.css';
 import TabBar from '@/components/TabBar';
-import { PARTS as PARTS_DATA } from './parts-data';
+import { PARTS as PARTS_DATA } from './opinion-data';
 
 /* ───────── 타입 ───────── */
 type Part = {
@@ -204,7 +204,7 @@ function PartSheet({ p, photos, setPhoto, onZoom }: any) {
 }
 
 /* ───────── 페이지 ───────── */
-export default function PartsPage() {
+export default function OpinionPage() {
   const [kind, setKind] = useState<'elevator' | 'escalator'>('elevator');
   const [sec, setSec] = useState('');
   const [q, setQ] = useState('');
@@ -265,8 +265,8 @@ export default function PartsPage() {
         <div className="phead">
           <div>
             <button className="back" onClick={() => { window.location.href = '/docs'; }}>‹ 각종서류</button>
-            <h1>서비스 부품 카다로그</h1>
-            <p>교체주기 · 점검 포인트 · 사고 사례를 현장에서 바로 확인하고, 내가 찍은 사진을 부품별로 붙여 둡니다.</p>
+            <h1>소견서</h1>
+            <p>부품의 교체주기 · 점검 포인트 · 교체 기준을 현장에서 바로 확인하고, 내가 찍은 사진을 부품별로 붙여 둡니다.</p>
           </div>
           <div className="phead-r">
             <label className="pinp">

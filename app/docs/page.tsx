@@ -7,13 +7,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import DocsSheet, { pageCount } from '@/components/docs/DocsSheet';
 import {
-  loadDocs, saveDoc, removeDoc, loadProfile, readImage,
+  loadDocs, saveDoc, removeDoc, loadProfile, saveProfile, readImage,
   autoFileName, docTitle, DOC_TYPES, emptyDoc, todayStr, docNoOf,
   DEF_LABELS, uid, type Doc, type Photo,
 } from '@/lib/docs-store';
 import { exportDocPDF } from '@/lib/docs-pdf';
 import './docs.css';
 import TabBar from '@/components/TabBar';
+
+const isFilled = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
 
 /* ───────── 공통 입력 ───────── */
 function Field({ label, value, onChange, placeholder, type = 'text', span }: any) {
@@ -121,7 +123,7 @@ function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) 
     let cursor = idx;
     for (const f of list) {
       try {
-        const src = await readImage(f);
+        const src = String(await readImage(f));
         if (cursor < next.length) next[cursor] = { ...next[cursor], src };
         else next.push({ label: DEF_LABELS[next.length % 4] || '사진', src, fit: 'cover', pos: '50% 50%' });
         cursor++;
@@ -135,7 +137,7 @@ function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) 
     const next = photos.slice();
     for (const f of list) {
       try {
-        const src = await readImage(f);
+        const src = String(await readImage(f));
         const empty = next.findIndex((p) => !p.src);
         if (empty >= 0) next[empty] = { ...next[empty], src };
         else next.push({ label: '추가 사진', src, fit: 'cover', pos: '50% 50%' });
@@ -311,7 +313,7 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
   const addPhotos = async (files: FileList) => {
     const out = shared.slice();
     for (const f of Array.from(files).filter((x) => x.type.startsWith('image/'))) {
-      try { out.push(await readImage(f)); } catch (e) {}
+      try { out.push(String(await readImage(f))); } catch (e) {}
     }
     setShared(out);
   };
@@ -328,12 +330,12 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
       });
       d.docNo = docNoOf(d);
       if (base.type === 'photo') {
-        d.photos = DEF_LABELS.map((l: string, k: number) => ({ label: l, src: shared[k] || '', fit: 'cover', pos: '50% 50%' }));
+        d.photos = DEF_LABELS.map((l: string, k: number) => ({ label: l, src: shared[k] || '', fit: 'cover', pos: '50% 50%' })) as Photo[];
       } else {
         d.photos = [
           { label: '고장 부위', src: shared[0] || '', fit: 'cover', pos: '50% 50%' },
           { label: '조치 후', src: shared[1] || '', fit: 'cover', pos: '50% 50%' },
-        ];
+        ] as Photo[];
         d.symptom = r.reason;
       }
       await saveDoc(d);
@@ -441,8 +443,6 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
 
 /* ───────── 페이지 ───────── */
 /* [lf-docs-bin-menu] 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
-/* [lf-docs-batch-split] '여러 건 한 번에'를 자재교체 사진철 / 고장처리 보고서 두 줄로 나눈다 */
-/* [lf-docs-bin-menu] 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
 /* [lf-docs-batch-split] '여러 건 한 번에'를 자재교체 사진철 / 고장처리 보고서 두 줄로 나눈다
    [lf-docs-tools-sheet] 폭 860px 이하에서는 오른쪽 정렬 드롭다운 대신
    화면 아래에서 올라오는 시트로 바꾼다. 좁은 요소를 기준으로 잡아
@@ -462,9 +462,6 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
   const batchItems = [
     { k: 'photo', t: '자재교체 사진철 여러 건', d: '표지 + 사진 4칸 · 여러 호기를 한 번에', run: () => onBatch('photo') },
     { k: 'report', t: '고장처리 보고서 여러 건', d: '증상·원인·조치 · 여러 호기를 한 번에', run: () => onBatch('report') },
-  ];
-  const refItems = [
-    { k: 'parts', t: '서비스 부품 카다로그', d: '교체주기 · 점검 포인트 · 내 사진', run: () => { window.location.href = '/docs/parts'; } },
   ];
   const row = (it: any) => (
     <button key={it.k} role="menuitem" className="tm-item" onClick={() => { setOpen(false); it.run(); }}>
@@ -504,8 +501,6 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
             {fileItems.map(row)}
             <div className="tm-h">작성</div>
             {batchItems.map(row)}
-            <div className="tm-h">자료</div>
-            {refItems.map(row)}
             <div className="tm-f">저장 위치 · 이 PC(브라우저) 안</div>
           </div>
         </>
@@ -513,12 +508,13 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
     </>
   );
 }
+
 export default function DocsPage() {
   const [docs, setDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'edit' | 'batch'>('list');
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [tab, setTab] = useState<'photo' | 'report'>('photo');
+  const [tab, setTab] = useState<'photo' | 'report' | 'opinion'>('photo');
   const [batchType, setBatchType] = useState<'photo' | 'report'>('photo');
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState('');
@@ -529,7 +525,6 @@ export default function DocsPage() {
   const [printTarget, setPrintTarget] = useState<Doc | null>(null);
   const [profile] = useState(() => (typeof window === 'undefined' ? { company: '', author: '', authorTitle: '' } : loadProfile()));
   const fileRef = useRef<HTMLInputElement>(null);
-
 
   /* [lf-docs-bin-menu] 도구 메뉴 열림 상태 · 바깥 클릭 / Esc 로 닫힘 */
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -557,6 +552,8 @@ export default function DocsPage() {
   const refresh = async () => setDocs(await loadDocs());
 
   const ofType = (t: string) => docs.filter((d) => d.type === t);
+  /* 소견서는 문서가 아니라 참고 자료라 목록 건수를 따로 세지 않는다 */
+  const isOpinion = tab === 'opinion';
   const thisMonth = new Date().toISOString().slice(0, 7);
 
   const newDoc = (t: 'photo' | 'report') => {
@@ -637,7 +634,8 @@ export default function DocsPage() {
     return true;
   }).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
-  const meta = DOC_TYPES[tab];
+  /* 소견서는 서류 종류가 아니므로 목록 메타는 항상 사진철 기준으로 잡는다 */
+  const meta = DOC_TYPES[isOpinion ? 'photo' : (tab as 'photo' | 'report')];
   const printing = printTarget || doc;
 
   return (
@@ -665,8 +663,8 @@ export default function DocsPage() {
 
           {/* [lf-docs-bin-menu] 저장함은 '고르는 카드' — 지금 보는 곳 / 눌러서 전환을 글자로 표시 */}
           <div className="binsw-h">
-            <b>저장함 2개</b>
-            <span>자재교체 사진철과 고장처리 보고서는 서로 다른 곳에 저장됩니다 · 카드를 눌러 전환</span>
+            <b>서류 저장함 2개 · 소견서</b>
+            <span>앞의 두 카드는 서류 저장함입니다 · 카드를 눌러 전환하고, 소견서는 참고 자료입니다</span>
           </div>
 
           <div className="binsw" role="tablist" aria-label="저장함 선택">
@@ -697,8 +695,38 @@ export default function DocsPage() {
                 </button>
               );
             })}
+
+            {/* [lf-docs-opinion] 소견서 — 서류가 아니라 참고 자료. 카드를 누르면 소견서 화면으로 간다 */}
+            <button role="tab" aria-selected={isOpinion} onClick={() => { window.location.href = '/docs/opinion'; }}
+              className={'bin2 c' + (isOpinion ? ' on' : '')}>
+              <span className="b2-top">
+                <span className="b2-ic" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6.4 3.4h7.6l4.6 4.6v12.6H6.4z" /><path d="M13.8 3.6v4.6h4.6" />
+                    <path d="M9.2 12.2h5.6M9.2 15.4h3.6" />
+                  </svg>
+                </span>
+                <b className="b2-tt">소견서</b>
+                <span className="b2-n">68<em>종</em></span>
+              </span>
+              <span className="b2-d">부품 교체주기 · 점검 포인트 · 내 사진</span>
+              <span className="b2-ft">
+                <span className="b2-s">{isOpinion ? '지금 보는 중' : '눌러서 열기'}</span>
+                <span className="b2-m">엘리베이터 49 · 에스컬레이터 19</span>
+              </span>
+            </button>
           </div>
 
+          {isOpinion ? (
+            <div className="emptybox">
+              <b>소견서는 서류가 아닙니다</b>
+              <p>부품 68종의 교체주기 · 점검 포인트 · 교체 기준과, 현장에서 찍은 사진을 모아 둡니다. 아래 버튼으로 여세요.</p>
+              <div className="eb-btns">
+                <button className="btn pri" onClick={() => { window.location.href = '/docs/opinion'; }}>소견서 열기</button>
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="sectionhead">
             <h2>{meta.label} <span>{ofType(tab).length}건</span></h2>
             <div className="sp" />
@@ -743,7 +771,7 @@ export default function DocsPage() {
                           {d.type === 'report' && d.symptom && <span>{d.symptom}</span>}
                         </td>
                         <td className="mono">{d.date || '—'}</td>
-                        <td className="r mono">{(d.photos || []).filter((p) => p.src).length}</td>
+                        <td className="r mono">{(d.photos || []).filter((p: Photo) => p.src).length}</td>
                         <td className="r" onClick={(e) => e.stopPropagation()}>
                           <button className="btn tiny" onClick={() => print(d)}>PDF</button>
                           <button className="btn tiny danger" onClick={() => del(d)}>삭제</button>
@@ -771,6 +799,9 @@ export default function DocsPage() {
                 ))}
               </div>
             </>
+          )}
+
+          </>
           )}
 
           <div className="store-note">

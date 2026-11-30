@@ -1,9 +1,10 @@
 /* ============================================================================
-   [lf-docs-parts] 서비스 부품 카다로그 (/docs/parts)
+   [lf-docs-opinion] 소견서 (/docs/opinion)
    - 각종서류와 같은 화면 톤을 쓰되, 부품 찾기에 맞춘 3단(레일 · 목록 · 상세)
    - 사진은 사용자가 찍어 넣고 이 브라우저에만 저장
    ============================================================================ */
-.partsRoot {--paper: #f6f5f1; --card: #fff;}
+.partsRoot {--paper: #f6f5f1; --card: #fff;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;}
 .partsMain {max-width: 1400px;}
 .partsRoot .phead h1 {font-size: 22px; font-weight: 800; letter-spacing: -.5px;}
 .partsRoot .phead p {font-size: 13px; color: var(--ink3); margin-top: 7px; line-height: 1.55; max-width: 66ch;}
@@ -118,6 +119,7 @@
 .partsRoot .shots-h b {font-size: 11px; font-weight: 800; letter-spacing: .6px; color: var(--ink3);}
 .partsRoot .shots-h > span {font-size: 11.5px; color: var(--ink3);}
 .partsRoot .shots-h .sp {flex: 1;}
+.partsRoot .shots-h .tip {font-size: 11px; color: #9a9fa7;}
 .partsRoot .shotgrid {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px;}
 .partsRoot .shot {display: flex; flex-direction: column; gap: 6px; min-width: 0;}
 .partsRoot .cap {display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--ink2);}
