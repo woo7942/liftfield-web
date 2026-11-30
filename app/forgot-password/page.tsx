@@ -1,4 +1,5 @@
 'use client';
+import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -18,7 +19,7 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      const { error: resetError } = await supabaseReset.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/reset-password`,
       });
 

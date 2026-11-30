@@ -1,4 +1,5 @@
 "use client";
+import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -125,7 +126,7 @@ export default function SettingsPage() {
     if (!email) { alert("계정 이메일을 확인할 수 없습니다."); return; }
     setPwSending(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await supabaseReset.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
       if (error) throw error;

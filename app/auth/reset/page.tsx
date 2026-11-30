@@ -1,4 +1,5 @@
 'use client';
+import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 // ────────────────────────────────────────────────────────────────
 //  lf-auth-reset-v2
 //  app/auth/reset/page.tsx  ·  비밀번호 재설정 화면
@@ -155,7 +156,7 @@ export default function ResetPasswordPage() {
     setSending(true);
     setSent('');
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(mail, {
+      const { error } = await supabaseReset.auth.resetPasswordForEmail(mail, {
         redirectTo: window.location.origin + REDIRECT_PATH,
       });
       if (error) throw error;
