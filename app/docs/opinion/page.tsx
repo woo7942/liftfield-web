@@ -454,7 +454,7 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom }: any) {
   );
 }
 
-/* ───────── [lf-opinion-pro] A4 소견서 (인쇄 · PDF 용) — 판정 · 점검 결과표 · 교체 기준 포함 ───────── */
+/* ───────── [lf-opinion-a4v2] A4 소견서 — 위쪽 정보 보강 · 글자 키움 · 소견 칸 절반 ───────── */
 function OpinionSheet({ p, photos, note, head }: any) {
   const shots = SHOT_LABELS.map((s, i) => ({ label: s.t, hint: s.h, src: photos[p.id + '-' + i] || '' }));
   const ev: Eval = { ...EMPTY_EVAL, ...((head && head.ev) || loadEval(p.id)) };
@@ -462,14 +462,19 @@ function OpinionSheet({ p, photos, note, head }: any) {
   const kindKey = p.kind === 'e' ? 'elevator' : 'escalator';
   const life = lifeOf(ev.year, p.cycle);
   const v = VERDICTS.find((x) => x.k === ev.verdict);
-  const checks: string[] = (p.check || []).slice(0, 7);
+  const checks: string[] = (p.check || []).slice(0, 8);
   const repls: string[] = (p.repl || []).slice(0, 5);
-  const markOf = (c: string) => MARKS.find((m) => m.k === ev.checks[c]);
+  const risks: string[] = (p.risk || []).slice(0, 4);
+  const cnt: Record<string, number> = { g: 0, c: 0, b: 0 };
+  checks.forEach((c) => { const k = ev.checks[c]; if (k && cnt[k] !== undefined) cnt[k] += 1; });
+  const unchecked = checks.length - cnt.g - cnt.c - cnt.b;
+  const hitN = repls.filter((r) => ev.repl[r]).length;
+  const where = [head.dong && head.dong + '동', head.ho && head.ho + '호기'].filter(Boolean).join(' ') || '—';
   const docNo = String(head.date || todayStr()).replace(/-/g, '') + '-' + (p.id || '').toUpperCase();
 
   return (
     <div className="doc-pagewrap" data-opinion={p.id}>
-      <div className="doc-page op-page op5p">
+      <div className="doc-page op-page op5p opv2">
         <div className="doc-frame">
           <div className="op-in">
             <div className="p-top">
@@ -490,49 +495,92 @@ function OpinionSheet({ p, photos, note, head }: any) {
               </div>
             </div>
 
-            <table className="p-meta">
+            <table className="v2-meta">
               <tbody>
                 <tr>
                   <th>현장</th><td>{head.site || '—'}</td>
-                  <th>동 / 호기</th><td>{[head.dong && head.dong + '동', head.ho && head.ho + '호기'].filter(Boolean).join(' ') || '—'}</td>
+                  <th>동 / 호기</th><td>{where}</td>
                   <th>작성일</th><td>{head.date || todayStr()}</td>
                 </tr>
                 <tr>
+                  <th>기종</th><td>{KIND[kindKey].label}</td>
+                  <th>설치 위치</th><td>{p.sec || '—'}</td>
+                  <th>작성자</th><td>{head.author || '—'}</td>
+                </tr>
+                <tr>
                   <th>모델 · 품번</th><td>{ev.model || '—'}</td>
-                  <th>설치 / 사용</th><td>{ev.year ? ev.year + '년' : '—'}{life ? ' / ' + life.used + '년' : ''}</td>
-                  <th>교체 권고</th><td>{p.cycle || '—'}{life ? ' · ' + lifeText(life.st) : ''}</td>
+                  <th>설치 / 사용</th><td>{ev.year ? ev.year + '년' : '—'}{life ? ' / ' + life.used + '년째' : ''}</td>
+                  <th>교체 권고</th><td>{p.cycle || '—'}</td>
                 </tr>
               </tbody>
             </table>
 
-            <div className="p-two">
-              <div className="p-blk">
-                <h3>점검 결과</h3>
-                {checks.length > 0 ? (
-                  <table className="p-chk">
-                    <thead><tr><th>No</th><th>점검 항목</th><th>결과</th></tr></thead>
-                    <tbody>
-                      {checks.map((c, i) => {
-                        const m = markOf(c);
-                        return (
-                          <tr key={c}>
-                            <td>{i + 1}</td><td>{c}</td>
-                            <td className={'r ' + (m ? m.k : '')}>{m ? m.s + ' ' + m.t : '—'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                ) : <p className="p-none">점검 항목 없음</p>}
+            {life && (
+              <div className={'v2-life ' + life.st}>
+                <span className="lb">사용 연수</span>
+                <div className="bar">
+                  <i className="band" style={{ left: life.loPct + '%', width: Math.max(1, life.hiPct - life.loPct) + '%' }} />
+                  <i className="fill" style={{ width: life.pct + '%' }} />
+                </div>
+                <b>{life.used}년 · {lifeText(life.st)}</b>
               </div>
-              <div className="p-blk">
-                <h3>교체 기준</h3>
+            )}
+
+            {p.func && (
+              <div className="v2-blk">
+                <h3>부품 개요</h3>
+                <p className="v2-func">{p.func}</p>
+              </div>
+            )}
+
+            <div className="v2-blk">
+              <h3>
+                점검 결과
+                <span className="v2-sum">
+                  양호 <b className="g">{cnt.g}</b> · 주의 <b className="c">{cnt.c}</b> · 불량 <b className="b">{cnt.b}</b>
+                  {unchecked > 0 ? ' · 미점검 ' + unchecked : ''}
+                </span>
+              </h3>
+              {checks.length > 0 ? (
+                <table className="v2-chk">
+                  <thead>
+                    <tr><th>No</th><th>점검 항목</th><th>양호</th><th>주의</th><th>불량</th></tr>
+                  </thead>
+                  <tbody>
+                    {checks.map((c, i) => {
+                      const k = ev.checks[c] || '';
+                      return (
+                        <tr key={c} className={k}>
+                          <td>{i + 1}</td>
+                          <td>{c}</td>
+                          {MARKS.map((m) => (
+                            <td key={m.k} className={'mk ' + m.k + (k === m.k ? ' on' : '')}>{k === m.k ? m.s : ''}</td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              ) : <p className="v2-none">점검 항목 없음</p>}
+            </div>
+
+            <div className="v2-two">
+              <div className="v2-blk">
+                <h3>교체 기준 <span className="v2-sum">해당 <b className="b">{hitN}</b> / {repls.length}</span></h3>
                 {repls.length > 0 ? (
-                  <ul className="p-repl">
+                  <ul className="v2-list">
                     {repls.map((r) => <li key={r} className={ev.repl[r] ? 'on' : ''}><i>{ev.repl[r] ? '■' : '□'}</i>{r}</li>)}
                   </ul>
-                ) : <p className="p-none">교체 기준 없음</p>}
-                {ev.measure && (<><h3 className="mt">측정값</h3><p className="p-meas">{ev.measure}</p></>)}
+                ) : <p className="v2-none">교체 기준 없음</p>}
+                {ev.measure && <p className="v2-meas"><span>측정값</span>{ev.measure}</p>}
+              </div>
+              <div className="v2-blk">
+                <h3>고장 · 위험 요인</h3>
+                {risks.length > 0 ? (
+                  <ul className="v2-list risk">
+                    {risks.map((r) => <li key={r}><i>!</i>{r}</li>)}
+                  </ul>
+                ) : <p className="v2-none">등록된 위험 요인 없음</p>}
               </div>
             </div>
 
@@ -545,15 +593,15 @@ function OpinionSheet({ p, photos, note, head }: any) {
               ))}
             </div>
 
-            <div className="p-blk">
+            <div className="v2-blk v2-noteblk">
               <h3>소견</h3>
-              <p className="p-note">{note ? note : '—'}</p>
+              <p className="v2-note">{note ? note : '—'}</p>
             </div>
 
             {p.law && (
-              <div className="p-blk">
+              <div className="v2-blk">
                 <h3>관련 검사기준</h3>
-                <p className="p-law">{p.law}</p>
+                <p className="v2-law">{p.law}</p>
               </div>
             )}
 
