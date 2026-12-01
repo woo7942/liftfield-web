@@ -63,14 +63,14 @@ function shrink(file: File): Promise<string> {
     const img = new Image();
     img.onload = () => {
       try {
-        const max = 1400;
+        const max = 1280;
         const s = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
         c.width = Math.round(img.width * s);
         c.height = Math.round(img.height * s);
         c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(url);
-        resolve(c.toDataURL('image/jpeg', 0.82));
+        resolve(c.toDataURL('image/jpeg', 0.78));
       } catch (e) { URL.revokeObjectURL(url); reject(e); }
     };
     img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
@@ -79,11 +79,16 @@ function shrink(file: File): Promise<string> {
 }
 
 /* ───────── 사진 한 칸 ───────── */
+/* [lf-opinion-photo3] 사진 한 칸 — 작은 썸네일 카드 + 촬영 / 갤러리 선택 분리
+   - 칸을 누르면 '카메라로 촬영 · 갤러리에서 고르기' 선택창이 뜬다 (예전엔 카메라만 열림)
+   - 촬영 버튼 = 후면 카메라, 갤러리 버튼 = 앨범/파일 선택
+   - 화면 미리보기는 작은 썸네일, 누르면 크게 보기 */
 function Shot({ id, label, hint, src, onChange, onZoom }: any) {
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState(false);
   const camRef = useRef<HTMLInputElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const galRef = useRef<HTMLInputElement>(null);
 
   const take = async (files: FileList | null) => {
     const f = Array.from(files || []).find((x) => x.type.startsWith('image/'));
@@ -92,41 +97,51 @@ function Shot({ id, label, hint, src, onChange, onZoom }: any) {
     try { onChange(await shrink(f)); } catch (e) { /* 무시 */ }
     setBusy(false);
   };
+  const openCam = () => { setPick(false); camRef.current?.click(); };
+  const openGal = () => { setPick(false); galRef.current?.click(); };
+  const no = String(Number(String(id).slice(-1)) + 1);
 
   return (
-    <div className="shot">
-      <span className="cap">{label}<em>{id.slice(-2)}</em></span>
-      <div className={'slot' + (drag ? ' drag' : '') + (src ? ' has' : '')}
-        onClick={() => (src ? onZoom(src) : camRef.current?.click())}
-        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files); }}>
-        {src ? (
-          <>
-            <img src={src} alt={label} />
-            <div className="veil" onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => camRef.current?.click()}>다시 찍기</button>
-              <button className="dim" onClick={() => onChange('')}>지우기</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="plus">{busy ? '…' : '＋'}</span>
-            <span className="lab">{busy ? '불러오는 중' : '사진 찍기 · 끌어놓기'}</span>
-          </>
-        )}
-        <input ref={camRef} type="file" accept="image/*" capture="environment" hidden
-          onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
-        <input ref={fileRef} type="file" accept="image/*" hidden
-          onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+    <div className={'ph3' + (src ? ' has' : '') + (drag ? ' drag' : '')}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+      onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files); }}>
+      <button type="button" className="ph3-thumb" aria-label={label}
+        onClick={() => (src ? onZoom(src) : setPick(true))}>
+        {src ? <img src={src} alt={label} /> : <span className="ph3-empty">{busy ? '…' : '+'}</span>}
+        <span className="ph3-no">{no}</span>
+      </button>
+      <div className="ph3-meta">
+        <b>{label}</b>
+        <span>{busy ? '사진 줄이는 중…' : src ? '사진을 누르면 크게 보입니다' : hint}</span>
+        <div className="ph3-btns">
+          {src ? (
+            <>
+              <button type="button" onClick={() => setPick(true)}>바꾸기</button>
+              <button type="button" className="del" onClick={() => onChange('')}>지우기</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="pri" onClick={openCam} disabled={busy}>촬영</button>
+              <button type="button" onClick={openGal} disabled={busy}>갤러리</button>
+            </>
+          )}
+        </div>
       </div>
-      {!src && (
-        <div className="slotbtns">
-          <button className="pri" onClick={() => camRef.current?.click()}>촬영</button>
-          <button onClick={() => fileRef.current?.click()}>앨범</button>
+      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden
+        onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+      <input ref={galRef} type="file" accept="image/*" hidden
+        onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+      {pick && (
+        <div className="ph3-sheet" onClick={() => setPick(false)}>
+          <div className="ph3-sheet-in" onClick={(e) => e.stopPropagation()}>
+            <div className="ph3-sheet-t">{label}<em>사진 넣는 방법</em></div>
+            <button type="button" onClick={openCam}>카메라로 촬영</button>
+            <button type="button" onClick={openGal}>갤러리에서 고르기</button>
+            <button type="button" className="cancel" onClick={() => setPick(false)}>취소</button>
+          </div>
         </div>
       )}
-      <span className="hint">{hint}</span>
     </div>
   );
 }

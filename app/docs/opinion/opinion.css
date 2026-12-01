@@ -337,3 +337,57 @@
 @media (max-width: 980px) {
   .partsRoot .opbar label {min-width: 78px;}
 }
+
+/* ============================================================================
+   [lf-opinion-photo3] 소견서 사진 — 작은 썸네일 카드 + 촬영/갤러리 선택창
+   ============================================================================ */
+.partsRoot .shotgrid {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;}
+.partsRoot .ph3 {display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px;
+  background: #fff; border: 1px solid #e3e0d8; border-radius: 12px; transition: border-color .14s, background .14s;}
+.partsRoot .ph3.drag {border-color: #2b3b55; background: #eef1f6;}
+.partsRoot .ph3-thumb {position: relative; flex: none; width: 112px; aspect-ratio: 4 / 3; padding: 0;
+  border-radius: 8px; overflow: hidden; border: 1px dashed #cfccc2; background: #f6f5f1;
+  display: grid; place-items: center; cursor: pointer; transition: border-color .14s;}
+.partsRoot .ph3-thumb:hover {border-color: #2b3b55;}
+.partsRoot .ph3.has .ph3-thumb {border-style: solid; border-color: #dcd9d0; cursor: zoom-in;}
+.partsRoot .ph3-thumb img {position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;}
+.partsRoot .ph3-empty {font-size: 24px; font-weight: 300; line-height: 1; color: #9aa0a8;}
+.partsRoot .ph3-no {position: absolute; left: 5px; top: 5px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 5px; background: rgba(22, 25, 31, .78); color: #fff;
+  font-family: var(--mono); font-size: 10px; font-weight: 700; line-height: 17px; text-align: center;}
+.partsRoot .ph3-meta {flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;}
+.partsRoot .ph3-meta b {font-size: 12.5px; font-weight: 800; color: var(--ink); letter-spacing: -.2px;}
+.partsRoot .ph3-meta > span {font-size: 11px; color: var(--ink3); line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.partsRoot .ph3-btns {display: flex; gap: 5px; margin-top: 7px;}
+.partsRoot .ph3-btns button {flex: 1; height: 32px; border-radius: 8px; border: 1px solid #dcd9d0; background: #fff;
+  font: inherit; font-size: 12px; font-weight: 700; color: var(--ink2); cursor: pointer;}
+.partsRoot .ph3-btns button:hover {border-color: #2b3b55; color: #2b3b55;}
+.partsRoot .ph3-btns button.pri {background: #16191f; border-color: #16191f; color: #fff;}
+.partsRoot .ph3-btns button.del {color: #b0602c;}
+.partsRoot .ph3-btns button:disabled {opacity: .5;}
+
+/* 촬영 / 갤러리 선택창 */
+.partsRoot .ph3-sheet {position: fixed; inset: 0; z-index: 140; background: rgba(12, 14, 18, .45);
+  display: flex; align-items: center; justify-content: center; padding: 16px;}
+.partsRoot .ph3-sheet-in {width: 100%; max-width: 340px; background: #fff; border-radius: 16px; padding: 8px;
+  display: flex; flex-direction: column; gap: 4px; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .5);}
+.partsRoot .ph3-sheet-t {display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 8px;
+  font-size: 13px; font-weight: 800; color: var(--ink);}
+.partsRoot .ph3-sheet-t em {font-style: normal; font-size: 11px; font-weight: 600; color: var(--ink3);}
+.partsRoot .ph3-sheet-in button {height: 48px; border-radius: 11px; border: 0; background: #f4f3ee;
+  font: inherit; font-size: 14px; font-weight: 700; color: var(--ink); cursor: pointer; text-align: center;}
+.partsRoot .ph3-sheet-in button:hover {background: #eae8e2;}
+.partsRoot .ph3-sheet-in button.cancel {background: transparent; color: var(--ink3); margin-top: 2px;}
+
+@media (max-width: 1240px) and (min-width: 861px) {
+  .partsRoot .shotgrid {grid-template-columns: minmax(0, 1fr);}
+}
+@media (max-width: 860px) {
+  .partsRoot .shotgrid {grid-template-columns: minmax(0, 1fr); gap: 8px;}
+  .partsRoot .ph3-thumb {width: 96px;}
+  .partsRoot .ph3-btns button {height: 38px; font-size: 12.5px;}
+  .partsRoot .ph3-sheet {align-items: flex-end; padding: 10px 10px calc(10px + env(safe-area-inset-bottom));}
+  .partsRoot .ph3-sheet-in {max-width: none; border-radius: 18px;}
+  .partsRoot .ph3-sheet-in button {height: 52px; font-size: 15px;}
+}
