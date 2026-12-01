@@ -83,6 +83,94 @@ function shrink(file: File): Promise<string> {
    - 칸을 누르면 '카메라로 촬영 · 갤러리에서 고르기' 선택창이 뜬다 (예전엔 카메라만 열림)
    - 촬영 버튼 = 후면 카메라, 갤러리 버튼 = 앨범/파일 선택
    - 화면 미리보기는 작은 썸네일, 누르면 크게 보기 */
+/* ───────── [lf-opinion-pro] 소견서 작성 데이터 — 판정 · 점검 결과 · 교체 기준 · 부품 정보 ─────────
+   부품별로 이 브라우저(localStorage)에 저장하고, 소견서 저장 시 evalData 로 함께 저장한다. */
+type Eval = {
+  verdict: string; when: string; year: string; model: string; measure: string;
+  checks: Record<string, string>; repl: Record<string, boolean>;
+};
+const EVAL_KEY = 'lf.parts.eval.v1';
+const EMPTY_EVAL: Eval = { verdict: '', when: '', year: '', model: '', measure: '', checks: {}, repl: {} };
+const VERDICTS = [
+  { k: 'ok', t: '정상 사용', d: '현 상태로 사용 가능' },
+  { k: 'watch', t: '관찰 필요', d: '다음 점검 때 재확인' },
+  { k: 'rec', t: '교체 권고', d: '계획 교체 필요' },
+  { k: 'now', t: '즉시 교체', d: '안전상 즉시 조치' },
+];
+const WHENS = ['즉시', '1개월 이내', '3개월 이내', '6개월 이내', '다음 정기점검'];
+const MARKS = [
+  { k: 'g', t: '양호', s: '○' },
+  { k: 'c', t: '주의', s: '△' },
+  { k: 'b', t: '불량', s: '×' },
+];
+
+function loadEvalAll(): Record<string, Eval> {
+  try { return JSON.parse(window.localStorage.getItem(EVAL_KEY) || '{}'); } catch (e) { return {}; }
+}
+function loadEval(id: string): Eval {
+  const a: any = loadEvalAll()[id] || {};
+  return { ...EMPTY_EVAL, ...a, checks: { ...(a.checks || {}) }, repl: { ...(a.repl || {}) } };
+}
+function storeEval(id: string, v: Eval, notify?: boolean) {
+  if (!id) return;
+  try {
+    const a = loadEvalAll();
+    a[id] = v;
+    window.localStorage.setItem(EVAL_KEY, JSON.stringify(a));
+    if (notify) window.dispatchEvent(new CustomEvent('lf-eval', { detail: id }));
+  } catch (e) { /* 용량 초과 */ }
+}
+
+function cycleRange(c?: string): [number, number] | null {
+  const n = String(c || '').match(/\d+(?:\.\d+)?/g);
+  if (!n) return null;
+  return [parseFloat(n[0]), parseFloat(n[n.length - 1])];
+}
+function lifeOf(year: string, cycle?: string) {
+  const y = parseInt(String(year || ''), 10);
+  const r = cycleRange(cycle);
+  const now = new Date().getFullYear();
+  if (!y || y < 1950 || y > now || !r) return null;
+  const used = now - y;
+  const max = Math.max(r[1] * 1.4, used + 1);
+  const st = used < r[0] ? 'ok' : used <= r[1] ? 'near' : 'over';
+  return {
+    used, lo: r[0], hi: r[1], st,
+    pct: Math.min(100, (used / max) * 100),
+    loPct: (r[0] / max) * 100,
+    hiPct: (r[1] / max) * 100,
+  };
+}
+function lifeText(st: string) {
+  return st === 'ok' ? '권고 주기 이전' : st === 'near' ? '권고 주기 도달' : '권고 주기 초과';
+}
+
+/* 선택한 내용으로 소견 초안 */
+function draftNote(p: any, ev: Eval): string {
+  const out: string[] = [];
+  const life = lifeOf(ev.year, p.cycle);
+  const head = [
+    ev.model ? '모델 ' + ev.model : '',
+    ev.year ? ev.year + '년 설치' : '',
+    life ? '사용 ' + life.used + '년' : '',
+  ].filter(Boolean).join(', ');
+  if (head) out.push(head + (p.cycle ? ' (교체 권고 ' + p.cycle + ').' : '.'));
+  const checks: string[] = p.check || [];
+  const bad = checks.filter((c) => ev.checks[c] === 'b');
+  const warn = checks.filter((c) => ev.checks[c] === 'c');
+  const good = checks.filter((c) => ev.checks[c] === 'g');
+  if (bad.length) out.push('불량 — ' + bad.join(', ') + '.');
+  if (warn.length) out.push('주의 — ' + warn.join(', ') + '.');
+  if (!bad.length && !warn.length && good.length) out.push('점검 항목 ' + good.length + '건 모두 양호.');
+  const hit = (p.repl || []).filter((r: string) => ev.repl[r]);
+  if (hit.length) out.push('교체 기준 해당 — ' + hit.join(', ') + '.');
+  if (ev.measure) out.push('측정값: ' + ev.measure + '.');
+  const v = VERDICTS.find((x) => x.k === ev.verdict);
+  if (v) out.push('판정: ' + v.t + (ev.when ? ' — ' + ev.when + ' 조치 권고.' : '.'));
+  return out.join('\n');
+}
+
+/* ───────── 사진 한 칸 — 작은 썸네일 + 촬영 / 갤러리 ───────── */
 function Shot({ id, label, hint, src, onChange, onZoom }: any) {
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -102,40 +190,39 @@ function Shot({ id, label, hint, src, onChange, onZoom }: any) {
   const no = String(Number(String(id).slice(-1)) + 1);
 
   return (
-    <div className={'ph3' + (src ? ' has' : '') + (drag ? ' drag' : '')}
+    <div className={'op5-shot' + (src ? ' has' : '') + (drag ? ' drag' : '')}
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
       onDragLeave={() => setDrag(false)}
       onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files); }}>
-      <button type="button" className="ph3-thumb" aria-label={label}
+      <button type="button" className="op5-thumb" aria-label={label}
         onClick={() => (src ? onZoom(src) : setPick(true))}>
-        {src ? <img src={src} alt={label} /> : <span className="ph3-empty">{busy ? '…' : '+'}</span>}
-        <span className="ph3-no">{no}</span>
+        {src ? <img src={src} alt={label} /> : <span>{busy ? '…' : '+'}</span>}
       </button>
-      <div className="ph3-meta">
-        <b>{label}</b>
-        <span>{busy ? '사진 줄이는 중…' : src ? '사진을 누르면 크게 보입니다' : hint}</span>
-        <div className="ph3-btns">
-          {src ? (
-            <>
-              <button type="button" onClick={() => setPick(true)}>바꾸기</button>
-              <button type="button" className="del" onClick={() => onChange('')}>지우기</button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="pri" onClick={openCam} disabled={busy}>촬영</button>
-              <button type="button" onClick={openGal} disabled={busy}>갤러리</button>
-            </>
-          )}
-        </div>
+      <div className="op5-shot-m">
+        <b><em>{no}</em>{label}</b>
+        <span>{busy ? '사진 줄이는 중…' : hint}</span>
+      </div>
+      <div className="op5-shot-b">
+        {src ? (
+          <>
+            <button type="button" onClick={() => setPick(true)}>바꾸기</button>
+            <button type="button" className="del" onClick={() => onChange('')}>지우기</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="pri" onClick={openCam} disabled={busy}>촬영</button>
+            <button type="button" onClick={openGal} disabled={busy}>갤러리</button>
+          </>
+        )}
       </div>
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
       <input ref={galRef} type="file" accept="image/*" hidden
         onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
       {pick && (
-        <div className="ph3-sheet" onClick={() => setPick(false)}>
-          <div className="ph3-sheet-in" onClick={(e) => e.stopPropagation()}>
-            <div className="ph3-sheet-t">{label}<em>사진 넣는 방법</em></div>
+        <div className="op5-pick" onClick={() => setPick(false)}>
+          <div className="op5-pick-in" onClick={(e) => e.stopPropagation()}>
+            <div className="op5-pick-t">{label}<em>사진 넣는 방법</em></div>
             <button type="button" onClick={openCam}>카메라로 촬영</button>
             <button type="button" onClick={openGal}>갤러리에서 고르기</button>
             <button type="button" className="cancel" onClick={() => setPick(false)}>취소</button>
@@ -146,163 +233,336 @@ function Shot({ id, label, hint, src, onChange, onZoom }: any) {
   );
 }
 
-/* ───────── 상세 ───────── */
+/* ───────── [lf-opinion-pro] 상세 — 점검 결과 · 교체 기준 · 사진 · 판정 · 소견 ───────── */
 function PartSheet({ p, photos, setPhoto, note, setNote, onZoom }: any) {
-  const [shown, setShown] = useState(10);
-  useEffect(() => { setShown(10); }, [p && p.id]);
-  if (!p) return <div className="sheet"><div className="empty">목록에서 부품을 고르세요</div></div>;
+  const [shown, setShown] = useState(12);
+  const [ev, setEv] = useState<Eval>(EMPTY_EVAL);
+  const pid = p ? p.id : '';
+
+  useEffect(() => { setShown(12); if (pid) setEv(loadEval(pid)); }, [pid]);
+  useEffect(() => {
+    const h = (e: any) => { if (e.detail === pid) setEv(loadEval(pid)); };
+    window.addEventListener('lf-eval', h);
+    return () => window.removeEventListener('lf-eval', h);
+  }, [pid]);
+
+  if (!p) return <div className="sheet op5"><div className="empty">목록에서 부품을 고르세요</div></div>;
+
+  const put = (patch: Partial<Eval>) => {
+    setEv((prev) => { const n = { ...prev, ...patch }; storeEval(pid, n); return n; });
+  };
+  const mark = (c: string, k: string) => put({ checks: { ...ev.checks, [c]: ev.checks[c] === k ? '' : k } });
+  const tick = (r: string) => put({ repl: { ...ev.repl, [r]: !ev.repl[r] } });
+
+  const checks: string[] = p.check || [];
+  const repls: string[] = p.repl || [];
+  const life = lifeOf(ev.year, p.cycle);
+  const nShot = [0, 1].filter((i) => photos[pid + '-' + i]).length;
+  const nCheck = checks.filter((c) => ev.checks[c]).length;
+  const nBad = checks.filter((c) => ev.checks[c] === 'b').length;
+  const nRepl = repls.filter((r) => ev.repl[r]).length;
+  const steps = [
+    !!(ev.year || ev.model),
+    checks.length === 0 || nCheck === checks.length,
+    nShot > 0,
+    !!ev.verdict,
+    !!String(note || '').trim(),
+  ];
+  const done = steps.filter(Boolean).length;
+  const kindKey = p.kind === 'e' ? 'elevator' : 'escalator';
+
+  const fillDraft = () => {
+    const d = draftNote(p, ev);
+    if (!d) return;
+    if (String(note || '').trim() && !window.confirm('지금 적힌 소견을 초안으로 바꿀까요?')) return;
+    setNote(d);
+  };
+
   return (
-    <div className="sheet">
-      <div className="sheet-h">
-        <div className="kicker">
-          <span>{KIND[p.kind === 'e' ? 'elevator' : 'escalator'].short}</span><i />
-          <span>{p.sec || '—'}</span><i />
-          <span>PART</span>
+    <div className="sheet op5">
+      {/* 머리 */}
+      <div className="op5-h">
+        <div className="op5-h-l">
+          <div className="op5-kick">
+            <span>{KIND[kindKey].short}</span><i /><span>{p.sec || '—'}</span><i /><span>{p.id.toUpperCase()}</span>
+          </div>
+          <h2>{p.kr}<span>{p.en}</span></h2>
+          <div className="op5-tags">
+            {p.cycle && <span className="t cyc">교체 권고 {p.cycle}</span>}
+            {p.run && <span className="t">운행 {p.run}</span>}
+            {(p.risk && p.risk.length > 0) && <span className="t risk">고장 위험 {p.risk.length}</span>}
+          </div>
         </div>
-        <h2>{p.kr}<span className="en">{p.en}</span></h2>
-        <div className="badges">
-          {p.cycle && <span className="bdg cyc">교체 권고 {p.cycle}</span>}
-          {p.run && <span className="bdg run">{p.run}</span>}
-          {p.fit && <span className="bdg">적용 {p.fit.join(' · ')}</span>}
-          {(p.risk && p.risk.length > 0) && <span className="bdg danger">고장 위험 {p.risk.length}</span>}
+        <div className="op5-prog" title="작성 진행">
+          <b>{done}<small>/5</small></b>
+          <div className="bar">{steps.map((s, i) => <i key={i} className={s ? 'on' : ''} />)}</div>
+          <span>작성 진행</span>
         </div>
       </div>
 
-      <div className="body">
-        {p.func && <div className="blk full"><h3>주요 기능</h3><p>{p.func}</p></div>}
-
-        {p.check && p.check.length > 0 && (
-          <div className="blk"><h3>점검 포인트</h3>
-            <ul className="blist">{p.check.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
-          </div>
-        )}
-        {p.repl && p.repl.length > 0 && (
-          <div className="blk"><h3>교체 기준</h3>
-            <ul className="blist">{p.repl.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
-          </div>
-        )}
-        {p.risk && p.risk.length > 0 && (
-          <div className="blk full"><h3>고장 · 위험 요인</h3>
-            <ul className="blist warn">{p.risk.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
-          </div>
-        )}
-        {p.law && <div className="blk full"><h3>승강기 검사기준</h3><p className="law">{p.law}</p></div>}
-        {p.case && p.case.length > 0 && (
-          <div className="blk full"><h3>사고 사례</h3>
-            <ul className="blist case">{p.case.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
-          </div>
-        )}
-        {p.pn && p.pn.length > 0 && (
-          <div className="blk full"><h3>품번 · 모델</h3>
-            <div className="pnbox">
-              {p.pn.slice(0, shown).map((c: string) => <code key={c}>{c}</code>)}
-              {p.pn.length > shown && (
-                <button className="more" onClick={() => setShown(p.pn.length)}>+{p.pn.length - shown} 더 보기</button>
-              )}
+      {/* 01 부품 정보 */}
+      <section className="op5-sec">
+        <div className="op5-sh"><em>01</em><b>부품 정보</b><span>설치연도를 넣으면 사용 연수를 계산합니다</span></div>
+        <div className="op5-info">
+          <label><span>설치 연도</span>
+            <input value={ev.year} inputMode="numeric" maxLength={4} placeholder="예: 2014"
+              onChange={(e) => put({ year: e.target.value.replace(/[^0-9]/g, '') })} />
+          </label>
+          <label><span>모델 · 품번</span>
+            <input value={ev.model} placeholder={(p.pn && p.pn[0]) || '명판 기준'} list={'pn-' + pid}
+              onChange={(e) => put({ model: e.target.value })} />
+            {p.pn && p.pn.length > 0 && (
+              <datalist id={'pn-' + pid}>{p.pn.slice(0, 60).map((c: string) => <option key={c} value={c} />)}</datalist>
+            )}
+          </label>
+          <div className={'op5-life' + (life ? ' ' + life.st : '')}>
+            <div className="op5-life-t">
+              <span>사용 연수</span>
+              <b>{life ? life.used + '년' : '—'}</b>
+              {life && <em>{lifeText(life.st)}</em>}
+            </div>
+            <div className="op5-life-bar">
+              {life && <i className="band" style={{ left: life.loPct + '%', width: Math.max(1, life.hiPct - life.loPct) + '%' }} />}
+              {life && <i className="now" style={{ left: life.pct + '%' }} />}
+            </div>
+            <div className="op5-life-s">
+              <span>0</span>
+              <span>{p.cycle ? '권고 ' + p.cycle : '권고 주기 없음'}</span>
             </div>
           </div>
-        )}
-      </div>
-
-      <div className="shots">
-        <div className="shots-h">
-          <b>부품 사진</b>
-          <span>{p.kr} — 현장에서 찍은 사진 2장</span>
-          <span className="sp" />
-          <span className="tip">이 브라우저에만 저장 · 서버로 올라가지 않습니다</span>
         </div>
-        <div className="shotgrid">
+      </section>
+
+      {/* 02 점검 결과 */}
+      {checks.length > 0 && (
+        <section className="op5-sec">
+          <div className="op5-sh"><em>02</em><b>점검 결과</b>
+            <span>{nCheck}/{checks.length} 확인{nBad ? ' · 불량 ' + nBad : ''}</span>
+            <span className="sp" />
+            <button type="button" className="op5-link"
+              onClick={() => { const o: Record<string, string> = {}; checks.forEach((c) => { o[c] = 'g'; }); put({ checks: o }); }}>
+              모두 양호
+            </button>
+          </div>
+          <div className="op5-chk">
+            {checks.map((c, i) => (
+              <div key={c} className={'row ' + (ev.checks[c] || '')}>
+                <span className="n">{String(i + 1).padStart(2, '0')}</span>
+                <span className="t">{c}</span>
+                <span className="seg">
+                  {MARKS.map((m) => (
+                    <button type="button" key={m.k} className={m.k + (ev.checks[c] === m.k ? ' on' : '')}
+                      onClick={() => mark(c, m.k)} aria-pressed={ev.checks[c] === m.k}>
+                      <i>{m.s}</i>{m.t}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 03 교체 기준 */}
+      {repls.length > 0 && (
+        <section className="op5-sec">
+          <div className="op5-sh"><em>03</em><b>교체 기준 해당 여부</b><span>{nRepl ? nRepl + '건 해당' : '해당 항목에 체크'}</span></div>
+          <div className="op5-repl">
+            {repls.map((r) => (
+              <button type="button" key={r} className={ev.repl[r] ? 'on' : ''} onClick={() => tick(r)} aria-pressed={!!ev.repl[r]}>
+                <i />{r}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 04 사진 */}
+      <section className="op5-sec">
+        <div className="op5-sh"><em>04</em><b>현장 사진</b><span>{nShot}/2 · 이 브라우저에만 저장</span></div>
+        <div className="op5-shots">
           {SHOT_LABELS.map((s, i) => {
-            const key = p.id + '-' + i;
+            const key = pid + '-' + i;
             return (
               <Shot key={key} id={key} label={s.t} hint={s.h}
-                src={photos[key] || ''}
-                onChange={(v: string) => setPhoto(key, v)}
-                onZoom={onZoom} />
+                src={photos[key] || ''} onChange={(v: string) => setPhoto(key, v)} onZoom={onZoom} />
             );
           })}
         </div>
+      </section>
 
-        <label className="notewrap">
-          <span className="cap">소견 메모</span>
-          <textarea value={note || ''} onChange={(e) => setNote(e.target.value)}
-            placeholder="측정값 · 마모 상태 · 교체 판단 근거를 적어 두세요. 소견서에 그대로 인쇄됩니다."
-            rows={3} />
+      {/* 05 판정 */}
+      <section className="op5-sec">
+        <div className="op5-sh"><em>05</em><b>종합 판정</b></div>
+        <div className="op5-verd">
+          {VERDICTS.map((v) => (
+            <button type="button" key={v.k} className={v.k + (ev.verdict === v.k ? ' on' : '')}
+              onClick={() => put({ verdict: ev.verdict === v.k ? '' : v.k, when: v.k === 'now' ? '즉시' : ev.when })}>
+              <b>{v.t}</b><span>{v.d}</span>
+            </button>
+          ))}
+        </div>
+        <div className="op5-when">
+          <span>조치 시기</span>
+          {WHENS.map((w) => (
+            <button type="button" key={w} className={ev.when === w ? 'on' : ''} onClick={() => put({ when: ev.when === w ? '' : w })}>{w}</button>
+          ))}
+        </div>
+        <label className="op5-meas">
+          <span>측정값</span>
+          <input value={ev.measure} onChange={(e) => put({ measure: e.target.value })}
+            placeholder="예: 출력전류 편차 12% · 절연저항 0.8MΩ · 소선 단선 3가닥" />
         </label>
-      </div>
+      </section>
+
+      {/* 06 소견 */}
+      <section className="op5-sec">
+        <div className="op5-sh"><em>06</em><b>소견</b><span>소견서에 그대로 인쇄됩니다</span><span className="sp" />
+          <button type="button" className="op5-link" onClick={fillDraft}>선택 내용으로 초안 쓰기</button>
+        </div>
+        <textarea className="op5-note" value={note || ''} onChange={(e) => setNote(e.target.value)} rows={5}
+          placeholder="상태 · 원인 · 교체 판단 근거 · 권고 조치를 적어 주세요." />
+      </section>
+
+      {/* 참고 자료 */}
+      <details className="op5-ref">
+        <summary>참고 자료<span>주요 기능 · 고장 요인 · 검사기준 · 사고 사례 · 품번</span></summary>
+        <div className="op5-ref-in">
+          {p.func && <div className="blk"><h3>주요 기능</h3><p>{p.func}</p></div>}
+          {p.risk && p.risk.length > 0 && (
+            <div className="blk"><h3>고장 · 위험 요인</h3>
+              <ul>{p.risk.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
+          )}
+          {p.law && <div className="blk"><h3>승강기 검사기준</h3><p className="law">{p.law}</p></div>}
+          {p.case && p.case.length > 0 && (
+            <div className="blk"><h3>사고 사례</h3>
+              <ul className="case">{p.case.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
+          )}
+          {p.pn && p.pn.length > 0 && (
+            <div className="blk"><h3>품번 · 모델 <em>{p.pn.length}</em></h3>
+              <div className="pns">
+                {p.pn.slice(0, shown).map((c: string) => (
+                  <button type="button" key={c} onClick={() => put({ model: c })} title="모델 · 품번에 넣기">{c}</button>
+                ))}
+                {p.pn.length > shown && <button type="button" className="more" onClick={() => setShown(p.pn.length)}>+{p.pn.length - shown}</button>}
+              </div>
+            </div>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
 
-/* ───────── A4 소견서 (인쇄 · PDF 용) ───────── */
+/* ───────── [lf-opinion-pro] A4 소견서 (인쇄 · PDF 용) — 판정 · 점검 결과표 · 교체 기준 포함 ───────── */
 function OpinionSheet({ p, photos, note, head }: any) {
-  const shots = SHOT_LABELS.map((s, i) => ({ label: s.t, src: photos[p.id + '-' + i] || '' }));
+  const shots = SHOT_LABELS.map((s, i) => ({ label: s.t, hint: s.h, src: photos[p.id + '-' + i] || '' }));
+  const ev: Eval = { ...EMPTY_EVAL, ...((head && head.ev) || loadEval(p.id)) };
+  ev.checks = ev.checks || {}; ev.repl = ev.repl || {};
+  const kindKey = p.kind === 'e' ? 'elevator' : 'escalator';
+  const life = lifeOf(ev.year, p.cycle);
+  const v = VERDICTS.find((x) => x.k === ev.verdict);
+  const checks: string[] = (p.check || []).slice(0, 7);
+  const repls: string[] = (p.repl || []).slice(0, 5);
+  const markOf = (c: string) => MARKS.find((m) => m.k === ev.checks[c]);
+  const docNo = String(head.date || todayStr()).replace(/-/g, '') + '-' + (p.id || '').toUpperCase();
+
   return (
     <div className="doc-pagewrap" data-opinion={p.id}>
-      <div className="doc-page op-page">
+      <div className="doc-page op-page op5p">
         <div className="doc-frame">
           <div className="op-in">
-            <div className="op-hd">
+            <div className="p-top">
+              <span>LIFTFIELD · 승강기 유지관리</span>
+              <span>No. {docNo}</span>
+            </div>
+
+            <div className="p-hd">
               <div>
-                <div className="op-kicker">부품 교체 소견서</div>
+                <div className="p-kick">부품 교체 소견서 <em>PART OPINION</em></div>
                 <h1>{p.kr}</h1>
-                <div className="op-en">{p.en}</div>
+                <div className="p-en">{p.en} · {KIND[kindKey].label} · {p.sec || '—'}</div>
               </div>
-              <table className="op-meta">
-                <tbody>
-                  <tr><th>현장</th><td>{head.site || '—'}</td></tr>
-                  <tr><th>동 / 호기</th><td>{[head.dong && head.dong + '동', head.ho && head.ho + '호기'].filter(Boolean).join(' ') || '—'}</td></tr>
-                  <tr><th>기종</th><td>{KIND[p.kind === 'e' ? 'elevator' : 'escalator'].label}</td></tr>
-                  <tr><th>작성일</th><td>{head.date || todayStr()}</td></tr>
-                </tbody>
-              </table>
+              <div className={'p-verd ' + (v ? v.k : 'none')}>
+                <span>종합 판정</span>
+                <b>{v ? v.t : '미판정'}</b>
+                <em>{ev.when ? '조치 ' + ev.when : v ? v.d : '—'}</em>
+              </div>
             </div>
 
-            <div className="op-line">
-              <span>{KIND[p.kind === 'e' ? 'elevator' : 'escalator'].short}</span><i />
-              <span>{p.sec || '—'}</span><i />
-              <span>교체 권고 {p.cycle || '—'}</span>
-              {p.run && <><i /><span>사용 {p.run}</span></>}
+            <table className="p-meta">
+              <tbody>
+                <tr>
+                  <th>현장</th><td>{head.site || '—'}</td>
+                  <th>동 / 호기</th><td>{[head.dong && head.dong + '동', head.ho && head.ho + '호기'].filter(Boolean).join(' ') || '—'}</td>
+                  <th>작성일</th><td>{head.date || todayStr()}</td>
+                </tr>
+                <tr>
+                  <th>모델 · 품번</th><td>{ev.model || '—'}</td>
+                  <th>설치 / 사용</th><td>{ev.year ? ev.year + '년' : '—'}{life ? ' / ' + life.used + '년' : ''}</td>
+                  <th>교체 권고</th><td>{p.cycle || '—'}{life ? ' · ' + lifeText(life.st) : ''}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div className="p-two">
+              <div className="p-blk">
+                <h3>점검 결과</h3>
+                {checks.length > 0 ? (
+                  <table className="p-chk">
+                    <thead><tr><th>No</th><th>점검 항목</th><th>결과</th></tr></thead>
+                    <tbody>
+                      {checks.map((c, i) => {
+                        const m = markOf(c);
+                        return (
+                          <tr key={c}>
+                            <td>{i + 1}</td><td>{c}</td>
+                            <td className={'r ' + (m ? m.k : '')}>{m ? m.s + ' ' + m.t : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : <p className="p-none">점검 항목 없음</p>}
+              </div>
+              <div className="p-blk">
+                <h3>교체 기준</h3>
+                {repls.length > 0 ? (
+                  <ul className="p-repl">
+                    {repls.map((r) => <li key={r} className={ev.repl[r] ? 'on' : ''}><i>{ev.repl[r] ? '■' : '□'}</i>{r}</li>)}
+                  </ul>
+                ) : <p className="p-none">교체 기준 없음</p>}
+                {ev.measure && (<><h3 className="mt">측정값</h3><p className="p-meas">{ev.measure}</p></>)}
+              </div>
             </div>
 
-            <div className="op-shots">
+            <div className="p-shots">
               {shots.map((s, i) => (
                 <figure key={i}>
-                  <div className="op-ph">
-                    {s.src ? <img src={s.src} alt={s.label} /> : <span>사진 없음</span>}
-                  </div>
-                  <figcaption>{s.label}</figcaption>
+                  <div className="ph">{s.src ? <img src={s.src} alt={s.label} /> : <span>사진 없음</span>}</div>
+                  <figcaption><b>{i + 1}</b>{s.label}<em>{s.hint}</em></figcaption>
                 </figure>
               ))}
             </div>
 
-            <div className="op-blk">
+            <div className="p-blk">
               <h3>소견</h3>
-              <p className="op-note">{note ? note : '—'}</p>
+              <p className="p-note">{note ? note : '—'}</p>
             </div>
 
-            {p.check && p.check.length > 0 && (
-              <div className="op-blk">
-                <h3>점검 포인트</h3>
-                <ul>{p.check.slice(0, 6).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
-              </div>
-            )}
-            {p.repl && p.repl.length > 0 && (
-              <div className="op-blk">
-                <h3>교체 기준</h3>
-                <ul>{p.repl.slice(0, 5).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
-              </div>
-            )}
             {p.law && (
-              <div className="op-blk">
-                <h3>승강기 검사기준</h3>
-                <p className="op-law">{p.law}</p>
+              <div className="p-blk">
+                <h3>관련 검사기준</h3>
+                <p className="p-law">{p.law}</p>
               </div>
             )}
 
-            <div className="op-sign">
-              <div><span>작성자</span><b>{head.author || ''}</b></div>
-              <div><span>확인자</span><b /></div>
+            <div className="p-sign">
+              <p>위와 같이 해당 부품의 상태를 점검하고 소견을 제출합니다.</p>
+              <div className="boxes">
+                <div><span>작성자</span><b>{head.author || ''}</b><em>(인)</em></div>
+                <div><span>확인자</span><b /><em>(인)</em></div>
+              </div>
             </div>
           </div>
         </div>
@@ -432,6 +692,7 @@ export default function OpinionPage() {
       cycle: current.cycle || '',
       note,
       photos: shots,
+      evalData: loadEval(current.id),
     };
     const ok = await saveDoc(d);
     await refreshSaved();
@@ -453,7 +714,7 @@ export default function OpinionPage() {
         part,
         photos: map,
         note: src.note || '',
-        head: { site: src.site, dong: src.dong, ho: src.ho, author: src.author, date: src.date },
+        head: { site: src.site, dong: src.dong, ho: src.ho, author: src.author, date: src.date, ev: src.evalData },
       };
     } else {
       if (!current) return;
@@ -494,6 +755,7 @@ export default function OpinionPage() {
       (d.photos || []).forEach((s: any, i: number) => { if (s.src) add[d.partId + '-' + i] = s.src; });
       setPhotos((prev) => { const n = { ...prev, ...add }; storeMap(PH_KEY, n); return n; });
       setNotes((prev) => { const n = { ...prev, [d.partId]: d.note || '' }; storeMap(NOTE_KEY, n); return n; });
+      if (d.evalData) storeEval(d.partId, d.evalData, true);
     }
     notify('저장한 소견서를 열었습니다.');
   };
