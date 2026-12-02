@@ -273,3 +273,29 @@
   .scRoot .sc-co-fg {grid-template-columns: 1fr;}
   .scRoot .sc-costrip span {display: none;}
 }
+
+/* [lf-docs-sched-units] 점검 동 · 호기 표 (시간 막대 제거) + 글씨 잘림 수정 */
+.sc-ut {border: 1px solid #c9ccd2;}
+.sc-ut-h, .sc-ut-r {display: grid; grid-template-columns: 44px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.5fr); align-items: stretch;}
+.sc-ut-h {background: #f3f4f6; border-bottom: 1px solid #c9ccd2; font-size: 10.5px; font-weight: 700; color: #4a505a; letter-spacing: .4px;}
+.sc-ut-h > span, .sc-ut-r > span {padding: 7px 10px; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; border-left: 1px solid #e3e5e9;}
+.sc-ut-h > span:first-child, .sc-ut-r > span:first-child {border-left: 0; text-align: center;}
+.sc-ut-r {border-top: 1px solid #e3e5e9;}
+.sc-ut-r:first-of-type {border-top: 0;}
+.sc-ut-r .no {font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: #9aa0a8;}
+.sc-ut-r .nm {font-size: 12.5px; font-weight: 700; color: #16191f;}
+.sc-ut-r .tm {font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #2c313a;}
+.sc-ut-r .nt {font-size: 11.5px; color: #4a505a;}
+.sc-page.dense .sc-ut-h > span, .sc-page.dense .sc-ut-r > span {padding: 4px 10px;}
+.sc-co b, .sc-co span, .sc-hero .s, .sc-foot span {white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.45;}
+.sc-ht .t {white-space: nowrap; font-size: 34px; line-height: 1.2;}
+.sc-hd .d {line-height: 1.35;}
+.sc-info .th, .sc-info .td {line-height: 1.5; padding-top: 8px; padding-bottom: 8px; overflow-wrap: anywhere;}
+.sc-title {line-height: 1.3;}
+.sc-lead, .sc-notes li {overflow-wrap: anywhere;}
+.scRoot .sc-uh2, .scRoot .sc-ur2 {grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.6fr) 28px;}
+@media (max-width: 860px) {
+  .scRoot .sc-ur2 {grid-template-columns: 1fr 1fr 28px;}
+  .scRoot .sc-ur2 > :nth-child(3) {grid-column: 1;}
+  .scRoot .sc-ur2 > :nth-child(4) {grid-column: 2;}
+}

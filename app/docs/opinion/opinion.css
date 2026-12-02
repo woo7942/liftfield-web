@@ -726,3 +726,10 @@
 .opv2 .v2-law {margin: 0; font-size: 9.5px; line-height: 1.55; color: #6b7079;}
 .opv2 .p-sign p, .opv2 .p-sign .boxes span, .opv2 .p-sign .boxes em {font-size: 10px;}
 .opv2 .p-sign .boxes b {font-size: 11.5px;}
+
+/* [lf-docs-sched-units] 소견서 A4 — 글씨 위/아래 잘림 수정 (PDF 캡처 시 line-clamp 가 글자를 자름) */
+.opv2 .v2-func {display: block; -webkit-line-clamp: unset; overflow: visible; line-height: 1.65; padding: 1px 0;}
+.opv2 .v2-chk td, .opv2 .v2-chk th {line-height: 1.6; padding-top: 5px; padding-bottom: 5px; overflow: visible;}
+.opv2 .v2-list {line-height: 1.6;}
+.opv2 .v2-note {max-height: none; overflow: visible; line-height: 1.7;}
+.opv2 .v2-meta td {line-height: 1.5; overflow: visible;}

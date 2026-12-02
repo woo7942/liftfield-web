@@ -12,7 +12,7 @@ import TabBar from '@/components/TabBar';
 
 /* ───────── 타입 ───────── */
 type KindKey = 'self' | 'regular' | 'precise' | 'repair' | 'parts';
-type Unit = { id: string; dong: string; ho: string; start: string; end: string; note: string };
+type Unit = { id: string; dong: string; ho: string; start: string; end: string; note: string; time?: string };
 type Sched = {
   id: string; kind: KindKey; title: string;
   site: string; place: string; to: string;
@@ -122,8 +122,16 @@ function splitTimes(start: string, end: string, n: number): [string, string][] {
 }
 function safeName(s: string): string { return String(s || '').replace(/[\\/:*?"<>|\n\r\t]/g, ' ').replace(/\s+/g, ' ').trim(); }
 const validUnits = (s: Sched): Unit[] => s.units.filter((u) => u.dong.trim() || u.ho.trim());
+/* [lf-docs-sched-units] 동 · 호기는 적은 그대로 — 숫자만 적으면 '동' · '호기'를 붙인다 */
+const isNum = (v: string): boolean => /^[0-9]+$/.test(String(v || '').trim());
+const withUnit = (v: string, suf: string): string => { const t = String(v || '').trim(); return !t ? '' : isNum(t) ? t + suf : t; };
 function unitLabel(u: Unit): string {
-  return [u.dong && u.dong + '동', u.ho && u.ho + '호기'].filter(Boolean).join(' ');
+  return [withUnit(u.dong, '동'), withUnit(u.ho, '호기')].filter(Boolean).join(' ');
+}
+function unitTime(u: Unit): string {
+  if (typeof u.time === 'string') return u.time.trim();
+  if (u.start && u.end) return u.start + '–' + u.end;
+  return '';
 }
 function unitSummary(s: Sched): string {
   const us = validUnits(s);
@@ -131,7 +139,7 @@ function unitSummary(s: Sched): string {
   const g: Record<string, string[]> = {};
   const order: string[] = [];
   us.forEach((u) => { const k = u.dong.trim(); if (!g[k]) { g[k] = []; order.push(k); } if (u.ho.trim()) g[k].push(u.ho.trim()); });
-  return order.map((k) => (k ? k + '동 ' : '') + (g[k].length ? g[k].join('·') + '호기' : '')).join(', ') + ` (${us.length}대)`;
+  return order.map((k) => (k ? withUnit(k, '동') + ' ' : '') + (g[k].length ? g[k].join('·') + (g[k].every(isNum) ? '호기' : '') : '')).join(', ') + ` (${us.length}대)`;
 }
 function docNo(s: Sched): string { return 'SC-' + (s.dateFrom || todayStr()).replace(/-/g, '') + '-' + s.id.slice(-4).toUpperCase(); }
 function titleOf(s: Sched): string { return s.title.trim() || KINDS[s.kind].title; }
@@ -147,7 +155,7 @@ function statusOf(s: Sched): { k: 'up' | 'today' | 'done'; t: string } {
   const dd = d1 && d0 ? Math.round((d1.getTime() - d0.getTime()) / 86400000) : 0;
   return { k: 'up', t: 'D-' + dd };
 }
-function blankUnit(): Unit { return { id: uid(), dong: '', ho: '', start: '', end: '', note: '' }; }
+function blankUnit(): Unit { return { id: uid(), dong: '', ho: '', start: '', end: '', note: '', time: '' }; }
 function emptySched(prev?: Sched | null): Sched {
   const now = new Date().toISOString();
   return {
@@ -223,14 +231,6 @@ function SchedSheet({ s, co }: { s: Sched; co: Company }) {
   const us = validUnits(s);
   const a = toMin(s.start), b = toMin(s.end);
   const okTime = b > a;
-  /* 타임라인 범위: 정시 단위로 넓힌다 */
-  const allMins = [a, b, ...us.flatMap((u) => [toMin(u.start), toMin(u.end)])].filter((x) => !isNaN(x));
-  const lo = allMins.length ? Math.floor(Math.min(...allMins) / 60) * 60 : 9 * 60;
-  const hi = allMins.length ? Math.max(lo + 60, Math.ceil(Math.max(...allMins) / 60) * 60) : 18 * 60;
-  const span = hi - lo;
-  const hours: number[] = [];
-  for (let h = lo; h <= hi; h += 60) hours.push(h);
-  const tickStep = hours.length > 10 ? 2 : 1;
   const notes = s.notices.split('\n').map((x) => x.trim()).filter(Boolean);
   const dense = us.length > 8;
   const what = k.label.replace('·', ' · ');
@@ -279,40 +279,23 @@ function SchedSheet({ s, co }: { s: Sched; co: Company }) {
 
       <div className="sc-info">
         <div className="r"><span className="th">현 장</span><span className="td">{s.site || '—'}</span><span className="th">점검 장소</span><span className="td">{s.place || '전 동 승강기'}</span></div>
-        <div className="r"><span className="th">대 상</span><span className="td span3">{unitSummary(s)}</span></div>
         <div className="r"><span className="th">점검 업체</span><span className="td">{co.name || '—'}</span><span className="th">{s.kind === 'regular' || s.kind === 'precise' ? '검사 기관' : '담 당 자'}</span>
           <span className="td">{s.kind === 'regular' || s.kind === 'precise' ? (s.inspector || '한국승강기안전공단') : ([s.worker, s.workerTel].filter(Boolean).join('  ') || '—')}</span></div>
       </div>
 
       {us.length > 0 && (
         <div className="sc-sec sc-units-sec">
-          <h3><em>01</em>호기별 점검 시간</h3>
-          <div className="sc-tl">
-            <div className="sc-tl-h">
-              <span>호기</span><span>시간</span>
-              <span className="axis">
-                {hours.map((h, i) => (i % tickStep === 0 || i === hours.length - 1) && (
-                  <em key={h} style={{ left: ((h - lo) / span) * 100 + '%' }}>{pad(Math.floor(h / 60))}</em>
-                ))}
-              </span>
-              <span>비고</span>
-            </div>
-            {us.map((u, i) => {
-              const us0 = u.start || s.start, ue0 = u.end || s.end;
-              const ua = toMin(us0), ub = toMin(ue0);
-              const ok = ub > ua;
-              return (
-                <div className="sc-tl-r" key={u.id}>
-                  <span className="sc-unm"><i>{pad(i + 1)}</i>{unitLabel(u)}</span>
-                  <span className="tm">{us0}–{ue0}</span>
-                  <span className="bar">
-                    {hours.map((h) => <b key={h} style={{ left: ((h - lo) / span) * 100 + '%' }} />)}
-                    {ok && <span className="fill" style={{ left: ((ua - lo) / span) * 100 + '%', width: ((ub - ua) / span) * 100 + '%' }} />}
-                  </span>
-                  <span className="nt">{u.note}</span>
-                </div>
-              );
-            })}
+          <h3><em>01</em>점검 동 · 호기</h3>
+          <div className="sc-ut">
+            <div className="sc-ut-h"><span>No</span><span>동 · 호기</span><span>점검 시간</span><span>비고</span></div>
+            {us.map((u, i) => (
+              <div className="sc-ut-r" key={u.id}>
+                <span className="no">{pad(i + 1)}</span>
+                <span className="nm">{unitLabel(u)}</span>
+                <span className="tm">{unitTime(u) || ((s.start || '--:--') + '–' + (s.end || '--:--'))}</span>
+                <span className="nt">{u.note}</span>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -547,12 +530,12 @@ export default function SchedulePage() {
     if (!sl.length) { notify('전체 시작 · 종료 시간을 먼저 정해 주세요.'); return; }
     const map: Record<string, [string, string]> = {};
     us.forEach((u, i) => { map[u.id] = sl[i]; });
-    patch({ units: cur.units.map((u) => (map[u.id] ? { ...u, start: map[u.id][0], end: map[u.id][1] } : u)) });
+    patch({ units: cur.units.map((u) => (map[u.id] ? { ...u, start: map[u.id][0], end: map[u.id][1], time: map[u.id][0] + '–' + map[u.id][1] } : u)) });
     notify(`${us.length}대에 시간을 나눴습니다.`);
   };
   const sameTime = () => {
     if (!cur) return;
-    patch({ units: cur.units.map((u) => ({ ...u, start: '', end: '' })) });
+    patch({ units: cur.units.map((u) => ({ ...u, start: '', end: '', time: '' })) });
   };
 
   const sorted = useMemo(() => list.slice().sort((a, b) => {
@@ -737,15 +720,15 @@ export default function SchedulePage() {
                 </div>
               </div>
 
-              {/* ④ 호기 */}
+              {/* ④ 점검 동 · 호기 [lf-docs-sched-units] */}
               <div className="card">
-                <div className="card-h"><h3>대상 호기 · 호기별 시간</h3><span className="sp" />
-                  <span className="hint">시간을 비워 두면 전체 시간({cur.start}–{cur.end})을 씁니다</span>
+                <div className="card-h"><h3>점검 동 · 호기</h3><span className="sp" />
+                  <span className="hint">시간을 비워 두면 전체 시간({cur.start}–{cur.end})으로 인쇄됩니다</span>
                 </div>
                 <div className="card-b">
                   <div className="sc-bulk">
                     <span className="lb">한 번에 추가</span>
-                    <input className="fd-i" value={bulk.dong} onChange={(e) => setBulk({ ...bulk, dong: e.target.value })} placeholder="동" inputMode="numeric" />
+                    <input className="fd-i" value={bulk.dong} onChange={(e) => setBulk({ ...bulk, dong: e.target.value })} placeholder="동" />
                     <span>동</span>
                     <input className="fd-i" value={bulk.from} onChange={(e) => setBulk({ ...bulk, from: e.target.value })} inputMode="numeric" />
                     <span>~</span>
@@ -753,20 +736,16 @@ export default function SchedulePage() {
                     <span>호기</span>
                     <button className="btn sm" onClick={addBulk}>추가</button>
                   </div>
-                  <div className="sc-uh"><span>동</span><span>호기</span><span>시작</span><span>종료</span><span>비고</span><span /></div>
-                  {cur.units.map((u) => {
-                    const bad = !!(u.start && u.end && toMin(u.end) <= toMin(u.start));
-                    return (
-                      <div className="sc-ur" key={u.id}>
-                        <input className="fd-i" value={u.dong} onChange={(e) => patchUnit(u.id, { dong: e.target.value })} placeholder="101" inputMode="numeric" />
-                        <input className="fd-i" value={u.ho} onChange={(e) => patchUnit(u.id, { ho: e.target.value })} placeholder="1" inputMode="numeric" />
-                        <input className={'fd-i' + (bad ? ' err' : '')} type="time" step={600} value={u.start} onChange={(e) => patchUnit(u.id, { start: e.target.value })} />
-                        <input className={'fd-i' + (bad ? ' err' : '')} type="time" step={600} value={u.end} onChange={(e) => patchUnit(u.id, { end: e.target.value })} />
-                        <input className="fd-i" value={u.note} onChange={(e) => patchUnit(u.id, { note: e.target.value })} placeholder="비상용 · 화물용 등" />
-                        <button className="rm" onClick={() => rmUnit(u.id)} aria-label="줄 삭제"><Ic d={IC.x} size={13} /></button>
-                      </div>
-                    );
-                  })}
+                  <div className="sc-uh sc-uh2"><span>동</span><span>호기</span><span>점검 시간</span><span>비고</span><span /></div>
+                  {cur.units.map((u) => (
+                    <div className="sc-ur sc-ur2" key={u.id}>
+                      <input className="fd-i" value={u.dong} onChange={(e) => patchUnit(u.id, { dong: e.target.value })} placeholder="101동" />
+                      <input className="fd-i" value={u.ho} onChange={(e) => patchUnit(u.id, { ho: e.target.value })} placeholder="1호기" />
+                      <input className="fd-i" value={unitTime(u)} onChange={(e) => patchUnit(u.id, { time: e.target.value })} placeholder={cur.start + '–' + cur.end} />
+                      <input className="fd-i" value={u.note} onChange={(e) => patchUnit(u.id, { note: e.target.value })} placeholder="비고 (비상용 · 화물용 등)" />
+                      <button className="rm" onClick={() => rmUnit(u.id)} aria-label="줄 삭제"><Ic d={IC.x} size={13} /></button>
+                    </div>
+                  ))}
                   <div className="sc-ubtns">
                     <button className="btn ghost sm" onClick={addUnit}><Ic d={IC.plus} size={13} /> 줄 추가</button>
                     <span className="sp" />
