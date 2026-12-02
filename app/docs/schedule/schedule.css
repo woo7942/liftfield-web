@@ -299,3 +299,28 @@
   .scRoot .sc-ur2 > :nth-child(3) {grid-column: 1;}
   .scRoot .sc-ur2 > :nth-child(4) {grid-column: 2;}
 }
+
+/* [lf-docs-sched-v3] 동·호기 표 칸 분리 (docs.css .nm 메뉴 클래스 충돌 제거) · 담당자/연락처 칸 · 대표 도장 */
+.sc-ut {border: 1px solid #c9ccd2;}
+.sc-ut-h, .sc-ut-r {display: grid; grid-template-columns: 44px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: stretch;}
+.sc-ut-h > span, .sc-ut-r > span {position: static; width: auto; display: flex; align-items: center; min-height: 30px; padding: 6px 10px; border-left: 1px solid #d5d8de; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere;}
+.sc-ut-h > span:first-child, .sc-ut-r > span:first-child {border-left: 0; justify-content: center;}
+.sc-ut-r {border-top: 1px solid #e3e5e9;}
+.sc-ut-r .sc-uc-no {font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: #9aa0a8;}
+.sc-ut-r .sc-uc-nm {font-size: 12.5px; font-weight: 700; color: #16191f;}
+.sc-ut-r .sc-uc-tm {font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #2c313a; white-space: nowrap;}
+.sc-ut-r .sc-uc-nt {font-size: 11.5px; color: #4a505a;}
+.sc-page.dense .sc-ut-h > span, .sc-page.dense .sc-ut-r > span {min-height: 24px; padding: 3px 10px;}
+.sc-info .td.sc-tel {font-variant-numeric: tabular-nums; letter-spacing: .2px;}
+.sc-sign .sc-ceo {display: inline-flex; align-items: center; gap: 10px;}
+.sc-sign .sc-ceo-nm {font-size: 13px; font-weight: 600; color: #2c313a; letter-spacing: .5px;}
+.sc-sign .sc-seal-box {position: relative; width: 44px; height: 44px; display: grid; place-items: center; flex: none;}
+.sc-sign .sc-seal-ph {font-style: normal; width: 42px; height: 42px; border-radius: 50%; border: 1.4px solid #b42318; color: #b42318;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700; opacity: .85;}
+.sc-sign .sc-seal-box.has .sc-seal-ph {border-color: transparent; color: #8a909a; opacity: .7;}
+.sc-sign .sc-seal-img {position: absolute; left: 50%; top: 50%; width: 66px; height: 66px; object-fit: contain; transform: translate(-50%, -50%) rotate(-4deg);}
+.scRoot .sc-seal-row {display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 38px;}
+.scRoot .sc-seal-pv {width: 40px; height: 40px; border: 1px dashed #cfd4dc; border-radius: 8px; background: #fff; display: grid; place-items: center; overflow: hidden; flex: none;}
+.scRoot .sc-seal-pv img {max-width: 92%; max-height: 92%; object-fit: contain;}
+.scRoot .sc-seal-pv i {font-style: normal; font-size: 10px; font-weight: 700; color: #b42318;}
+.scRoot .sc-seal-hint {font-size: 11px; color: var(--ink3, #8a909c);}
