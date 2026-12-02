@@ -715,6 +715,24 @@ export default function DocsPage() {
                 <span className="b2-m">엘리베이터 49 · 에스컬레이터 19</span>
               </span>
             </button>
+            {/* [lf-docs-schedule] 승강기 점검 일정 — 회사 로고가 들어간 A4 안내문. 누르면 일정 화면으로 간다 */}
+            <button role="tab" aria-selected={false} onClick={() => { window.location.href = '/docs/schedule'; }}
+              className="bin2 d">
+              <span className="b2-top">
+                <span className="b2-ic" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3.6" y="5" width="16.8" height="15" rx="2.2" /><path d="M3.6 9.6h16.8M8 3.4v3.2M16 3.4v3.2" /><path d="M12 12.6v2.6l1.8 1.1" />
+                  </svg>
+                </span>
+                <b className="b2-tt">승강기 점검 일정</b>
+                <span className="b2-n">A4</span>
+              </span>
+              <span className="b2-d">점검 날짜 · 시작/종료 시간 · 회사 로고 안내문</span>
+              <span className="b2-ft">
+                <span className="b2-s">눌러서 열기</span>
+                <span className="b2-m">자동 저장 · PDF</span>
+              </span>
+            </button>
           </div>
 
           {isOpinion ? (

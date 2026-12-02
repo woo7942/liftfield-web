@@ -1,0 +1,275 @@
+/* ============================================================================
+   [lf-docs-schedule] 승강기 점검 일정 (/docs/schedule)
+   - 화면은 각종서류(.docsRoot) 톤을 그대로 쓴다: .card / .fd / .btn / .ed / .ed-pv
+   - A4 안내문(.sc-page)은 794×1123 고정, 미리보기·PDF가 같은 DOM을 쓴다
+   ============================================================================ */
+.scRoot {--steel: #2b3b55; --steel-soft: #eef1f6; --warn: #b0602c; --warn-soft: #fbf0e6; --ok: #0b7a5c;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;}
+.scRoot .sc-main {max-width: 1180px;}
+.scRoot .editor-main.sc-main {max-width: 1400px;}
+.scRoot .loading {padding: 80px 24px; text-align: center; color: var(--ink3); font-size: 13px;}
+.scRoot .phead-r .btn svg {flex: none;}
+.scRoot .btn.ghost.on {border-color: var(--ink); color: var(--ink);}
+.scRoot .btn.tiny {gap: 4px;}
+.scRoot .eb-btns {display: flex; gap: 8px; justify-content: center; margin-top: 16px;}
+
+/* ── 회사 정보 ───────────────────────────────────────── */
+.scRoot .sc-co-card {margin-bottom: 14px;}
+.scRoot .sc-co-b {display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px 18px; align-items: start;}
+.scRoot .sc-logo-slot {grid-row: span 2; position: relative; height: 104px; border: 1px dashed #cfd4dc; border-radius: 10px;
+  background: repeating-linear-gradient(135deg, #fafbfc 0 8px, #f4f5f8 8px 16px);
+  display: grid; place-items: center; cursor: pointer; overflow: hidden; transition: border-color .14s, background .14s;}
+.scRoot .sc-logo-slot:hover, .scRoot .sc-logo-slot.drag {border-color: var(--steel);}
+.scRoot .sc-logo-slot.has {background: #fff; border-style: solid; border-color: var(--line);}
+.scRoot .sc-logo-slot img {max-width: 82%; max-height: 74%; object-fit: contain;}
+.scRoot .sc-logo-slot .ph {display: flex; flex-direction: column; align-items: center; gap: 3px; color: #8a909c; text-align: center;}
+.scRoot .sc-logo-slot .ph b {font-size: 12.5px; font-weight: 800; color: var(--ink2);}
+.scRoot .sc-logo-slot .ph em {font-style: normal; font-family: var(--mono); font-size: 9.5px; line-height: 1.45; color: #a2a8b2;}
+.scRoot .sc-logo-act {grid-column: 1; display: flex; gap: 5px;}
+.scRoot .sc-co-fg {grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 1fr 1fr;}
+
+.scRoot .sc-costrip {display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin-bottom: 14px;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;}
+.scRoot .sc-costrip:hover {border-color: #cfd4dc;}
+.scRoot .sc-costrip img {height: 30px; max-width: 110px; object-fit: contain; flex: none;}
+.scRoot .sc-costrip .nl {font-family: var(--mono); font-size: 10px; color: #a2a8b2; border: 1px dashed #d5dae2; border-radius: 6px; padding: 7px 9px;}
+.scRoot .sc-costrip b {font-size: 14px; font-weight: 800; letter-spacing: -.2px; white-space: nowrap;}
+.scRoot .sc-costrip span {font-size: 12px; color: var(--ink3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.scRoot .sc-costrip em {margin-left: auto; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--ink2);
+  border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; flex: none;}
+
+/* ── 요약 ───────────────────────────────────────────── */
+.scRoot .sc-stats {display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 10px; margin: 0 0 18px;}
+.scRoot .sc-stats > div {background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0;}
+.scRoot .sc-stats span {font-size: 11.5px; font-weight: 700; color: var(--ink3);}
+.scRoot .sc-stats b {font-size: 21px; font-weight: 800; letter-spacing: -.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.scRoot .sc-stats b.sm {font-size: 17px; letter-spacing: -.3px; padding-top: 3px;}
+.scRoot .sc-stats em {font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--ink3); margin-left: 2px;}
+
+/* ── 목록 ───────────────────────────────────────────── */
+.scRoot .sc-list {background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;}
+.scRoot .sc-row {display: grid; grid-template-columns: 82px 150px minmax(0, 1fr) 54px auto; gap: 16px; align-items: center;
+  padding: 13px 16px; border-top: 1px solid var(--line2); cursor: pointer; transition: background .12s;}
+.scRoot .sc-row:first-child {border-top: 0;}
+.scRoot .sc-row:hover {background: #fafbfc;}
+.scRoot .sc-row.done {opacity: .62;}
+.scRoot .sc-row.today {box-shadow: inset 3px 0 0 var(--steel);}
+.scRoot .sc-date {display: flex; flex-direction: column; gap: 1px;}
+.scRoot .sc-date b {font-size: 17px; font-weight: 800; letter-spacing: -.4px; font-variant-numeric: tabular-nums;}
+.scRoot .sc-date span {font-size: 11px; color: var(--ink3);}
+.scRoot .sc-time {display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums;}
+.scRoot .sc-time b {font-size: 14px; font-weight: 700;}
+.scRoot .sc-time i {font-style: normal; color: #c3c8d1;}
+.scRoot .sc-time span {width: 100%; font-size: 11px; color: var(--ink3);}
+.scRoot .sc-what {min-width: 0;}
+.scRoot .sc-what b {display: block; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.scRoot .sc-what span {display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink3); margin-top: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;}
+.scRoot .kd {flex: none; font-style: normal; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 5px; background: var(--steel-soft); color: var(--steel);}
+.scRoot .kd.regular, .scRoot .kd.precise {background: #eef1fd; color: #3451c7;}
+.scRoot .kd.repair, .scRoot .kd.parts {background: var(--warn-soft); color: var(--warn);}
+.scRoot .sc-st {justify-self: start; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; padding: 3px 7px; border-radius: 6px; background: #f1f3f7; color: var(--ink2);}
+.scRoot .sc-st.today {background: var(--ink); color: #fff;}
+.scRoot .sc-st.done {background: none; color: var(--ink3); font-weight: 600;}
+.scRoot .sc-act {display: flex; gap: 4px;}
+
+/* ── 편집 ───────────────────────────────────────────── */
+.scRoot .sc-edhead {margin-bottom: 14px;}
+.scRoot .sc-auto {display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink3); padding: 0 6px; white-space: nowrap;}
+.scRoot .sc-auto i {width: 7px; height: 7px; border-radius: 50%; background: #c9ced6;}
+.scRoot .sc-auto.on {color: var(--ok);}
+.scRoot .sc-auto.on i {background: #12a37c; box-shadow: 0 0 0 3px rgba(18, 163, 124, .15);}
+.scRoot .ed.sc-ed {grid-template-columns: minmax(0, 1fr) 480px;}
+.scRoot .fd-l {display: inline-flex; align-items: center; gap: 5px;}
+.scRoot .fd-l em {font-style: normal; font-weight: 500; color: var(--ink3); font-size: 11.5px;}
+.scRoot .fd-i.err {border-color: #e0a3a3; background: #fffafa;}
+
+.scRoot .sc-kinds {display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px;}
+.scRoot .sc-kind {display: flex; flex-direction: column; gap: 2px; text-align: left; min-width: 0;
+  padding: 9px 11px 10px; border-radius: 9px; border: 1px solid var(--line); background: #fff;}
+.scRoot .sc-kind:hover {border-color: #cfd4dc;}
+.scRoot .sc-kind.on {border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset;}
+.scRoot .sc-kind b {font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.scRoot .sc-kind span {font-size: 11px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.scRoot .sc-title-in {margin-top: 12px;}
+
+.scRoot .sc-tog {display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--ink2); cursor: pointer;}
+.scRoot .sc-tog input {width: 15px; height: 15px; accent-color: var(--ink);}
+.scRoot .sc-when {display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;}
+.scRoot .sc-when .fd {flex: 1 1 140px;}
+.scRoot .sc-time-in {font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; height: 44px; letter-spacing: .3px;}
+.scRoot .sc-arrow {align-self: flex-end; height: 44px; display: grid; place-items: center; color: #b3b8c1; font-size: 15px;}
+.scRoot .sc-dur {flex: 0 0 auto; height: 44px; min-width: 96px; border-radius: 9px; background: var(--steel-soft); color: var(--steel);
+  display: flex; flex-direction: column; justify-content: center; padding: 0 12px;}
+.scRoot .sc-dur span {font-size: 10.5px; font-weight: 700; opacity: .75;}
+.scRoot .sc-dur b {font-size: 14px; font-weight: 800; white-space: nowrap;}
+.scRoot .sc-dur.err {background: #fdf0f0; color: #b42318;}
+.scRoot .sc-chips {display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 12px;}
+.scRoot .sc-chips > span {font-size: 11.5px; font-weight: 700; color: var(--ink3); margin-right: 2px;}
+.scRoot .sc-chips button {display: inline-flex; align-items: baseline; gap: 5px; height: 29px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: #fff; font-size: 12px; font-weight: 700; color: var(--ink2);}
+.scRoot .sc-chips button em {font-style: normal; font-family: var(--mono); font-size: 10.5px; font-weight: 500; color: var(--ink3);}
+.scRoot .sc-chips button:hover {border-color: #cfd4dc;}
+.scRoot .sc-chips button.on {background: var(--ink); border-color: var(--ink); color: #fff;}
+.scRoot .sc-chips button.on em {color: #c9ced6;}
+.scRoot .sc-err {margin-top: 10px; font-size: 12px; font-weight: 600; color: #b42318;}
+.scRoot .sc-readout {margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line2); font-size: 12.5px; color: var(--ink2); font-weight: 600;}
+
+.scRoot .sc-bulk {display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px 10px; background: #f6f7f9; border-radius: 9px; margin-bottom: 12px;}
+.scRoot .sc-bulk .lb {font-size: 12px; font-weight: 700; color: var(--ink2); margin-right: 4px;}
+.scRoot .sc-bulk .fd-i {width: 58px; height: 32px; text-align: center; padding: 0 6px;}
+.scRoot .sc-bulk > span:not(.lb) {font-size: 12px; color: var(--ink3);}
+.scRoot .sc-bulk .btn {margin-left: 4px;}
+.scRoot .sc-uh, .scRoot .sc-ur {display: grid; grid-template-columns: 70px 62px 108px 108px minmax(0, 1fr) 28px; gap: 6px; align-items: center;}
+.scRoot .sc-uh {font-size: 11.5px; font-weight: 700; color: var(--ink3); padding: 0 0 6px;}
+.scRoot .sc-ur {margin-bottom: 6px;}
+.scRoot .sc-ur .fd-i {height: 34px; font-size: 13px; padding: 0 9px;}
+.scRoot .sc-ur input[type="time"] {font-variant-numeric: tabular-nums; padding: 0 6px;}
+.scRoot .sc-ur .rm {width: 26px; height: 26px; border-radius: 6px; color: var(--ink3); display: grid; place-items: center;}
+.scRoot .sc-ur .rm:hover {background: #fdeeee; color: #b91c1c;}
+.scRoot .sc-ubtns {display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px;}
+.scRoot .sc-ubtns .sp {flex: 1;}
+.scRoot .sc-notes-in {min-height: 118px; font-size: 13px;}
+.scRoot .sc-fname {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #f6f7f9; border-radius: 9px; padding: 10px 12px;}
+.scRoot .sc-fname span {font-size: 12px; font-weight: 700; color: var(--ink2);}
+.scRoot .sc-fname code {font-family: var(--mono); font-size: 12px; color: var(--steel); background: #fff; border: 1px solid #e2e5ec; border-radius: 6px; padding: 4px 8px; word-break: break-all;}
+
+.scRoot .sc-pv .pv {overflow-x: hidden;}
+.scRoot .sc-pvwrap {position: relative; overflow: hidden; margin: 0 auto; background: #fff;
+  box-shadow: 0 10px 30px -14px rgba(16, 19, 26, .35), 0 0 0 1px rgba(16, 19, 26, .08);}
+.scRoot .sc-pvscale {position: absolute; left: 0; top: 0; transform-origin: top left;}
+.scRoot .sc-mtab {display: none;}
+
+#sched-printroot {position: absolute; left: -20000px; top: 0; width: 794px; pointer-events: none;}
+
+/* ── A4 안내문 ──────────────────────────────────────── */
+.sc-page {width: 794px; height: 1123px; box-sizing: border-box; background: #fff; color: #16191f;
+  padding: 46px 54px 0; display: flex; flex-direction: column; position: relative; overflow: hidden;
+  font-family: Pretendard, -apple-system, 'Malgun Gothic', sans-serif; -webkit-font-smoothing: antialiased;}
+.sc-page * {box-sizing: border-box;}
+.sc-top {display: flex; align-items: center; gap: 14px; flex: none; min-height: 50px;}
+.sc-logo {max-height: 48px; max-width: 168px; object-fit: contain; flex: none; display: block;}
+.sc-logo-ph {flex: none; width: 92px; height: 42px; border: 1px dashed #c7ccd4; display: grid; place-items: center;
+  font-size: 10px; letter-spacing: 2px; color: #a8adb5; font-family: ui-monospace, Menlo, monospace;}
+.sc-co {display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 14px; border-left: 1px solid #d5d8de;}
+.sc-co b {font-size: 15px; font-weight: 800; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.sc-co span {font-size: 9.5px; color: #6b7079; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.sc-no {margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none;}
+.sc-no span {font-size: 9.5px; color: #8a8f98; letter-spacing: .3px;}
+.sc-no b {font-weight: 700; color: #2b2f36; font-variant-numeric: tabular-nums; margin-left: 4px;}
+.sc-rule2 {flex: none; height: 6px; margin-top: 14px; border-top: 2.5px solid #16191f; border-bottom: 1px solid #16191f;}
+
+.sc-title {flex: none; margin: 38px 0 0; text-align: center; font-size: 36px; font-weight: 800; letter-spacing: 3px; text-indent: 3px; line-height: 1.15; word-break: keep-all;}
+.sc-en {flex: none; text-align: center; font-size: 10.5px; letter-spacing: 5px; text-indent: 5px; color: #7a7f88; margin-top: 10px;}
+.sc-to {flex: none; margin-top: 30px; font-size: 14px; font-weight: 800; letter-spacing: -.2px;}
+.sc-lead {flex: none; margin: 8px 0 0; font-size: 12.5px; line-height: 1.85; color: #2c313a; word-break: keep-all;}
+
+.sc-hero {flex: none; display: grid; grid-template-columns: 1fr 1.08fr; margin-top: 20px; border: 1.6px solid #16191f;}
+.sc-hero > div {display: flex; flex-direction: column; gap: 6px; padding: 16px 20px 15px; min-width: 0;}
+.sc-hero .k {font-size: 9.5px; font-weight: 800; letter-spacing: 1.6px; opacity: .62;}
+.sc-hero .s {font-size: 10.5px; opacity: .72; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.sc-hd .d {font-size: 21px; font-weight: 800; letter-spacing: -.6px; line-height: 1.25; word-break: keep-all;}
+.sc-hd .d i {font-style: normal; color: #9aa0a8; margin: 0 6px; font-weight: 400;}
+.sc-ht {background: #16191f; color: #fff;}
+.sc-ht .t {font-size: 38px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap;}
+.sc-ht .t i {font-style: normal; font-weight: 300; margin: 0 10px; opacity: .45;}
+
+.sc-info {flex: none; margin-top: 14px; border-top: 1.2px solid #16191f; border-bottom: 1.2px solid #16191f;}
+.sc-info .r {display: grid; grid-template-columns: 92px minmax(0, 1fr) 92px minmax(0, 1fr); border-top: 1px solid #d5d8de;}
+.sc-info .r:first-child {border-top: 0;}
+.sc-info .th {background: #f3f4f6; font-size: 11px; font-weight: 700; color: #4a505a; letter-spacing: .5px; padding: 9px 12px; display: flex; align-items: center;}
+.sc-info .td {font-size: 12px; font-weight: 600; padding: 9px 13px; display: flex; align-items: center; min-width: 0; word-break: keep-all; line-height: 1.45;}
+.sc-info .td.span3 {grid-column: span 3;}
+
+.sc-sec {flex: none; margin-top: 20px;}
+.sc-sec h3 {display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12.5px; font-weight: 800; letter-spacing: .3px;}
+.sc-sec h3 em {font-style: normal; font-family: ui-monospace, Menlo, monospace; font-size: 10px; font-weight: 600; color: #fff; background: #16191f; padding: 2px 5px; letter-spacing: .5px;}
+.sc-sec h3::after {content: ""; flex: 1; height: 1px; background: #d5d8de;}
+
+.sc-tl {border: 1px solid #c9ccd2;}
+.sc-tl-h, .sc-tl-r {display: grid; grid-template-columns: 104px 86px minmax(0, 1fr) 112px; align-items: center;}
+.sc-tl-h {background: #f3f4f6; border-bottom: 1px solid #c9ccd2; font-size: 9.5px; font-weight: 700; color: #5a606a; letter-spacing: .4px; height: 24px;}
+.sc-tl-h > span {padding: 0 10px;}
+.sc-tl-h .axis {position: relative; height: 100%; margin: 0 14px; padding: 0;}
+.sc-tl-h .axis em {position: absolute; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: #6b7079; font-weight: 600;}
+.sc-tl-r {border-top: 1px solid #e3e5e9; height: 30px;}
+.sc-tl-r:first-of-type {border-top: 0;}
+.sc-tl-r .sc-unm {padding: 0 10px; font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.sc-tl-r .sc-unm i {font-style: normal; font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: #9aa0a8; margin-right: 6px; font-weight: 500;}
+.sc-tl-r .tm {padding: 0 10px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: #2c313a; white-space: nowrap;}
+.sc-tl-r .bar {position: relative; height: 100%; margin: 0 14px;}
+.sc-tl-r .bar b {position: absolute; top: 0; bottom: 0; width: 1px; background: #eceef1;}
+.sc-tl-r .bar .fill {position: absolute; top: 9px; bottom: 9px; background: #2b3b55; border-radius: 1px; min-width: 2px;}
+.sc-tl-r .nt {padding: 0 10px; font-size: 10px; color: #5a606a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.sc-page.dense .sc-tl-r {height: 22px;}
+.sc-page.dense .sc-tl-r .bar .fill {top: 6px; bottom: 6px;}
+.sc-page.dense .sc-tl-r .sc-unm, .sc-page.dense .sc-tl-r .tm {font-size: 10.5px;}
+.sc-page.dense .sc-lead {line-height: 1.7;}
+.sc-page.dense .sc-title {margin-top: 28px;}
+.sc-page.dense .sc-to {margin-top: 22px;}
+
+.sc-notes ol {margin: 0; padding: 0; list-style: none;}
+.sc-notes li {display: flex; gap: 9px; font-size: 11.5px; line-height: 1.7; color: #2c313a; padding: 2px 0; word-break: keep-all;}
+.sc-notes li .n {flex: none; width: 17px; height: 17px; margin-top: 2px; border: 1px solid #16191f; border-radius: 50%;
+  text-align: center; font-size: 9.5px; font-weight: 700; line-height: 15px; font-family: ui-monospace, Menlo, monospace;}
+
+.sc-sign {flex: none; margin-top: auto; padding: 22px 0 26px; display: flex; flex-direction: column; align-items: center; gap: 12px;}
+.sc-sign .dt {font-size: 13px; letter-spacing: 1px; color: #2c313a;}
+.sc-sign .sc-signnm {display: flex; align-items: center; gap: 12px;}
+.sc-sign .sc-signnm b {font-size: 20px; font-weight: 800; letter-spacing: 1px;}
+.sc-sign .sc-signnm span {font-size: 13px; font-weight: 600; color: #2c313a; letter-spacing: .5px;}
+.sc-sign .seal {font-style: normal; width: 42px; height: 42px; border-radius: 50%; border: 1.4px solid #b42318; color: #b42318;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700; opacity: .85;}
+
+.sc-foot {flex: none; margin: 0 -54px; padding: 11px 54px 14px; border-top: 1px solid #16191f; background: #f6f7f9;
+  display: flex; justify-content: space-between; gap: 16px; font-size: 9.5px; color: #5a606a; letter-spacing: .3px;}
+.sc-foot span {white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+
+/* ── 좁은 화면 ──────────────────────────────────────── */
+@media (max-width: 1200px) {
+  .scRoot .ed.sc-ed {grid-template-columns: minmax(0, 1fr) 400px;}
+  .scRoot .sc-kinds {grid-template-columns: repeat(3, minmax(0, 1fr));}
+}
+@media (max-width: 1080px) {
+  .scRoot .ed.sc-ed {grid-template-columns: minmax(0, 1fr);}
+  .scRoot .sc-hide {display: none !important;}
+  .scRoot .ed-pv.sc-pv {position: static;}
+  .scRoot .sc-pv .pv {max-height: none;}
+  .scRoot .sc-mtab {display: flex; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom));
+    background: #1b1e25; border-radius: 12px; padding: 4px; gap: 3px; z-index: 60; box-shadow: 0 10px 28px -10px rgba(0, 0, 0, .5);}
+  .scRoot .sc-mtab button {height: 34px; padding: 0 20px; border-radius: 9px; font-size: 13px; font-weight: 700; color: #b9c0cb;}
+  .scRoot .sc-mtab button.on {background: #fff; color: #16191f;}
+}
+@media (min-width: 1081px) {
+  .scRoot .sc-hide {display: flex;}
+  .scRoot .ed-pv.sc-hide {display: block;}
+}
+@media (max-width: 860px) {
+  .scRoot .sc-row {grid-template-columns: 64px minmax(0, 1fr) auto; gap: 6px 12px; padding: 12px 14px;}
+  .scRoot .sc-time {grid-column: 2; grid-row: 1;}
+  .scRoot .sc-time span {display: none;}
+  .scRoot .sc-what {grid-column: 2; grid-row: 2;}
+  .scRoot .sc-date {grid-row: span 2;}
+  .scRoot .sc-st {grid-column: 3; grid-row: 1; justify-self: end;}
+  .scRoot .sc-act {grid-column: 3; grid-row: 2; justify-self: end;}
+  .scRoot .sc-stats {grid-template-columns: 1fr 1fr;}
+  .scRoot .sc-stats > div:nth-child(2) {grid-column: span 2; order: -1;}
+  .scRoot .sc-co-b {grid-template-columns: 1fr;}
+  .scRoot .sc-logo-slot {grid-row: auto;}
+  .scRoot .sc-co-fg {grid-column: 1; grid-row: auto;}
+  .scRoot .sc-kinds {grid-template-columns: 1fr 1fr;}
+  .scRoot .sc-uh {display: none;}
+  .scRoot .sc-ur {grid-template-columns: 1fr 1fr 28px; padding-bottom: 8px; border-bottom: 1px solid var(--line2); margin-bottom: 8px;}
+  .scRoot .sc-ur > :nth-child(5) {grid-column: 1 / span 2;}
+  .scRoot .sc-ur .rm {grid-column: 3; grid-row: 1;}
+  .scRoot .sc-ur > :nth-child(3) {grid-column: 1;}
+  .scRoot .sc-ur > :nth-child(4) {grid-column: 2;}
+  .scRoot .sc-arrow {display: none;}
+  .scRoot .sc-when .fd {flex: 1 1 42%;}
+  .scRoot .sc-dur {flex: 1 1 100%; flex-direction: row; align-items: center; gap: 8px; height: 36px;}
+  .scRoot .sc-auto {order: -1; width: 100%; padding: 0;}
+  .scRoot .ed-head-r {flex-wrap: wrap;}
+}
+@media (max-width: 520px) {
+  .scRoot .sc-co-fg {grid-template-columns: 1fr;}
+  .scRoot .sc-costrip span {display: none;}
+}
