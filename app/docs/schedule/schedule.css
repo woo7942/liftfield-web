@@ -341,3 +341,13 @@
 .sc-sign .sc-seal-ph {display: none;}
 .sc-sign .sc-seal-box:not(.has) {display: none;}
 .scRoot .sc-co-b {grid-template-columns: 168px; justify-content: start;}
+
+/* [lf-docs-sched-v6] 발행 회사 — 로고 + 회사명 · 대표 전화 · 주소 / 하단 대표자 · 도장 제거 */
+.scRoot .sc-co-b {display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px 18px; align-items: start;}
+.scRoot .sc-co-fg {grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px;}
+.scRoot .sc-co-fg .sc-co-addr {grid-column: 1 / -1;}
+.sc-sign .sc-signnm {justify-content: center;}
+@media (max-width: 860px) {
+  .scRoot .sc-co-b {grid-template-columns: 1fr;}
+  .scRoot .sc-co-fg {grid-column: 1; grid-row: auto; grid-template-columns: 1fr;}
+}

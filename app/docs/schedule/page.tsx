@@ -319,13 +319,6 @@ function SchedSheet({ s, co }: { s: Sched; co: Company }) {
         <div className="dt">{fmtDate(todayStr()).replace(/ \(.\)$/, '')}</div>
         <div className="sc-signnm">
           <b>{co.name || '회사명'}</b>
-          <span className="sc-ceo">
-            {co.ceo && <span className="sc-ceo-nm">대표 {co.ceo}</span>}
-            <span className={'sc-seal-box' + (co.seal ? ' has' : '')}>
-              <i className="sc-seal-ph">(인)</i>
-              {co.seal && <img className="sc-seal-img" src={co.seal} alt="" />}
-            </span>
-          </span>
         </div>
       </div>
 
@@ -341,7 +334,7 @@ function SchedSheet({ s, co }: { s: Sched; co: Company }) {
 function CompanyCard({ co, setCo, notify }: { co: Company; setCo: (c: Company) => void; notify: (m: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
-  /* [lf-docs-sched-v5] 발행 회사 입력은 로고만 */
+  /* [lf-docs-sched-v6] 발행 회사 — 로고 + 회사명 · 주소 · 대표 전화 (대표자 · 도장 없음) */
   const take = async (files: FileList | null) => {
     const f = Array.from(files || []).find((x) => x.type.startsWith('image/'));
     if (!f) return;
@@ -352,7 +345,7 @@ function CompanyCard({ co, setCo, notify }: { co: Company; setCo: (c: Company) =
     <div className="card sc-co-card">
       <div className="card-h">
         <h3>발행 회사</h3>
-        <span className="hint">한 번만 입력하면 계속 기억합니다 · 모든 안내문 머리말에 들어갑니다</span>
+        <span className="hint">한 번만 입력하면 계속 기억합니다 · 안내문 머리말과 하단에 들어갑니다</span>
       </div>
       <div className="card-b sc-co-b">
         <div className={'sc-logo-slot' + (drag ? ' drag' : '') + (co.logo ? ' has' : '')}
@@ -371,7 +364,14 @@ function CompanyCard({ co, setCo, notify }: { co: Company; setCo: (c: Company) =
             <button className="btn tiny danger" onClick={() => setCo({ ...co, logo: '' })}>지우기</button>
           </div>
         )}
-
+        <div className="fg sc-co-fg">
+          <label className="fd"><span className="fd-l">회사명</span>
+            <input className="fd-i" value={co.name} onChange={(e) => setCo({ ...co, name: e.target.value })} placeholder="(주)리프트필드엘리베이터" /></label>
+          <label className="fd"><span className="fd-l">대표 전화</span>
+            <input className="fd-i" value={co.tel} onChange={(e) => setCo({ ...co, tel: e.target.value })} placeholder="02-000-0000" inputMode="tel" /></label>
+          <label className="fd sc-co-addr"><span className="fd-l">주소</span>
+            <input className="fd-i" value={co.addr} onChange={(e) => setCo({ ...co, addr: e.target.value })} placeholder="서울시 ○○구 ○○로 00" /></label>
+        </div>
       </div>
     </div>
   );
