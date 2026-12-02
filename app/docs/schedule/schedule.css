@@ -336,3 +336,8 @@
 @media (max-width: 860px) {
   .scRoot .sc-ur2 {grid-template-columns: 1fr 1fr 28px;}
 }
+
+/* [lf-docs-sched-v5] 서명란 (인) 표시 삭제 · 회사 정보는 로고만 */
+.sc-sign .sc-seal-ph {display: none;}
+.sc-sign .sc-seal-box:not(.has) {display: none;}
+.scRoot .sc-co-b {grid-template-columns: 168px; justify-content: start;}

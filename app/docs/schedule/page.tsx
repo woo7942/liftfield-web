@@ -175,39 +175,6 @@ function emptySched(prev?: Sched | null): Sched {
   };
 }
 
-/* [lf-docs-sched-v3] 대표 도장 — 긴 변 360px PNG, 흰 바탕은 투명하게 (스캔한 도장도 이름 위에 자연스럽게 찍힌다) */
-function readSeal(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onerror = () => reject(new Error('read'));
-    fr.onload = () => {
-      const src = String(fr.result);
-      if (file.type === 'image/svg+xml') { resolve(src); return; }
-      const img = new Image();
-      img.onerror = () => reject(new Error('decode'));
-      img.onload = () => {
-        const r = Math.min(1, 360 / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.width * r));
-        c.height = Math.max(1, Math.round(img.height * r));
-        const x = c.getContext('2d');
-        if (!x) { resolve(src); return; }
-        x.drawImage(img, 0, 0, c.width, c.height);
-        const d = x.getImageData(0, 0, c.width, c.height);
-        const p = d.data;
-        for (let i = 0; i < p.length; i += 4) {
-          const m = Math.min(p[i], p[i + 1], p[i + 2]);
-          if (m > 235) p[i + 3] = 0;
-          else if (m > 200) p[i + 3] = Math.round(p[i + 3] * (235 - m) / 35);
-        }
-        x.putImageData(d, 0, 0);
-        resolve(c.toDataURL('image/png'));
-      };
-      img.src = src;
-    };
-    fr.readAsDataURL(file);
-  });
-}
 
 /* 로고 — 긴 변 640px PNG(투명 유지). SVG는 그대로 */
 function readLogo(file: File): Promise<string> {
@@ -374,13 +341,7 @@ function SchedSheet({ s, co }: { s: Sched; co: Company }) {
 function CompanyCard({ co, setCo, notify }: { co: Company; setCo: (c: Company) => void; notify: (m: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
-  const sref = useRef<HTMLInputElement>(null);
-  const takeSeal = async (files: FileList | null) => {
-    const f = Array.from(files || []).find((x) => x.type.startsWith('image/'));
-    if (!f) return;
-    try { setCo({ ...co, seal: await readSeal(f) }); notify('도장을 저장했습니다 · 대표 이름 옆에 찍힙니다.'); }
-    catch (e) { notify('이미지를 읽지 못했습니다.'); }
-  };
+  /* [lf-docs-sched-v5] 발행 회사 입력은 로고만 */
   const take = async (files: FileList | null) => {
     const f = Array.from(files || []).find((x) => x.type.startsWith('image/'));
     if (!f) return;
@@ -410,25 +371,7 @@ function CompanyCard({ co, setCo, notify }: { co: Company; setCo: (c: Company) =
             <button className="btn tiny danger" onClick={() => setCo({ ...co, logo: '' })}>지우기</button>
           </div>
         )}
-        <div className="fg sc-co-fg">
-          <label className="fd"><span className="fd-l">회사명</span>
-            <input className="fd-i" value={co.name} onChange={(e) => setCo({ ...co, name: e.target.value })} placeholder="(주)리프트필드엘리베이터" /></label>
-          <label className="fd"><span className="fd-l">대표자</span>
-            <input className="fd-i" value={co.ceo} onChange={(e) => setCo({ ...co, ceo: e.target.value })} placeholder="홍길동" /></label>
-          <label className="fd"><span className="fd-l">대표 전화</span>
-            <input className="fd-i" value={co.tel} onChange={(e) => setCo({ ...co, tel: e.target.value })} placeholder="02-000-0000" inputMode="tel" /></label>
-          <label className="fd"><span className="fd-l">주소</span>
-            <input className="fd-i" value={co.addr} onChange={(e) => setCo({ ...co, addr: e.target.value })} placeholder="서울시 ○○구 ○○로 00" /></label>
-          <div className="fd" style={{ gridColumn: '1 / -1' }}><span className="fd-l">대표 도장</span>
-            <div className="sc-seal-row">
-              <span className="sc-seal-pv">{co.seal ? <img src={co.seal} alt="도장" /> : <i>(인)</i>}</span>
-              <button className="btn tiny" onClick={() => sref.current?.click()}>{co.seal ? '도장 바꾸기' : '도장 이미지 넣기'}</button>
-              {co.seal && <button className="btn tiny danger" onClick={() => setCo({ ...co, seal: '' })}>지우기</button>}
-              <span className="sc-seal-hint">흰 바탕은 자동으로 지워집니다 · PNG · JPG</span>
-              <input ref={sref} type="file" accept="image/*" hidden onChange={(e) => { takeSeal(e.target.files); e.target.value = ''; }} />
-            </div>
-          </div>
-        </div>
+
       </div>
     </div>
   );
