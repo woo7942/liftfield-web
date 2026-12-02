@@ -324,3 +324,15 @@
 .scRoot .sc-seal-pv img {max-width: 92%; max-height: 92%; object-fit: contain;}
 .scRoot .sc-seal-pv i {font-style: normal; font-size: 10px; font-weight: 700; color: #b42318;}
 .scRoot .sc-seal-hint {font-size: 11px; color: var(--ink3, #8a909c);}
+
+/* [lf-docs-sched-v4] 번호 칸 삭제 · 날짜 칸 추가 · 비고 칸 축소 */
+.sc-ut-h, .sc-ut-r {grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr);}
+.sc-ut-h > span:first-child, .sc-ut-r > span:first-child {justify-content: flex-start; padding-left: 14px;}
+.sc-ut-r .sc-uc-dt {font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #2c313a; white-space: nowrap;}
+.sc-ut-r .sc-uc-nt {font-size: 10.5px; color: #5a606a;}
+.sc-ut-h > span:last-child {font-size: 10px;}
+.scRoot .sc-uh2, .scRoot .sc-ur2 {grid-template-columns: minmax(0, .8fr) minmax(0, .8fr) minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, .9fr) 28px;}
+.scRoot .sc-ur2 .sc-ud-in {padding: 0 6px; font-variant-numeric: tabular-nums;}
+@media (max-width: 860px) {
+  .scRoot .sc-ur2 {grid-template-columns: 1fr 1fr 28px;}
+}

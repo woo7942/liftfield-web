@@ -12,7 +12,7 @@ import TabBar from '@/components/TabBar';
 
 /* ───────── 타입 ───────── */
 type KindKey = 'self' | 'regular' | 'precise' | 'repair' | 'parts';
-type Unit = { id: string; dong: string; ho: string; start: string; end: string; note: string; time?: string };
+type Unit = { id: string; dong: string; ho: string; start: string; end: string; note: string; time?: string; date?: string };
 type Sched = {
   id: string; kind: KindKey; title: string;
   site: string; place: string; to: string;
@@ -127,6 +127,11 @@ const isNum = (v: string): boolean => /^[0-9]+$/.test(String(v || '').trim());
 const withUnit = (v: string, suf: string): string => { const t = String(v || '').trim(); return !t ? '' : isNum(t) ? t + suf : t; };
 function unitLabel(u: Unit): string {
   return [withUnit(u.dong, '동'), withUnit(u.ho, '호기')].filter(Boolean).join(' ');
+}
+/* [lf-docs-sched-v4] 호기별 날짜 — 비워두면 점검 시작일 */
+function unitDate(u: Unit, s: Sched): string {
+  const d = String(u.date || '').trim() || s.dateFrom;
+  return d ? fmtShort(d) : '';
 }
 function unitTime(u: Unit): string {
   if (typeof u.time === 'string') return u.time.trim();
@@ -323,11 +328,11 @@ function SchedSheet({ s, co }: { s: Sched; co: Company }) {
         <div className="sc-sec sc-units-sec">
           <h3><em>01</em>점검 동 · 호기</h3>
           <div className="sc-ut">
-            <div className="sc-ut-h"><span>No</span><span>동 · 호기</span><span>점검 시간</span><span>비고</span></div>
-            {us.map((u, i) => (
+            <div className="sc-ut-h"><span>동 · 호기</span><span>점검 날짜</span><span>점검 시간</span><span>비고</span></div>
+            {us.map((u) => (
               <div className="sc-ut-r" key={u.id}>
-                <span className="sc-uc-no">{pad(i + 1)}</span>
                 <span className="sc-uc-nm">{unitLabel(u)}</span>
+                <span className="sc-uc-dt">{unitDate(u, s)}</span>
                 <span className="sc-uc-tm">{unitTime(u) || ((s.start || '--:--') + '–' + (s.end || '--:--'))}</span>
                 <span className="sc-uc-nt">{u.note}</span>
               </div>
@@ -793,11 +798,12 @@ export default function SchedulePage() {
                     <span>호기</span>
                     <button className="btn sm" onClick={addBulk}>추가</button>
                   </div>
-                  <div className="sc-uh sc-uh2"><span>동</span><span>호기</span><span>점검 시간</span><span>비고</span><span /></div>
+                  <div className="sc-uh sc-uh2"><span>동</span><span>호기</span><span>날짜</span><span>점검 시간</span><span>비고</span><span /></div>
                   {cur.units.map((u) => (
                     <div className="sc-ur sc-ur2" key={u.id}>
                       <input className="fd-i" value={u.dong} onChange={(e) => patchUnit(u.id, { dong: e.target.value })} placeholder="101동" />
                       <input className="fd-i" value={u.ho} onChange={(e) => patchUnit(u.id, { ho: e.target.value })} placeholder="1호기" />
+                      <input className="fd-i sc-ud-in" type="date" value={u.date || ''} onChange={(e) => patchUnit(u.id, { date: e.target.value })} title="비워두면 점검 시작일" />
                       <input className="fd-i" value={unitTime(u)} onChange={(e) => patchUnit(u.id, { time: e.target.value })} placeholder={cur.start + '–' + cur.end} />
                       <input className="fd-i" value={u.note} onChange={(e) => patchUnit(u.id, { note: e.target.value })} placeholder="비고 (비상용 · 화물용 등)" />
                       <button className="rm" onClick={() => rmUnit(u.id)} aria-label="줄 삭제"><Ic d={IC.x} size={13} /></button>
