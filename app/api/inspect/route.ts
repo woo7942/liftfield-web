@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const SERVICE_KEY = '4c4e8677cc42223329b997aee1cbc0dffa8cd337ecb0e8c47364825dc2c76577';
-
 const BASE_URL = 'https://apis.data.go.kr/B553664/ElevatorInspectsafeService';
 
 export async function GET(req: NextRequest) {
+  const SERVICE_KEY = process.env.ELEVATOR_API_KEY;
+
+  if (!SERVICE_KEY) {
+    return NextResponse.json(
+      { error: 'ELEVATOR_API_KEY 환경변수가 설정되지 않았습니다.' },
+      { status: 500 }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const type = searchParams.get('type'); // 'history' | 'fail'
   const elevatorNo = searchParams.get('elevator_no');
