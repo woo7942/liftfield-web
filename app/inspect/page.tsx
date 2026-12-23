@@ -27,6 +27,44 @@ const parseYmd = (v: any): Date | null => {
   return isNaN(d.getTime()) ? null : d;
 };
 const ymdKey = (v: any) => String(v || '').replace(/[^0-9]/g, '').slice(0, 8);
+// ISO/날짜값 → 'YYYY-MM-DD' (로컬 기준)
+const ymdDash = (v: any): string => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// /api/inspect 응답 검증 — HTTP 오류(JSON error), 200 JSON 오류, 공공데이터 XML 오류코드를 걸러냄
+const readApiError = (res: Response, text: string): string => {
+  const trimmed = String(text || '').trim();
+  if (!res.ok) {
+    let msg = `서버 오류 (${res.status})`;
+    try {
+      const j = JSON.parse(trimmed);
+      if (j?.error) msg = `서버 오류 (${res.status}): ${j.error}`;
+    } catch {
+      if (trimmed) msg = `서버 오류 (${res.status}): ${trimmed.slice(0, 120)}`;
+    }
+    return msg;
+  }
+  if (trimmed.startsWith('{')) {
+    let msg = '서버 오류: 알 수 없는 JSON 응답';
+    try {
+      const j = JSON.parse(trimmed);
+      if (j?.error) msg = `서버 오류: ${j.error}`;
+    } catch (parseErr) {
+      console.warn('JSON 오류 응답 파싱 실패', parseErr);
+    }
+    return msg;
+  }
+  const resultCode = getTag(trimmed, 'resultCode').trim();
+  const portalMsg = getTag(trimmed, 'returnAuthMsg').trim() || getTag(trimmed, 'errMsg').trim();
+  if ((resultCode && resultCode !== '00') || portalMsg) {
+    return `공단 API 오류${resultCode ? ` (${resultCode})` : ''}${portalMsg ? `: ${portalMsg}` : ''}`;
+  }
+  return '';
+};
 
 // 다음 검사기한 계산: 국가 캐시(exam_date)는 갱신이 늦으므로
 // 우리가 저장한 최신 검사이력(safety_inspections)과 비교해 더 최근 것을 기준으로 함.
@@ -80,6 +118,7 @@ export default function InspectPage() {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewList, setOverviewList] = useState<any[]>([]);
   const [overviewVerifying, setOverviewVerifying] = useState('');
+  const [overviewFilter, setOverviewFilter] = useState<'all' | 'overdue' | 'd30' | 'd90'>('all');
   // 기한초과로 뜬 호기는 세션당 한 번 공단 API로 최신 이력을 다시 확인
   const verifiedRef = useRef<Set<string>>(new Set());
 
@@ -471,14 +510,18 @@ export default function InspectPage() {
       return;
     }
 
+    // 같은 호기를 새로고침할 때는 조회가 성공하기 전까지 기존 데이터를 지우지 않음
+    const keepCached = forceRefresh && selectedElev?.id === elev.id;
     setSelectedElev(elev);
     setApiLoading(true);
-    setHistory([]);
-    setFailList([]);
     setApiError('');
-    setMemos({});
-    setDataSource(null);
-    setLastSyncedAt(null);
+    if (!keepCached) {
+      setHistory([]);
+      setFailList([]);
+      setMemos({});
+      setDataSource(null);
+      setLastSyncedAt(null);
+    }
 
     try {
       if (!forceRefresh) {
@@ -534,6 +577,8 @@ export default function InspectPage() {
       // ── 서버 API 라우트 경유 호출 (기존 직접 fetch → /api/inspect) ──
       const histRes = await fetch(`/api/inspect?type=history&elevator_no=${elev.elevatorNo}`);
       const histText = await histRes.text();
+      const histErr = readApiError(histRes, histText);
+      if (histErr) throw new Error(histErr);
       const histData = getItems(histText)
         .map((xml) => ({
           inspctDe: getTag(xml, 'inspctDe'),
@@ -547,12 +592,14 @@ export default function InspectPage() {
         .filter((h) => h.inspctDe)
         .sort((a, b) => b.inspctDe.localeCompare(a.inspctDe))
         .slice(0, 5);
-      setHistory(histData);
 
       const allFails: any[] = [];
       for (const h of histData.filter((h) => h.failCd)) {
         const failRes = await fetch(`/api/inspect?type=fail&fail_cd=${h.failCd}`);
         const failText = await failRes.text();
+        // 지적사항 조회가 HTTP/XML 오류면 빈 목록으로 덮어쓰지 않고 오류로 처리
+        const failErr = readApiError(failRes, failText);
+        if (failErr) throw new Error(`${failErr} (지적사항 ${h.failCd})`);
         getItems(failText).forEach((xml) =>
           allFails.push({
             examYmd: h.inspctDe,
@@ -563,6 +610,8 @@ export default function InspectPage() {
           })
         );
       }
+      // 이력·지적사항 조회가 모두 성공한 뒤에만 화면 상태를 교체 (실패 시 직전 내용 유지)
+      setHistory(histData);
       setFailList(allFails);
       setDataSource('api');
       setLastSyncedAt(new Date().toISOString());
@@ -595,7 +644,15 @@ export default function InspectPage() {
         });
       }
     } catch (e: any) {
-      setApiError(`조회 실패: ${e.message}`);
+      const raw = String(e?.message || e || '알 수 없는 오류');
+      const hasPrev = keepCached && history.length > 0;
+      if (raw.includes('ELEVATOR_API_KEY')) {
+        setApiError(
+          `공단 API 키(ELEVATOR_API_KEY)가 Vercel에 설정되지 않아 최신 조회를 못 했어요.${hasPrev ? ' 아래는 직전 저장 내용입니다.' : ''}`
+        );
+      } else {
+        setApiError(`조회 실패: ${raw}${hasPrev ? ' · 아래는 직전 저장 내용입니다.' : ''}`);
+      }
     } finally {
       setApiLoading(false);
     }
@@ -665,6 +722,12 @@ export default function InspectPage() {
       // ── 서버 API 라우트 경유 호출 ──
       const histRes = await fetch(`/api/inspect?type=history&elevator_no=${elev.elevatorNo}`);
       const histText = await histRes.text();
+      // HTTP/JSON/XML 오류 응답을 XML로 파싱해 '이력 없음'으로 오인하지 않도록 먼저 확인
+      const histErr = readApiError(histRes, histText);
+      if (histErr) {
+        console.warn(`${elev.elevatorNo} 검사이력 조회 실패: ${histErr}`);
+        return null;
+      }
       const histData = getItems(histText)
         .map((xml) => ({
           inspctDe: getTag(xml, 'inspctDe'),
@@ -685,6 +748,11 @@ export default function InspectPage() {
       for (const h of histData.filter((h) => h.failCd)) {
         const failRes = await fetch(`/api/inspect?type=fail&fail_cd=${h.failCd}`);
         const failText = await failRes.text();
+        const failErr = readApiError(failRes, failText);
+        if (failErr) {
+          console.warn(`${elev.elevatorNo} 지적사항(${h.failCd}) 조회 실패: ${failErr}`);
+          throw new Error(failErr);
+        }
         getItems(failText).forEach((xml) =>
           allFails.push({
             examYmd: h.inspctDe,
@@ -906,6 +974,20 @@ export default function InspectPage() {
           .sort((a: any, b: any) => String(a.siteName || '').localeCompare(String(b.siteName || ''), 'ko', { numeric: true }))
           .slice(0, 30)
       : sites.slice(0, 20);
+
+  // 검사 첫화면 요약 필터 (기한초과 / 30일 이내 / 90일 이내)
+  const overdueCount = overviewList.filter((r: any) => (r.dday.diffDays ?? 0) < 0).length;
+  const d30Count = overviewList.filter((r: any) => (r.dday.diffDays ?? 0) >= 0 && (r.dday.diffDays ?? 0) <= 30).length;
+  const d90Count = overviewList.length;
+  const overviewFiltered = overviewList.filter((r: any) => {
+    const d = r.dday.diffDays ?? 0;
+    if (overviewFilter === 'overdue') return d < 0;
+    if (overviewFilter === 'd30') return d >= 0 && d <= 30;
+    if (overviewFilter === 'd90') return d <= 90;
+    return true;
+  });
+  const overviewFilterLabel =
+    overviewFilter === 'overdue' ? '기한초과' : overviewFilter === 'd30' ? '30일 이내' : overviewFilter === 'd90' ? '90일 이내' : '';
 
   const sortedElevators = [...elevators].sort(
     (a: any, b: any) =>
@@ -1223,11 +1305,30 @@ export default function InspectPage() {
               >‹ 지적사항</button>
             ) : null}
             <div style={{ minWidth: 0, flex: 1 }}>
-              {selectedSite && <div style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 600 }}>검사 지적사항</div>}
+              <div style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 600 }}>
+                {selectedSite ? '검사 지적사항' : '안전검사 · 지적사항'}
+              </div>
               <div style={{ fontSize: 17, fontWeight: 800, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {selectedSite ? siteName : '검사 지적사항'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
+                {selectedSite ? siteName : '검사 관리'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
               </div>
             </div>
+            {!selectedSite && (
+              <button
+                onClick={() => loadOverview()}
+                disabled={overviewLoading}
+                aria-label="검사 예정 목록 새로고침"
+                style={{
+                  height: 34, padding: '0 12px', borderRadius: 10, border: '1.5px solid #93c5fd', background: '#eff6ff', color: '#1d4ed8',
+                  fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', flexShrink: 0,
+                  cursor: overviewLoading ? 'default' : 'pointer', opacity: overviewLoading ? 0.65 : 1,
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transformOrigin: 'center', animation: (overviewLoading || overviewVerifying) ? 'insSpin 0.8s linear infinite' : 'none' }}>
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+                </svg>
+                새로고침
+              </button>
+            )}
             {selectedSite && !selectedElev && (
               <button
                 onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
@@ -1317,16 +1418,27 @@ export default function InspectPage() {
 
           {/* ── 현장 선택 전 ── */}
           {!selectedSite && (
-            <div style={{ maxWidth: 620, margin: '10px auto 0' }}>
+            <div style={{ maxWidth: 620, margin: '6px auto 0' }}>
               <div style={{ position: 'relative' }}>
+                <span style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: C.inkFaint, display: 'flex', pointerEvents: 'none' }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" />
+                  </svg>
+                </span>
                 <input
                   value={siteSearch}
                   onChange={(e) => setSiteSearch(e.target.value)}
-                  placeholder="현장명으로 검색"
+                  placeholder="현장명 · 주소로 검색"
                   autoFocus
-                  style={{ width: '100%', height: 50, borderRadius: 14, border: `1px solid ${C.line}`, background: C.surface, padding: '0 44px 0 16px', fontSize: 15, outline: 'none', boxSizing: 'border-box' }}
+                  style={{ width: '100%', height: 48, borderRadius: 14, border: '1px solid #cbd5e1', background: '#fff', padding: '0 44px 0 42px', fontSize: 15, outline: 'none', boxSizing: 'border-box' }}
                 />
-                {siteSearch && <button onClick={() => setSiteSearch('')} style={{ position: 'absolute', right: 12, top: 13, background: 'none', border: 'none', color: C.inkFaint, fontSize: 16, cursor: 'pointer' }}>✕</button>}
+                {siteSearch && (
+                  <button
+                    onClick={() => setSiteSearch('')}
+                    aria-label="검색어 지우기"
+                    style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', width: 28, height: 28, borderRadius: '50%', border: 'none', background: '#f1f5f9', color: C.inkDim, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  >✕</button>
+                )}
               </div>
               {siteSearch && (
                 <div style={{ ...card, marginTop: 8, overflow: 'hidden' }}>
@@ -1347,27 +1459,81 @@ export default function InspectPage() {
                 </div>
               )}
 
-              <div style={{ marginTop: 26 }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-                  <b style={{ fontSize: 15 }}>검사 예정</b>
-                  <span style={sub}>90일 이내 · {overviewList.length}대</span>
-                  {overviewVerifying && <span style={{ ...sub, marginLeft: 'auto' }}>{overviewVerifying}</span>}
-                </div>
-                <div style={{ ...card, overflow: 'hidden' }}>
-                  {overviewLoading && <div style={{ padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>불러오는 중...</div>}
-                  {!overviewLoading && overviewList.length === 0 && <div style={{ padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>90일 이내 예정된 검사가 없습니다</div>}
-                  {!overviewLoading && overviewList.map((r: any, i: number) => (
-                    <button key={r.elev.id} onClick={() => goToElevator(r.site, r.elev)} style={{
-                      width: '100%', textAlign: 'left', padding: '12px 16px', background: 'none', border: 'none', borderTop: i ? `1px solid ${C.bg}` : 'none',
-                      cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10,
-                    }}>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 14, fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.site.siteName || r.site.name}</div>
-                        <div style={sub}>{unitLabel(r.elev)}</div>
-                      </div>
-                      <span style={{ ...r.dday.style, fontSize: 12, fontWeight: 800, padding: '3px 9px', borderRadius: 7, whiteSpace: 'nowrap' }}>{r.dday.label}</span>
+              {/* 긴급 요약 필터 3종 — 누르면 해당 조건만, 다시 누르면 전체 */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8, marginTop: 12 }}>
+                {([
+                  ['overdue', '기한초과', overdueCount, '#dc2626', '#fef2f2', '#fca5a5'],
+                  ['d30', '30일 이내', d30Count, '#d97706', '#fffbeb', '#fcd34d'],
+                  ['d90', '90일 이내', d90Count, '#2563eb', '#eff6ff', '#93c5fd'],
+                ] as const).map(([key, label, count, color, activeBg, activeBorder]) => {
+                  const active = overviewFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => setOverviewFilter(active ? 'all' : key)}
+                      aria-pressed={active}
+                      style={{
+                        textAlign: 'left', padding: '11px 12px', borderRadius: 12, minWidth: 0, cursor: 'pointer',
+                        border: active ? `1.5px solid ${activeBorder}` : `1px solid ${C.line}`,
+                        background: active ? activeBg : '#fff',
+                        display: 'flex', flexDirection: 'column', gap: 4,
+                      }}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 700, color, whiteSpace: 'nowrap' }}>{label}</span>
+                      <span style={{ fontSize: 20, fontWeight: 800, color, letterSpacing: -0.4, lineHeight: 1.1 }}>
+                        {count}<span style={{ fontSize: 12, fontWeight: 700, marginLeft: 2 }}>대</span>
+                      </span>
                     </button>
-                  ))}
+                  );
+                })}
+              </div>
+
+              <div style={{ marginTop: 18 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <b style={{ fontSize: 15, color: C.ink }}>검사 예정 목록</b>
+                  <button
+                    onClick={() => setOverviewFilter('all')}
+                    style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#2563eb', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}
+                  >
+                    {overviewFilter === 'all'
+                      ? `전체 보기 · ${overviewList.length}대`
+                      : `${overviewFilterLabel} ${overviewFiltered.length}대 · 전체 보기`}
+                  </button>
+                </div>
+                {overviewVerifying && (
+                  <div style={{ fontSize: 12, fontWeight: 600, color: C.amber, marginBottom: 8 }}>{overviewVerifying}</div>
+                )}
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {overviewLoading && <div style={{ ...card, padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>불러오는 중...</div>}
+                  {!overviewLoading && overviewList.length === 0 && (
+                    <div style={{ ...card, padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>90일 이내 예정된 검사가 없습니다</div>
+                  )}
+                  {!overviewLoading && overviewList.length > 0 && overviewFiltered.length === 0 && (
+                    <div style={{ ...card, padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>해당하는 검사가 없습니다</div>
+                  )}
+                  {!overviewLoading && overviewFiltered.map((r: any) => {
+                    const diff = r.dday.diffDays ?? 0;
+                    const accent = diff < 0 ? '#dc2626' : diff <= 30 ? '#d97706' : '#2563eb';
+                    const dueDateStr = ymdDash(r.elev.dueDate);
+                    const pillLabel = diff < 0 ? '기한초과' : `D-${diff}`;
+                    return (
+                      <button key={r.elev.id} onClick={() => goToElevator(r.site, r.elev)} style={{
+                        width: '100%', textAlign: 'left', padding: 0, borderRadius: 14, border: `1px solid ${C.line}`,
+                        background: '#fff', overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'stretch',
+                      }}>
+                        <span style={{ width: 5, flexShrink: 0, background: accent }} />
+                        <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
+                          <span style={{ minWidth: 0, flex: 1, display: 'block' }}>
+                            <span style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.site.siteName || r.site.name}</span>
+                            <span style={{ display: 'block', fontSize: 12, color: C.inkDim, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {unitLabel(r.elev)}{dueDateStr ? ` · ${dueDateStr} ${diff < 0 ? '만료' : '예정'}` : ''}
+                            </span>
+                          </span>
+                          <span style={{ ...r.dday.style, fontSize: 12, fontWeight: 800, padding: '4px 10px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0 }}>{pillLabel}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
