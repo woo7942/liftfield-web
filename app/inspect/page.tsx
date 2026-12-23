@@ -970,7 +970,17 @@ export default function InspectPage() {
     : r.done < r.fails.length || keepOpenRef.current.has(String(r.elev.id)));
   const dirtyCount = Object.keys(dirty).length;
   const saveAllDirty = async () => {
-    for (const r of condRows) if (r.src?.id && dirty[r.src.id]) await saveRowChecks(r.src.id, r.fails.length);
+    const handled = new Set<string>();
+    for (const r of condRows) {
+      if (r.src?.id && dirty[r.src.id]) {
+        handled.add(r.src.id);
+        await saveRowChecks(r.src.id, r.fails.length);
+      }
+    }
+    // 호기 상세 화면에서 체크한 행 등 condRows 밖의 dirty 행도 함께 저장
+    for (const id of Object.keys(dirty)) {
+      if (!handled.has(id)) await saveRowChecks(id, 0);
+    }
   };
 
   // ───── UI 조각 ─────
@@ -1171,9 +1181,23 @@ export default function InspectPage() {
     </div>
   );
 
+  // ───── 상단 액션 바 상태 ─────
+  const refreshBusy = selectedElev ? apiLoading : siteReportLoading;
+  const refreshDisabled = selectedElev
+    ? (apiLoading || !selectedElev.elevatorNo)
+    : (elevsLoading || siteReportLoading || elevators.length === 0);
+  const printDisabled = selectedElev
+    ? (apiLoading || history.length === 0)
+    : (siteReportLoading || unitRows.length === 0);
+  const lastReportSync = siteReportRows.reduce((m: string | null, r: any) => {
+    const t = r.latest?.updated_at || null;
+    return t && (!m || t > m) ? t : m;
+  }, null as string | null);
+
   return (
     <>
       <style>{`
+        @keyframes insSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .ins-print { display: none; }
         @media print {
           @page { size: A4; margin: 12mm; }
@@ -1188,35 +1212,100 @@ export default function InspectPage() {
       <div className="ins-screen" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 120, color: C.ink }}>
         {/* 헤더 */}
         <header style={{
-          position: 'sticky', top: 0, zIndex: 20, background: `${C.bg}ee`, backdropFilter: 'blur(8px)',
-          borderBottom: `1px solid ${C.line}`, minHeight: 60, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 20px', flexWrap: 'wrap',
+          position: 'sticky', top: 0, zIndex: 20, background: '#fff',
+          borderBottom: '1px solid #f1f5f9',
         }}>
-          {selectedElev ? (
-            <button onClick={() => setSelectedElev(null)} style={{ ...btn(), height: 34, padding: '0 10px' }}>‹ 지적사항</button>
-          ) : null}
-          <div style={{ minWidth: 0 }}>
-            <div style={sub}>검사</div>
-            <div style={{ fontSize: 18, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {selectedSite ? siteName : '검사 지적사항'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
+          <div style={{ maxWidth: 920, margin: '0 auto', minHeight: 56, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
+            {selectedElev ? (
+              <button
+                onClick={() => { setSelectedElev(null); setApiError(''); }}
+                style={{ height: 34, padding: '0 10px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f8fafc', color: C.ink, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >‹ 지적사항</button>
+            ) : null}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              {selectedSite && <div style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 600 }}>검사 지적사항</div>}
+              <div style={{ fontSize: 17, fontWeight: 800, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {selectedSite ? siteName : '검사 지적사항'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
+              </div>
             </div>
+            {selectedSite && !selectedElev && (
+              <button
+                onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
+                style={{ height: 32, padding: '0 10px', borderRadius: 9, border: `1px solid ${C.line}`, background: '#f8fafc', color: C.inkDim, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >현장 변경</button>
+            )}
           </div>
-          <div style={{ flex: 1 }} />
-          {selectedSite && !selectedElev && (
-            <>
-              {dirtyCount > 0 && <button onClick={saveAllDirty} style={btn(true)}>모두 저장 ({dirtyCount})</button>}
-              <button onClick={() => doPrint('site')} disabled={siteReportLoading || unitRows.length === 0} style={btn()}>인쇄 · PDF</button>
-              <button onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); }} style={{ ...btn(), border: 'none', background: 'none', color: C.inkFaint }}>현장 변경</button>
-            </>
-          )}
-          {selectedElev && history.length > 0 && (
-            <>
-              <button onClick={() => handleElevClick(selectedElev, true)} style={btn()}>새로고침</button>
-              <button onClick={() => doPrint('elev')} style={btn()}>인쇄 · PDF</button>
-            </>
-          )}
         </header>
 
+        {/* 상단 액션 바 (현장 전체 · 호기 상세 공통) */}
+        {selectedSite && (
+          <div style={{ background: '#fff', borderBottom: `1px solid ${C.line}` }}>
+            <div style={{ maxWidth: 920, margin: '0 auto', padding: '10px 16px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.inkDim, marginBottom: 8 }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: apiError ? C.red : (apiLoading || siteReportLoading) ? C.amber : C.green }} />
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selectedElev
+                    ? (apiLoading ? '조회 중...'
+                      : apiError ? '조회 실패 · 새로고침으로 다시 시도'
+                      : dataSource === 'api' ? '방금 최신 정보를 가져왔어요'
+                      : dataSource === 'cache' ? `저장된 데이터${lastSyncedAt ? ` · ${new Date(lastSyncedAt).toLocaleDateString('ko-KR')} 기준` : ''}`
+                      : `승강기번호 ${selectedElev.elevatorNo || '없음'}`)
+                    : ((elevsLoading || siteReportLoading) ? (reportProgress || '검사 이력을 불러오는 중...')
+                      : lastReportSync ? `저장된 데이터 · ${new Date(lastReportSync).toLocaleDateString('ko-KR')} 기준`
+                      : unitRows.length > 0 ? '검사 이력 준비됨'
+                      : elevators.length === 0 ? '등록된 호기 없음'
+                      : '검사 이력 없음')}
+                </span>
+                <span style={{ marginLeft: 'auto', color: C.inkFaint, flexShrink: 0 }}>
+                  {selectedElev ? (selectedElev.elevatorNo ? `No. ${selectedElev.elevatorNo}` : '') : `승강기 ${unitRows.length}대`}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: 8 }}>
+                <button
+                  onClick={() => (selectedElev ? handleElevClick(selectedElev, true) : loadSiteReport(selectedSite, elevators))}
+                  disabled={refreshDisabled}
+                  style={{
+                    height: 44, borderRadius: 12, border: '1.5px solid #93c5fd', background: '#eff6ff', color: '#1d4ed8',
+                    fontSize: 14, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
+                    cursor: refreshDisabled ? 'default' : 'pointer', opacity: refreshDisabled ? 0.55 : 1,
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transformOrigin: 'center', animation: refreshBusy ? 'insSpin 0.8s linear infinite' : 'none' }}>
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+                  </svg>
+                  새로고침
+                </button>
+                <button
+                  onClick={() => doPrint(selectedElev ? 'elev' : 'site')}
+                  disabled={printDisabled}
+                  style={{
+                    height: 44, borderRadius: 12, border: 'none', background: C.primary, color: '#fff',
+                    fontSize: 14, fontWeight: 800, boxShadow: '0 4px 12px rgba(37,99,235,0.26)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
+                    cursor: printDisabled ? 'default' : 'pointer', opacity: printDisabled ? 0.5 : 1,
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                    <path d="M6 9V2h12v7" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" />
+                  </svg>
+                  인쇄 · PDF 저장
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <main style={{ maxWidth: 920, margin: '0 auto', padding: '18px 16px' }}>
+          {selectedSite && dirtyCount > 0 && (
+            <div style={{ ...card, background: '#fffbeb', borderColor: '#fde68a', padding: '10px 12px 10px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', minWidth: 0 }}>저장하지 않은 체크/비고 {dirtyCount}건</span>
+              <button
+                onClick={saveAllDirty}
+                disabled={!!savingRow}
+                style={{ marginLeft: 'auto', height: 34, padding: '0 12px', borderRadius: 9, border: 'none', background: C.primary, color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, boxShadow: '0 3px 8px rgba(37,99,235,0.22)', opacity: savingRow ? 0.6 : 1 }}
+              >모두 저장 ({dirtyCount})</button>
+            </div>
+          )}
           {needsMigration && (
             <div style={{ ...card, background: '#fffbeb', borderColor: '#fde68a', padding: '12px 14px', marginBottom: 14, fontSize: 12.5, color: '#92400e' }}>
               체크/비고 저장용 컬럼이 아직 없어요. Supabase SQL Editor에서 한 번 실행해 주세요:
@@ -1365,11 +1454,11 @@ export default function InspectPage() {
           {/* ── 호기 상세 ── */}
           {selectedSite && selectedElev && (
             <div style={{ display: 'grid', gap: 12 }}>
-              <div style={{ ...sub, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <span>승강기번호 {selectedElev.elevatorNo || '없음'}</span>
-                {selectedElev.installationPlace && <span>{selectedElev.installationPlace}</span>}
-                {dataSource && <span>{dataSource === 'cache' ? `저장된 데이터${lastSyncedAt ? ` · ${new Date(lastSyncedAt).toLocaleDateString('ko-KR')}` : ''}` : '방금 최신 정보를 가져왔어요'}</span>}
-              </div>
+              {selectedElev.installationPlace && (
+                <div style={{ ...sub, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <span>설치장소 · {selectedElev.installationPlace}</span>
+                </div>
+              )}
               {apiLoading && <div style={{ ...card, padding: 40, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>검사이력 조회 중...</div>}
               {apiError && <div style={{ ...card, padding: 14, background: '#fef2f2', borderColor: '#fecaca', color: C.red, fontSize: 13 }}>{apiError}</div>}
               {!apiLoading && !apiError && history.length === 0 && <div style={{ ...card, padding: 40, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>검사이력이 없습니다</div>}
