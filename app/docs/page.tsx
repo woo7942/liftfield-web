@@ -14,6 +14,11 @@ import {
 import { exportDocPDF } from '@/lib/docs-pdf';
 import './docs.css';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import SearchBar from '@/components/ui/SearchBar';
+import UiButton from '@/components/ui/UiButton';
+import UiCard from '@/components/ui/UiCard';
+import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 
 const isFilled = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
 
@@ -162,23 +167,6 @@ function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) 
   return (
     <div className="ed">
       <div className={'ed-form' + (mobileTab === 'preview' ? ' hide-m' : '')}>
-        <div className="ed-head">
-          <div>
-            <div className="ed-kind">{DOC_TYPES[doc.type as 'photo' | 'report'].label}</div>
-            <h2 className="ed-title">
-              {doc.site || '현장명'}
-              <span className="sep">·</span>
-              {[doc.dong && doc.dong + '동', doc.ho && doc.ho + '호기'].filter(Boolean).join(' ') || '동/호기'}
-            </h2>
-          </div>
-          <div className="ed-head-r">
-            <button className="btn ghost sm" onClick={onPrint}>PDF로 저장</button>
-            <button className="btn pri sm" onClick={onSave} disabled={saving}>
-              {saving ? '저장 중…' : `${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}
-            </button>
-          </div>
-        </div>
-
         {savedAt && <div className="ed-saved">{DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장됨 · {savedAt}</div>}
 
         <section className="card">
@@ -267,8 +255,8 @@ function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) 
         </section>
 
         <div className="ed-bottom">
-          <button className="btn ghost" onClick={onPrint}>PDF로 저장</button>
-          <button className="btn pri" onClick={onSave} disabled={saving}>{saving ? '저장 중…' : `${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}</button>
+          <UiButton variant="tonal" onClick={onPrint}>PDF로 저장</UiButton>
+          <UiButton variant="primary" onClick={onSave} disabled={saving}>{saving ? '저장 중…' : `${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}</UiButton>
         </div>
       </div>
 
@@ -348,19 +336,20 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
 
   return (
     <>
-      <div className="phead">
-        <div>
-          <button className="back" onClick={onCancel}>‹ 각종서류 목록</button>
-          <h1>{meta.short} 여러 건</h1>
-          <p>{isReport
-            ? '같은 현장에서 여러 호기를 처리했을 때, 줄마다 고장처리 보고서가 하나씩 만들어집니다.'
-            : '같은 현장에서 여러 호기를 교체했을 때, 줄마다 자재교체 사진철이 하나씩 만들어집니다.'}</p>
-        </div>
-        <div className="phead-r">
-          <button className="btn ghost" onClick={onCancel}>취소</button>
-          <button className="btn pri" onClick={run} disabled={saving}>{saving ? '만드는 중…' : `${valid.length}건 만들기`}</button>
-        </div>
-      </div>
+      <PageHeader
+        className="docs-hdr"
+        onBack={onCancel}
+        backLabel="목록"
+        maxWidth={1080}
+        eyebrow={isReport ? '같은 현장 여러 호기 → 줄마다 보고서 하나' : '같은 현장 여러 호기 → 줄마다 사진철 하나'}
+        title={`${meta.short} 여러 건`}
+        right={
+          <>
+            <UiButton variant="ghost" height={34} onClick={onCancel}>취소</UiButton>
+            <UiButton variant="primary" height={34} onClick={run} disabled={saving}>{saving ? '만드는 중…' : `${valid.length}건 만들기`}</UiButton>
+          </>
+        }
+      />
 
       <section className="card">
         <div className="card-h"><h3>공통 정보</h3><div className="sp" /><span className="hint">모든 줄에 똑같이 들어갑니다</span></div>
@@ -478,16 +467,19 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
   );
   return (
     <>
-      <button className={'btn ghost tools-btn' + (open ? ' on' : '')}
-        onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-          <path d="M4 7h16M4 12h16M4 17h16" />
-        </svg>
+      <UiButton variant="tonal" height={34}
+        className={'tools-btn' + (open ? ' on' : '')}
+        onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}
+        icon={
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+        }>
         도구
         <svg className="car" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M6 9.5l6 6 6-6" />
         </svg>
-      </button>
+      </UiButton>
       {open && (
         <>
           {/* 시트 뒤를 덮는 막 — 바깥을 누르면 닫힌다 */}
@@ -643,28 +635,32 @@ export default function DocsPage() {
       {loading ? (
         <div className="loading">불러오는 중…</div>
       ) : view === 'list' ? (
+        <>
+        <PageHeader
+          maxWidth={1080}
+          style={{ zIndex: 60 }}
+          eyebrow="자재교체 사진철 · 고장처리 보고서"
+          title="각종서류"
+          right={
+            /* [lf-docs-bin-menu] 가져오기 / 백업 / 여러 건 → 한 개의 '도구' 메뉴 */
+            <div className="tools" ref={toolsRef}>
+              <DocsTools open={toolsOpen} setOpen={setToolsOpen}
+                onImport={() => fileRef.current?.click()}
+                onBackup={exportBackup}
+                onBatch={(t: 'photo' | 'report') => { setBatchType(t); setView('batch'); }}
+                />
+            </div>
+          }
+        />
         <main className="main">
-          <div className="phead">
-            <div>
-              <h1>각종서류</h1>
-              <p>자재교체 사진철과 고장처리 보고서를 <b>저장함을 나누어</b> 내 PC에 보관합니다. 서버로 올라가지 않습니다.</p>
-            </div>
-            <div className="phead-r">
-              {/* [lf-docs-bin-menu] 가져오기 / 백업 / 여러 건 → 한 개의 '도구' 메뉴 */}
-              <div className="tools" ref={toolsRef}>
-                <DocsTools open={toolsOpen} setOpen={setToolsOpen}
-                  onImport={() => fileRef.current?.click()}
-                  onBackup={exportBackup}
-                  onBatch={(t: 'photo' | 'report') => { setBatchType(t); setView('batch'); }}
-                  />
-              </div>
-            </div>
-          </div>
+          <p style={{ fontSize: 12.5, color: LF.muted, margin: '0 0 14px', lineHeight: 1.55 }}>
+            자재교체 사진철과 고장처리 보고서를 <b>저장함을 나누어</b> 내 PC에 보관합니다. 서버로 올라가지 않습니다.
+          </p>
 
           {/* [lf-docs-bin-menu] 저장함은 '고르는 카드' — 지금 보는 곳 / 눌러서 전환을 글자로 표시 */}
           <div className="binsw-h">
-            <b>서류 저장함 2개 · 소견서</b>
-            <span>앞의 두 카드는 서류 저장함입니다 · 카드를 눌러 전환하고, 소견서는 참고 자료입니다</span>
+            <b>각종서류 저장함 2개 · 소견서 · 점검 일정 · 견적서</b>
+            <span>앞의 두 카드는 서류 저장함 · 나머지는 각 화면으로 이동합니다</span>
           </div>
 
           <div className="binsw" role="tablist" aria-label="저장함 선택">
@@ -733,6 +729,25 @@ export default function DocsPage() {
                 <span className="b2-m">자동 저장 · PDF</span>
               </span>
             </button>
+            {/* [Phase 2] 견적서 — 현장 견적 화면으로 가는 빠른 링크 카드 (조회·저장 없음) */}
+            <button role="tab" aria-selected={false} onClick={() => { window.location.href = '/quote'; }}
+              className="bin2 e">
+              <span className="b2-top">
+                <span className="b2-ic" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6.4 3.4h7.6l4.6 4.6v12.6H6.4z" /><path d="M13.8 3.6v4.6h4.6" />
+                    <path d="M9.2 12.4h4.2M9.2 15.6h4.2" /><path d="M15.6 17.6h.01" />
+                  </svg>
+                </span>
+                <b className="b2-tt">견적서</b>
+                <span className="b2-n">A4</span>
+              </span>
+              <span className="b2-d">현장 견적 작성·승인·PDF</span>
+              <span className="b2-ft">
+                <span className="b2-s">눌러서 열기</span>
+                <span className="b2-m">승인 · 인쇄</span>
+              </span>
+            </button>
           </div>
 
           {isOpinion ? (
@@ -740,7 +755,7 @@ export default function DocsPage() {
               <b>소견서는 서류가 아닙니다</b>
               <p>부품 68종의 교체주기 · 점검 포인트 · 교체 기준과, 현장에서 찍은 사진을 모아 둡니다. 아래 버튼으로 여세요.</p>
               <div className="eb-btns">
-                <button className="btn pri" onClick={() => { window.location.href = '/docs/opinion'; }}>소견서 열기</button>
+                <UiButton variant="primary" onClick={() => { window.location.href = '/docs/opinion'; }}>소견서 열기</UiButton>
               </div>
             </div>
           ) : (
@@ -748,10 +763,19 @@ export default function DocsPage() {
           <div className="sectionhead">
             <h2>{meta.label} <span>{ofType(tab).length}건</span></h2>
             <div className="sp" />
-            <input className="inp" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-            {month && <button className="btn ghost sm" onClick={() => setMonth('')}>전체 기간</button>}
-            <input className="inp search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="현장명·동·호기·자재 검색" />
-            <button className="btn pri" onClick={() => newDoc(tab)}>{meta.short} 만들기</button>
+            <select className="lf-select" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="월 선택"
+              style={{ ...lfSelectStyle, height: 40 }}>
+              <option value="">전체 기간</option>
+              {Array.from(new Set([thisMonth, ...docs.map((d) => String(d.updatedAt || '').slice(0, 7))].filter(Boolean)))
+                .sort().reverse().map((ym) => (
+                  <option key={ym} value={ym}>{ym.slice(0, 4)}년 {Number(ym.slice(5, 7))}월</option>
+                ))}
+            </select>
+            <div className="docs-search">
+              <SearchBar value={q} onChange={setQ} placeholder="현장명·동·호기·자재 검색"
+                inputStyle={{ height: 40, borderRadius: 10, fontSize: 13.5, padding: '0 40px 0 38px' }} />
+            </div>
+            <UiButton variant="primary" height={40} onClick={() => newDoc(tab)}>{meta.short} 만들기</UiButton>
           </div>
 
           {ofType(tab).length === 0 ? (
@@ -759,8 +783,8 @@ export default function DocsPage() {
               <b>{meta.saveLabel}이 비어 있습니다</b>
               <p>{meta.desc}</p>
               <div className="eb-btns">
-                <button className="btn pri" onClick={() => newDoc(tab)}>{meta.short} 만들기</button>
-                <button className="btn ghost" onClick={() => { setBatchType(tab); setView('batch'); }}>{meta.short} 여러 건</button>
+                <UiButton variant="primary" onClick={() => newDoc(tab)}>{meta.short} 만들기</UiButton>
+                <UiButton variant="secondary" onClick={() => { setBatchType(tab); setView('batch'); }}>{meta.short} 여러 건</UiButton>
               </div>
             </div>
           ) : shown.length === 0 ? (
@@ -802,7 +826,9 @@ export default function DocsPage() {
 
               <div className="cardlist mob-only">
                 {shown.map((d) => (
-                  <div className="dcard" key={d.id} onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
+                  <UiCard key={d.id} accent={d.type === 'report' ? LF.warn : LF.accent} padding={14}
+                    style={{ marginBottom: 8 }}
+                    onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
                     <div className="dcard-top">
                       <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].badge}</span>
                       <b>{d.site || '—'}</b>
@@ -813,7 +839,7 @@ export default function DocsPage() {
                       <span className="mono">{d.date}</span>
                       <span>{autoFileName(d, 'pdf')}</span>
                     </div>
-                  </div>
+                  </UiCard>
                 ))}
               </div>
             </>
@@ -827,6 +853,7 @@ export default function DocsPage() {
             자재교체 사진철과 고장처리 보고서는 <b>서로 다른 저장함</b>에 들어가고, 다른 PC·브라우저와 자동으로 공유되지 않습니다. 보관용은 목록의 <b>PDF</b>로 내려받아 두세요.
           </div>
         </main>
+        </>
       ) : view === 'batch' ? (
         <main className="main">
           <Batch profile={profile} initialType={batchType} notify={notify}
@@ -838,13 +865,32 @@ export default function DocsPage() {
             }} />
         </main>
       ) : (
-        <main className="main editor-main">
-          <button className="back" onClick={() => setView('list')}>‹ 각종서류 목록</button>
-          {doc && (
-            <Editor doc={doc} onChange={setDoc} onSave={save} saving={saving} savedAt={savedAt}
-              onPrint={() => print()} busy={busy} />
-          )}
-        </main>
+        <>
+          <PageHeader
+            maxWidth={1440}
+            onBack={() => setView('list')}
+            backLabel="목록"
+            eyebrow={doc ? DOC_TYPES[doc.type as 'photo' | 'report'].label : '각종서류'}
+            title={doc
+              ? `${doc.site || '현장명'} · ${[doc.dong && doc.dong + '동', doc.ho && doc.ho + '호기'].filter(Boolean).join(' ') || '동/호기'}`
+              : '각종서류'}
+            right={doc ? (
+              <>
+                <UiButton variant="ghost" height={34} onClick={() => print()} disabled={!!busy}>PDF로 저장</UiButton>
+                <UiButton variant="primary" height={34} onClick={save} disabled={saving}
+                  aria-label={`${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}>
+                  {saving ? '저장 중…' : '저장'}
+                </UiButton>
+              </>
+            ) : undefined}
+          />
+          <main className="main editor-main">
+            {doc && (
+              <Editor doc={doc} onChange={setDoc} onSave={save} saving={saving} savedAt={savedAt}
+                onPrint={() => print()} busy={busy} />
+            )}
+          </main>
+        </>
       )}
 
       {toast && <div className="toast">{toast}</div>}

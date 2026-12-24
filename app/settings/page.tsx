@@ -4,6 +4,10 @@ import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import PageHeader from "@/components/ui/PageHeader";
+import UiCard from "@/components/ui/UiCard";
+import UiButton from "@/components/ui/UiButton";
+import { LF } from "@/lib/ui-tokens";
 
 const C = {
   bg: "#f3f5f9",
@@ -47,15 +51,15 @@ const Icon = {
 
 function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div style={{ background: C.surface, borderRadius: 16, border: `1px solid ${C.line}`, padding: 18, marginBottom: 16 }}>
+    <UiCard padding={18} style={{ marginBottom: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
-        <div style={{ width: 28, height: 28, borderRadius: 8, background: C.primaryLight, color: C.primary, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ width: 28, height: 28, borderRadius: 8, background: LF.accentSoft, color: LF.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>
           {icon}
         </div>
-        <span style={{ fontSize: 14.5, fontWeight: 800, color: C.ink }}>{title}</span>
+        <span style={{ fontSize: 14.5, fontWeight: 800, color: LF.text }}>{title}</span>
       </div>
       {children}
-    </div>
+    </UiCard>
   );
 }
 
@@ -177,84 +181,57 @@ export default function SettingsPage() {
   };
 
   if (loading) {
-    return <div style={{ padding: 40, textAlign: "center", color: C.inkDim }}>불러오는 중...</div>;
+    return <div style={{ minHeight: "100vh", background: LF.bg, padding: 40, textAlign: "center", color: LF.muted }}>불러오는 중...</div>;
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: C.ink, paddingBottom: 60 }}>
-      <div style={{ padding: "20px 20px 8px", display: "flex", alignItems: "center", gap: 10 }}>
-        <div
-          onClick={() => router.push("/work")}
-          style={{
-            width: 36, height: 36, borderRadius: 10, background: "#fff",
-            border: `1px solid ${C.line}`, display: "flex", alignItems: "center",
-            justifyContent: "center", cursor: "pointer", color: C.inkDim,
-          }}
-        >
-          {Icon.back(18)}
-        </div>
-        <span style={{ fontSize: 17, fontWeight: 800 }}>설정</span>
-      </div>
+    <div style={{ minHeight: "100vh", background: LF.bg, color: LF.text, paddingBottom: 40 }}>
+      <PageHeader backHref="/work" title="설정" maxWidth={480} />
 
-      <div style={{ maxWidth: 480, margin: "0 auto", padding: "16px 16px 0" }}>
+      <div style={{ maxWidth: 480, margin: "0 auto", padding: "14px 16px 0" }}>
 
         {/* 개인정보 변경 */}
         <Card title="개인정보" icon={Icon.user(14)}>
           <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 700, display: "block", marginBottom: 6 }}>이름</label>
+            <label style={{ fontSize: 11.5, color: LF.muted, fontWeight: 700, display: "block", marginBottom: 6 }}>이름</label>
             <input
               value={name}
               onChange={e => setName(e.target.value)}
-              style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.line}`, fontSize: 14 }}
+              style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.text, fontSize: 14 }}
             />
           </div>
           <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 700, display: "block", marginBottom: 6 }}>이메일</label>
+            <label style={{ fontSize: 11.5, color: LF.muted, fontWeight: 700, display: "block", marginBottom: 6 }}>이메일</label>
             <input value={email} disabled
-              style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.line}`, fontSize: 14, background: "#f8fafc", color: C.inkFaint }} />
+              style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${LF.border}`, fontSize: 14, background: LF.surface2, color: LF.faint }} />
           </div>
-          <button
-            onClick={handleSaveName}
-            disabled={nameSaving}
-            style={{ width: "100%", padding: "12px", borderRadius: 10, border: "none", background: C.primary, color: "#fff", fontWeight: 700, fontSize: 13.5, cursor: "pointer" }}
-          >
+          <UiButton variant="primary" fullWidth height={44} onClick={handleSaveName} disabled={nameSaving}>
             {nameSaving ? "저장 중..." : "저장하기"}
-          </button>
+          </UiButton>
         </Card>
 
         {/* 비밀번호 변경 */}
         <Card title="비밀번호 변경" icon={Icon.lock(14)}>
-          <p style={{ fontSize: 12.5, color: C.inkDim, marginBottom: 14, lineHeight: 1.5 }}>
+          <p style={{ fontSize: 12.5, color: LF.muted, marginBottom: 14, lineHeight: 1.5 }}>
             가입하신 이메일({email})로 비밀번호 재설정 링크를 보내드립니다.<br />
             메일함에서 링크를 눌러 새 비밀번호를 설정해주세요.
           </p>
-          <button
-            onClick={handleSendPasswordReset}
-            disabled={pwSending || pwSent}
-            style={{
-              width: "100%", padding: "12px", borderRadius: 10, border: `1px solid ${C.primary}`,
-              background: pwSent ? "#f0fdf4" : "#fff", color: pwSent ? "#059669" : C.primary,
-              fontWeight: 700, fontSize: 13.5, cursor: pwSent ? "default" : "pointer",
-            }}
-          >
+          <UiButton variant="tonal" fullWidth height={44} onClick={handleSendPasswordReset} disabled={pwSending || pwSent}>
             {pwSending ? "발송 중..." : pwSent ? "재설정 메일을 보냈습니다" : "비밀번호 재설정 메일 보내기"}
-          </button>
+          </UiButton>
         </Card>
 
         {/* 회원 탈퇴 */}
         <Card title="회원 탈퇴" icon={Icon.alertTriangle(14)}>
           {!showWithdrawConfirm ? (
             <>
-              <p style={{ fontSize: 12.5, color: C.inkDim, marginBottom: 14, lineHeight: 1.5 }}>
+              <p style={{ fontSize: 12.5, color: LF.muted, marginBottom: 14, lineHeight: 1.5 }}>
                 탈퇴 시 더 이상 이 계정으로 로그인할 수 없습니다.<br />
                 신중하게 결정해주세요.
               </p>
-              <button
-                onClick={() => setShowWithdrawConfirm(true)}
-                style={{ width: "100%", padding: "12px", borderRadius: 10, border: `1px solid ${C.red}`, background: "#fff", color: C.red, fontWeight: 700, fontSize: 13.5, cursor: "pointer" }}
-              >
+              <UiButton variant="danger" fullWidth height={44} onClick={() => setShowWithdrawConfirm(true)}>
                 회원 탈퇴하기
-              </button>
+              </UiButton>
             </>
           ) : (
             <div>
@@ -272,31 +249,27 @@ export default function SettingsPage() {
               </label>
 
               <div style={{ marginBottom: 14 }}>
-                <label style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 700, display: "block", marginBottom: 6 }}>
-                  계속하려면 아래 입력창에 <strong style={{ color: C.red }}>탈퇴합니다</strong> 를 입력해주세요.
+                <label style={{ fontSize: 11.5, color: LF.muted, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                  계속하려면 아래 입력창에 <strong style={{ color: LF.danger }}>탈퇴합니다</strong> 를 입력해주세요.
                 </label>
                 <input
                   value={withdrawTyped}
                   onChange={e => setWithdrawTyped(e.target.value)}
                   placeholder="탈퇴합니다"
-                  style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.line}`, fontSize: 14 }}
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.text, fontSize: 14 }}
                 />
               </div>
 
               <div style={{ display: "flex", gap: 8 }}>
-                <button
+                <UiButton variant="secondary" height={44}
                   onClick={() => { setShowWithdrawConfirm(false); setWithdrawAgree(false); setWithdrawTyped(""); }}
-                  style={{ flex: 1, padding: "12px", borderRadius: 10, border: `1px solid ${C.line}`, background: "#fff", color: C.inkDim, fontWeight: 700, fontSize: 13.5, cursor: "pointer" }}
-                >
+                  style={{ flex: 1 }}>
                   취소
-                </button>
-                <button
-                  onClick={handleWithdraw}
-                  disabled={withdrawing}
-                  style={{ flex: 1, padding: "12px", borderRadius: 10, border: "none", background: C.red, color: "#fff", fontWeight: 700, fontSize: 13.5, cursor: "pointer" }}
-                >
+                </UiButton>
+                <UiButton variant="danger" height={44} onClick={handleWithdraw} disabled={withdrawing}
+                  style={{ flex: 1 }}>
                   {withdrawing ? "처리 중..." : "탈퇴 확정"}
-                </button>
+                </UiButton>
               </div>
             </div>
           )}

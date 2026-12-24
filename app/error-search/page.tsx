@@ -17,6 +17,10 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import FilterChips from '@/components/ui/FilterChips';
+import UiCard from '@/components/ui/UiCard';
+import { LF, LFH } from '@/lib/ui-tokens';
 import { MAKERS, normalizeMaker, normalizeModel } from '@/components/fault/MakerModelPicker';
 import { analyze, fetchCodedFaults, normCode, parseCodes, shortDate, cleanAction, topTexts, sourceMix, sourceText, type FaultRow, type FaultScope } from '@/components/fault/faultAnalysis';
 
@@ -256,27 +260,32 @@ function ErrorSearchInner() {
   const hasBook = (m: string) => !!cat?.[m];
   const makerOrder = useMemo(() => [...PICK_MAKERS].sort((a, b) => Number(hasBook(b)) - Number(hasBook(a))), [cat]);
   const levelText = (lv: number) => lv === 1 ? `${maker} ${model}` : lv === 2 ? `${maker} 전체 모델` : '전체 제조사';
-  const chip = (on: boolean, dim?: boolean) => `shrink-0 h-9 px-3 rounded-full text-[13px] font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap transition ${
-    on ? 'bg-gray-900 border-gray-900 text-white' : dim ? 'bg-white border-dashed border-gray-200 text-gray-300' : 'bg-white border-gray-200 text-gray-700 hover:border-blue-300'}`;
-
   return (
-    <div className="min-h-screen bg-gray-50 pb-28">
-      <div className="max-w-3xl mx-auto px-4 pt-6 space-y-3">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">에러검색</h1>
-          <p className="text-sm text-gray-500">매뉴얼과 {scope === 'all' ? '앱을 쓰는 모든 회사' : '우리 회사'} 고장처리 기록을 함께 보고 판단해요.</p>
-        </div>
-
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      <style>{`
+        .es-codebox { border: 1px solid ${LFH.borderStrong}; border-radius: 14px; }
+        .es-codebox:focus-within { border-color: ${LFH.accent}; box-shadow: 0 0 0 3px ${LFH.accentSoft}; }
+        .es-codechip { background: ${LFH.accentSoft}; color: ${LFH.accent}; }
+      `}</style>
+      <PageHeader
+        maxWidth={768}
+        title="에러검색"
+        eyebrow={`매뉴얼과 ${scope === 'all' ? '앱을 쓰는 모든 회사' : '우리 회사'} 고장처리 기록을 함께 보고 판단해요`}
+      />
+      <div className="max-w-3xl mx-auto px-4 pt-4 space-y-3">
         {/* 검색 조건 */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm py-4">
+        <UiCard padding="16px 0">
           {/* 기록 범위 */}
           <div className="px-4 mb-3.5">
-            <div className="grid grid-cols-2 bg-gray-100 rounded-xl p-[3px]">
-              {([['all', '전체 회사 기록'], ['mine', '우리 회사만']] as const).map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setScope(k)}
-                  className={`h-9 rounded-[9px] text-[13px] font-semibold transition ${scope === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-400'}`}>{l}</button>
-              ))}
-            </div>
+            <FilterChips
+              ariaLabel="기록 범위"
+              value={scope}
+              onChange={(k) => setScope(k as FaultScope)}
+              options={[
+                { key: 'all', label: '전체 회사 기록' },
+                { key: 'mine', label: '우리 회사만' },
+              ]}
+            />
             <p className="text-[11.5px] text-gray-400 mt-1.5 px-0.5">
               {!recs ? '기록을 불러오는 중...'
               : scope === 'all' && !sharedOk ? <span className="text-amber-600">전체 회사 기록을 못 불러와 우리 회사 기록만 보여줘요 (관리자: fault_records_shared.sql 실행)</span>
@@ -288,14 +297,18 @@ function ErrorSearchInner() {
             <label className="text-sm font-semibold text-gray-700">제조사</label>
             {cat && <span className="text-[11.5px] text-gray-400">에러집 {Object.keys(cat).length}개사</span>}
           </div>
-          <div className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
-            {makerOrder.map((m) => (
-              <button key={m} type="button" onClick={() => pickMaker(m)} className={chip(maker === m, !hasBook(m))}>
-                {m}
-                {cat && <span className={`text-[11px] font-medium ${maker === m ? 'text-white/60' : hasBook(m) ? 'text-gray-400' : 'text-gray-300'}`}>
-                  {hasBook(m) ? cat[m].total.toLocaleString() : '기록만'}</span>}
-              </button>
-            ))}
+          <div className="px-4">
+            <FilterChips
+              ariaLabel="제조사"
+              value={maker}
+              onChange={pickMaker}
+              style={{ flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' }}
+              options={makerOrder.map((m) => ({
+                key: m,
+                label: m,
+                count: cat ? (hasBook(m) ? cat[m].total.toLocaleString() : '기록만') : undefined,
+              }))}
+            />
           </div>
 
           {cat?.[maker] && (
@@ -304,26 +317,32 @@ function ErrorSearchInner() {
                 <label className="text-sm font-semibold text-gray-700">모델</label>
                 <span className="text-[11.5px] text-gray-400">모르면 전체</span>
               </div>
-              <div className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
-                {[{ model: '', cnt: cat[maker].total }, ...cat[maker].models].map((x) => (
-                  <button key={x.model || '__all'} type="button" onClick={() => setModel(x.model)}
-                    className={`${chip(model === x.model)} ${x.model ? 'font-mono text-[12.5px]' : ''}`}>
-                    {x.model || '전체'}
-                  </button>
-                ))}
+              <div className="px-4">
+                <FilterChips
+                  ariaLabel="모델"
+                  value={model}
+                  onChange={setModel}
+                  style={{ flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' }}
+                  options={[{ model: '', cnt: cat[maker].total }, ...cat[maker].models].map((x) => ({
+                    key: x.model,
+                    label: x.model ? <span style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12.5 }}>{x.model}</span> : '전체',
+                    count: x.cnt,
+                  }))}
+                />
               </div>
             </>
           )}
 
           {/* 코드 입력 (여러 개) */}
           <div onClick={() => inputRef.current?.focus()}
-            className="mx-4 mt-3.5 min-h-[52px] border border-gray-200 rounded-xl px-2 py-1.5 flex flex-wrap items-center gap-1.5 focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-50 cursor-text">
+            className="es-codebox mx-4 mt-3.5 min-h-[52px] px-2 py-1.5 flex flex-wrap items-center gap-1.5 cursor-text"
+            style={{ background: LF.surface }}>
             <svg className="text-gray-400 ml-1.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></svg>
             {codes.map((c) => (
-              <span key={c} className="h-9 pl-2.5 pr-1 rounded-lg bg-blue-50 text-blue-700 font-mono font-bold text-[15px] inline-flex items-center gap-0.5">
+              <span key={c} className="es-codechip h-9 pl-2.5 pr-1 rounded-lg font-mono font-bold text-[15px] inline-flex items-center gap-0.5">
                 {c}
                 <button type="button" onClick={(e) => { e.stopPropagation(); removeCode(c); }} aria-label={`${c} 빼기`}
-                  className="w-7 h-7 grid place-items-center rounded-md text-blue-400 hover:bg-blue-100">
+                  className="w-7 h-7 grid place-items-center rounded-md" style={{ color: LF.accent }}>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
                 </button>
               </span>
@@ -354,11 +373,11 @@ function ErrorSearchInner() {
               ))}
             </div>
           )}
-        </div>
+        </UiCard>
 
         {/* 증상 검색 결과 */}
         {symptomMode && (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <UiCard>
             <div className="px-4 py-3 border-b border-gray-100 flex items-baseline justify-between">
               <p className="font-bold text-gray-800 text-sm">‘{word}’ 증상이 있는 에러</p>
               <span className="text-xs text-gray-400">눌러서 코드 추가</span>
@@ -369,17 +388,17 @@ function ErrorSearchInner() {
             : symptom.map((r) => (
               <button key={r.id} type="button" onClick={() => addCodes(r.code_norm)}
                 className="w-full grid grid-cols-[64px_1fr_auto] gap-3 items-center text-left px-4 py-3 border-b border-gray-50 last:border-0 hover:bg-gray-50">
-                <span className="font-mono font-extrabold text-blue-700">{r.code}</span>
+                <span className="font-mono font-extrabold" style={{ color: LF.accent }}>{r.code}</span>
                 <span className="min-w-0 text-sm font-semibold text-gray-900 line-clamp-2">{splitTitle(r.title)[0]}</span>
                 <span className="flex gap-1">{!model && r.model && <span className="text-[10.5px] px-1.5 py-0.5 rounded font-mono font-semibold bg-gray-100 text-gray-600">{r.model}</span>}<Sev r={r} /></span>
               </button>
             ))}
-          </div>
+          </UiCard>
         )}
 
         {/* 코드 없음 → 자주 나는 에러 */}
         {!codes.length && !symptomMode && (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <UiCard>
             <div className="px-4 py-3 border-b border-gray-100">
               <p className="font-bold text-gray-800 text-sm">{maker}{model ? ` ${model}` : ''} 자주 나는 에러</p>
               <p className="text-xs text-gray-400">{scope === 'all' ? '전체 회사' : '우리 회사'} 고장처리 기록 기준 · 누르면 추가돼요</p>
@@ -390,24 +409,24 @@ function ErrorSearchInner() {
               <button key={c.code} type="button" onClick={() => addCodes(c.code)}
                 className="w-full flex items-center gap-3 px-4 py-3 border-b border-gray-50 last:border-0 text-left hover:bg-blue-50/50">
                 <span className="w-5 text-xs text-gray-400">{i + 1}</span>
-                <span className="font-mono font-bold text-blue-700 w-20">{c.code}</span>
+                <span className="font-mono font-bold w-20" style={{ color: LF.accent }}>{c.code}</span>
                 <span className="flex-1 min-w-0 text-sm text-gray-600 truncate">{c.topCause}</span>
                 <span className="text-xs text-gray-400">{c.count}건</span>
               </button>
             ))}
-          </div>
+          </UiCard>
         )}
 
         {/* ── 판단 요약 ── */}
         {codes.length > 0 && (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <UiCard>
             <div className="px-4 py-3 border-b border-gray-100 flex items-baseline justify-between">
               <p className="font-bold text-gray-900">판단 요약</p>
               <span className="text-xs text-gray-400">{maker}{model ? ` ${model}` : ''} · 에러 {codes.length}개</span>
             </div>
 
             {first && (
-              <div className="mx-4 mt-3.5 rounded-xl bg-gray-900 text-white px-4 py-3.5">
+              <div className="mx-4 mt-3.5 rounded-xl text-white px-4 py-3.5" style={{ background: LFH.text }}>
                 <p className="text-[11.5px] font-semibold text-white/50">먼저 확인 · {first.why === '함께 뜬 기록' ? '함께 뜬 기록' : first.why} 기준 · {first.src}</p>
                 <p className="text-[16px] font-bold mt-1 leading-snug">{first.text}</p>
                 <p className="text-xs text-white/60 mt-1">{first.d}건 중 {first.n}건 ({pct(first.n, first.d)}%){first.action && <> · 주로 <b className="text-white/90 font-semibold">{cleanAction(first.action)}</b></>}</p>
@@ -419,7 +438,7 @@ function ErrorSearchInner() {
                 const m = manual[0], c0 = a?.causes[0];
                 return (
                   <a key={code} href={`#code-${code}`} className="flex gap-3 px-4 py-3 hover:bg-gray-50">
-                    <span className="w-16 shrink-0 font-mono font-extrabold text-blue-700 pt-0.5">{code}</span>
+                    <span className="w-16 shrink-0 font-mono font-extrabold pt-0.5" style={{ color: LF.accent }}>{code}</span>
                     <span className="flex-1 min-w-0 space-y-1">
                       <span className="flex items-center gap-1.5">
                         <span className="text-[11px] text-gray-400 w-12 shrink-0">매뉴얼</span>
@@ -429,7 +448,7 @@ function ErrorSearchInner() {
                       <span className="flex items-center gap-1.5">
                         <span className="text-[11px] text-gray-400 w-12 shrink-0">{scopeWord}</span>
                         <span className="text-sm text-gray-700 truncate">{!a ? '...' : c0 ? c0.text : '처리 기록 없음'}</span>
-                        {a && c0 && <span className="shrink-0 text-xs font-bold text-blue-700">{pct(c0.count, a.pool.length)}%</span>}
+                        {a && c0 && <span className="shrink-0 text-xs font-bold" style={{ color: LF.accent }}>{pct(c0.count, a.pool.length)}%</span>}
                       </span>
                     </span>
                   </a>
@@ -447,7 +466,7 @@ function ErrorSearchInner() {
                   <ul className="space-y-1">
                     {combo.causes.map((c, i) => (
                       <li key={i} className="flex gap-2 text-sm">
-                        <span className="w-10 text-right shrink-0 text-xs font-bold text-blue-700 pt-0.5">{pct(c.count, combo.pool.length)}%</span>
+                        <span className="w-10 text-right shrink-0 text-xs font-bold pt-0.5" style={{ color: LF.accent }}>{pct(c.count, combo.pool.length)}%</span>
                         <span className="text-gray-800 min-w-0 truncate">{c.text}</span>
                       </li>
                     ))}
@@ -455,7 +474,7 @@ function ErrorSearchInner() {
                 )}
               </div>
             )}
-          </div>
+          </UiCard>
         )}
 
         {/* ── 코드별 상세 ── */}
@@ -483,11 +502,11 @@ function CodeCard({ code, manual, fallback, a, scope, model, bookLoading, hasBoo
   const cases = allCases ? sorted : sorted.slice(0, 3);
 
   return (
-    <div id={`code-${code}`} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden scroll-mt-4">
+    <UiCard id={`code-${code}`} style={{ scrollMarginTop: 16 }}>
       {/* 머리 */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[28px] font-extrabold tracking-tight text-blue-700 leading-none">{m?.code || code}</span>
+          <span className="font-mono text-[28px] font-extrabold tracking-tight leading-none" style={{ color: LF.accent }}>{m?.code || code}</span>
           {m?.model && <span className="text-[11px] px-1.5 py-0.5 rounded font-mono font-semibold bg-gray-100 text-gray-600">{m.model}</span>}
           <Sev r={m} />
         </div>
@@ -513,14 +532,14 @@ function CodeCard({ code, manual, fallback, a, scope, model, bookLoading, hasBoo
         : !m ? <p className="text-sm text-gray-400">에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.</p>
         : (
           <div className="rounded-xl bg-gray-50 px-3.5 py-3">
-            {fallback && <p className="text-[11.5px] text-blue-600 mb-1.5">{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
+            {fallback && <p className="text-[11.5px] mb-1.5" style={{ color: LF.accent }}>{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
             <div className={!more && long ? 'line-clamp-4' : ''}>
               {cause.map((t, i) => <p key={'c' + i} className="text-sm text-gray-800 leading-relaxed"><b className="text-gray-500 font-semibold mr-1">원인</b>{t}</p>)}
               {action.map((t, i) => <p key={'a' + i} className="text-sm text-gray-800 leading-relaxed mt-1"><b className="text-gray-500 font-semibold mr-1">처리</b>{t}</p>)}
               {!cause.length && !action.length && <p className="text-sm text-gray-400">원인·처리 내용이 없는 코드예요.</p>}
             </div>
             {m.note && <p className="text-[13px] font-semibold text-red-600 mt-1.5">비고 · {m.note}</p>}
-            {long && <button type="button" onClick={() => setMore(!more)} className="text-xs font-semibold text-blue-600 mt-1.5">{more ? '접기' : '전체 보기'}</button>}
+            {long && <button type="button" onClick={() => setMore(!more)} className="text-xs font-semibold mt-1.5" style={{ color: LF.accent }}>{more ? '접기' : '전체 보기'}</button>}
           </div>
         )}
       </div>
@@ -544,9 +563,9 @@ function CodeCard({ code, manual, fallback, a, scope, model, bookLoading, hasBoo
                     <li key={i}>
                       <div className="flex justify-between text-sm gap-2">
                         <span className="text-gray-800 min-w-0 truncate" title={c.text}>{c.text}</span>
-                        <span className="shrink-0 text-xs font-bold text-blue-700">{pct(c.count, a.pool.length)}% · {c.count}</span>
+                        <span className="shrink-0 text-xs font-bold" style={{ color: LF.accent }}>{pct(c.count, a.pool.length)}% · {c.count}</span>
                       </div>
-                      <div className="h-1.5 bg-gray-100 rounded-full mt-1"><div className="h-full bg-blue-500 rounded-full" style={{ width: `${pct(c.count, a.pool.length)}%` }} /></div>
+                      <div className="h-1.5 bg-gray-100 rounded-full mt-1"><div className="h-full rounded-full" style={{ width: `${pct(c.count, a.pool.length)}%`, background: LFH.accent }} /></div>
                     </li>
                   ))}
                 </ul>
@@ -587,7 +606,8 @@ function CodeCard({ code, manual, fallback, a, scope, model, bookLoading, hasBoo
                     className="w-full text-left px-4 py-2.5 border-t border-gray-50 hover:bg-gray-50">
                     <div className="flex items-center gap-2 text-xs text-gray-400">
                       <span>{shortDate(r.created_at)}</span><span>·</span>
-                      <span className={`shrink-0 text-[10.5px] px-1.5 py-0.5 rounded font-semibold ${r.mine === false ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-600'}`}>{r.mine === false ? '다른 회사' : '우리 회사'}</span>
+                      <span className={`shrink-0 text-[10.5px] px-1.5 py-0.5 rounded font-semibold ${r.mine === false ? 'bg-gray-100 text-gray-500' : ''}`}
+                        style={r.mine === false ? undefined : { background: LFH.accentSoft, color: LFH.accent }}>{r.mine === false ? '다른 회사' : '우리 회사'}</span>
                       <span className="text-gray-500 font-semibold truncate">{[r.maker, r.model].filter(Boolean).join(' ')}</span>
                     </div>
                     <p className={`text-sm text-gray-800 mt-0.5 ${open ? '' : 'truncate'}`}><b className="text-gray-500 font-semibold mr-1">원인</b>{r.fault_cause}</p>
@@ -599,14 +619,15 @@ function CodeCard({ code, manual, fallback, a, scope, model, bookLoading, hasBoo
             </div>
             {a.pool.length > 3 && (
               <button type="button" onClick={() => setAllCases(!allCases)}
-                className="w-[calc(100%+2rem)] -mx-4 -mb-4 h-11 text-[13px] font-semibold text-blue-600 border-t border-gray-100 hover:bg-blue-50/50">
+                className="w-[calc(100%+2rem)] -mx-4 -mb-4 h-11 text-[13px] font-semibold border-t border-gray-100 hover:bg-blue-50/50"
+                style={{ color: LF.accent }}>
                 {allCases ? '접기' : `사례 ${a.pool.length - 3}건 더 보기`}
               </button>
             )}
           </>
         )}
       </div>
-    </div>
+    </UiCard>
   );
 }
 

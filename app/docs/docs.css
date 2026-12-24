@@ -144,12 +144,12 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .p3 .doc-pfoot { margin-top: auto; }
 
 /* ═══════════ 화면 (.docsRoot 스코프) ═══════════ */
-.docsRoot {--bg: #f5f6f8; --surface: #fff; --line: #e6e8ec; --line2: #eef0f3; --ink: #16191f; --ink2: #4a505c; --ink3: #8a909c; --accent: #3b5bdb; --accent-soft: #eef1fd; --side: 232px; --side-mini: 72px; --bad: #ef4444;}
+.docsRoot {--bg: var(--lf-bg); --surface: var(--lf-surface); --line: var(--lf-border); --line2: var(--lf-border); --ink: var(--lf-text); --ink2: var(--lf-text-soft); --ink3: var(--lf-muted); --accent: var(--lf-accent); --accent-soft: var(--lf-accent-soft); --side: 232px; --side-mini: 72px; --bad: var(--lf-danger);}
 .docsRoot {font-family: Pretendard, -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; background: var(--bg); color: var(--ink); font-size: 14px; -webkit-font-smoothing: antialiased;}
 .docsRoot button {font: inherit; color: inherit; background: none; border: 0; cursor: pointer;}
 .docsRoot input, .docsRoot select, .docsRoot textarea {font: inherit;}
 
-.docsRoot .main {padding: 28px 32px 72px; max-width: 1180px;}
+.docsRoot .main {padding: 18px 16px 120px; max-width: 1080px; margin: 0 auto;}
 
 .docsRoot .phead {display: flex; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap;}
 .docsRoot .phead h1 {font-size: 22px; font-weight: 800; letter-spacing: -.5px;}
@@ -158,13 +158,13 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .phead-r {margin-left: auto; display: flex; gap: 8px; align-items: center;}
 .docsRoot .back {display: inline-block; font-size: 13px; color: var(--ink2); margin-bottom: 12px; font-weight: 600; padding: 0;}
 .docsRoot .back:hover {color: var(--accent);}
-.docsRoot .btn {height: 38px; padding: 0 15px; border-radius: 9px; font-weight: 700; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink2); white-space: nowrap; transition: background .14s, border-color .14s, color .14s;}
+.docsRoot .btn {height: 38px; padding: 0 15px; border-radius: 10px; font-weight: 700; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink2); white-space: nowrap; transition: background .14s, border-color .14s, color .14s;}
 .docsRoot .btn:hover {border-color: #d2d6dd; color: var(--ink);}
-.docsRoot .btn.pri {background: var(--ink); border-color: var(--ink); color: #fff;}
-.docsRoot .btn.pri:hover {background: #24272e;}
+.docsRoot .btn.pri {background: var(--lf-accent); border-color: var(--lf-accent); color: #fff;}
+.docsRoot .btn.pri:hover {background: #1D4ED8;}
 .docsRoot .btn.pri:disabled {opacity: .55; cursor: default;}
 .docsRoot .btn.ghost.sm, .docsRoot .btn.sm {height: 32px; padding: 0 11px; font-size: 12.5px; border-radius: 8px;}
-.docsRoot .btn.tiny {height: 27px; padding: 0 9px; font-size: 12px; border-radius: 7px;}
+.docsRoot .btn.tiny {height: 27px; padding: 0 9px; font-size: 12px; border-radius: 8px;}
 .docsRoot .btn.tiny.danger {color: #b91c1c; border-color: #f0d6d6;}
 .docsRoot .btn.tiny.danger:hover {background: #fdf2f2;}
 .docsRoot .btn:disabled {opacity: .5; cursor: default;}
@@ -197,7 +197,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .inp:focus {border-color: var(--accent);}
 .docsRoot .inp.search {width: 210px;}
 .docsRoot .inp.search::placeholder {color: #aeb3bc;}
-.docsRoot .tablewrap {background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;}
+.docsRoot .tablewrap {background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;}
 .docsRoot table {width: 100%; border-collapse: collapse;}
 .docsRoot thead th {font-size: 12px; font-weight: 600; color: var(--ink3); text-align: left; padding: 11px 16px; background: #fafbfc; border-bottom: 1px solid var(--line2); white-space: nowrap;}
 .docsRoot tbody td {padding: 13px 16px; border-bottom: 1px solid var(--line2); vertical-align: middle;}
@@ -217,7 +217,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .t-b {background: #fdf0ea; color: #b4531c;}
 .docsRoot .cardlist {display: none;}
 .docsRoot .mob-only {display: none;}
-.docsRoot .dcard {background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 8px;}
+.docsRoot .dcard {background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 8px;}
 .docsRoot .dcard-top {display: flex; align-items: center; gap: 8px;}
 .docsRoot .dcard-top b {font-size: 14.5px;}
 .docsRoot .dcard-top .dim {color: var(--ink3); font-size: 12.5px; margin-left: auto;}
@@ -240,7 +240,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .nm span {display: block; font-size: 12px; color: var(--ink3); margin-top: 2px;}
 .docsRoot .store-note {margin-top: 18px; font-size: 12.5px; color: var(--ink3); line-height: 1.65; background: #f0f2f5; border-radius: 10px; padding: 12px 14px;}
 .docsRoot .store-note b {color: var(--ink2);}
-.docsRoot .editor-main {max-width: 1440px; padding-right: 24px;}
+.docsRoot .editor-main {max-width: 1440px; padding-right: 16px;}
 .docsRoot .ed {display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 24px; align-items: start;}
 .docsRoot .ed-form {min-width: 0; display: flex; flex-direction: column; gap: 14px;}
 .docsRoot .ed-head {display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;}
@@ -250,7 +250,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .ed-head-r {margin-left: auto; display: flex; gap: 7px;}
 .docsRoot .ed-saved {font-size: 12.5px; color: #0b7a5c; background: #eafaf3; border-radius: 8px; padding: 7px 11px; display: inline-block; align-self: flex-start;}
 .docsRoot .ed-bottom {display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px;}
-.docsRoot .card {background: #fff; border: 1px solid var(--line); border-radius: 13px; overflow: hidden;}
+.docsRoot .card {background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;}
 .docsRoot .card-h {display: flex; align-items: center; gap: 8px; padding: 13px 16px; border-bottom: 1px solid var(--line2); flex-wrap: wrap;}
 .docsRoot .card-h h3 {font-size: 14px; font-weight: 800; letter-spacing: -.2px;}
 .docsRoot .card-h .sp {flex: 1;}
@@ -294,7 +294,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .fname {margin-top: 13px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #f6f7f9; border-radius: 9px; padding: 10px 12px;}
 .docsRoot .fname-k {font-size: 12px; font-weight: 700; color: var(--ink2);}
 .docsRoot .fname-v {font-size: 12.5px; color: #4338ca; background: #fff; border: 1px solid #e2e5ec; border-radius: 6px; padding: 4px 8px; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;}
-.docsRoot .ed-pv {position: sticky; top: 20px; background: #eceef2; border-radius: 13px; padding: 12px; border: 1px solid #e2e5ea;}
+.docsRoot .ed-pv {position: sticky; top: 68px; background: var(--lf-surface-2); border-radius: 14px; padding: 12px; border: 1px solid #e2e5ea;}
 .docsRoot .pv-bar {display: flex; align-items: center; gap: 8px; padding: 0 3px 10px;}
 .docsRoot .pv-t {font-size: 12.5px; font-weight: 800; color: var(--ink2);}
 .docsRoot .pv-n {margin-left: auto; font-size: 11.5px; color: var(--ink3); font-variant-numeric: tabular-nums;}
@@ -331,7 +331,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
    (quote / inspection: 22px title, flat filter row, quiet table header,
     no card-inside-card, bottom bar never covers content)
    ============================================================================ */
-.docsRoot .main {padding: 26px 32px 116px; max-width: 1080px;}
+.docsRoot .main {padding: 18px 16px 120px; max-width: 1080px; margin: 0 auto;}
 .docsRoot .phead {align-items: center; margin-bottom: 18px;}
 .docsRoot .phead h1 {font-size: 22px; font-weight: 800; letter-spacing: -.4px;}
 .docsRoot .phead p {font-size: 12.5px; margin-top: 5px; line-height: 1.5; max-width: 74ch;}
@@ -362,29 +362,40 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .sectionhead h2 {font-size: 15px; letter-spacing: -.2px;}
 .docsRoot .inp {height: 32px; border-radius: 8px; font-size: 12.5px;}
 .docsRoot .inp.search {width: 190px;}
-.docsRoot .sectionhead .btn.pri {height: 33px; background: var(--ink); border-color: var(--ink);}
+.docsRoot .sectionhead .btn.pri {height: 33px; background: var(--lf-accent); border-color: var(--lf-accent);}
 
 /* table: quieter header, roomier rows */
-.docsRoot .tablewrap {border-radius: 12px;}
+.docsRoot .tablewrap {border-radius: 14px;}
 .docsRoot thead th {background: #fff; border-bottom: 1px solid var(--line); padding: 11px 18px;}
 .docsRoot tbody td {padding: 13px 18px;}
 .docsRoot .store-note {margin-top: 16px; font-size: 12px;}
 .docsRoot .emptybox {padding: 48px 24px;}
 
 /* editor + overlay layers must clear the fixed bar */
-.docsRoot .editor-main {padding-bottom: 124px;}
+.docsRoot .editor-main {padding-bottom: 120px;}
 .docsRoot .ed-mtab {bottom: calc(84px + env(safe-area-inset-bottom));}
 .docsRoot .toast {bottom: calc(92px + env(safe-area-inset-bottom));}
 .docsRoot .back {margin-bottom: 10px;}
 
 @media (max-width: 860px) {
-  .docsRoot .main {padding: 18px 16px 108px;}
+  .docsRoot .main {padding: 14px 16px 120px;}
   .docsRoot .binrow {gap: 18px;}
   .docsRoot .phead h1 {font-size: 20px;}
   .docsRoot .bin-top b {font-size: 13.5px;}
   .docsRoot .bin-mini {font-size: 11px;}
   .docsRoot .inp.search {width: 100%;}
-  .docsRoot .editor-main {padding-bottom: 116px;}
+  .docsRoot .editor-main {padding-bottom: 120px;}
+}
+
+/* [Phase 2] 페이지 안에서 렌더하는 PageHeader (일괄 작성 화면) */
+.docsRoot .docs-hdr {margin: -18px -16px 16px;}
+@media (max-width: 860px) {
+  .docsRoot .docs-hdr {margin: -14px -16px 14px;}
+}
+/* 목록 검색바 폭: 데스크톱 240 / 모바일 100% */
+.docsRoot .docs-search {flex: 0 1 240px; min-width: 0;}
+@media (max-width: 860px) {
+  .docsRoot .docs-search {flex: 1 1 100%; order: 3;}
 }
 @media (min-width: 861px) {
   .docsRoot .toast {bottom: 34px;}
@@ -402,7 +413,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 .docsRoot .binsw {display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 18px;}
 .docsRoot .bin2 {
   display: flex; flex-direction: column; text-align: left; position: relative; min-width: 0;
-  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 10px;
+  background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 10px;
   transition: border-color .15s, background .15s, box-shadow .15s;
 }
 .docsRoot .bin2:hover {border-color: #cfd4dc; background: #fcfcfd;}
@@ -579,10 +590,12 @@ table.doc-info th, table.doc-info td {
 /* ============================================================================
    [lf-docs-schedule] 승강기 점검 일정 카드 — 저장함 카드 줄의 네 번째
    ============================================================================ */
-.docsRoot .binsw {grid-template-columns: repeat(4, minmax(0, 1fr));}
-.docsRoot .bin2.d .b2-ic {background: #eaf5f0; color: #0b7a5c;}
+/* [Phase 2] 저장함 카드 5개(견적서 빠른 링크 포함)가 줄맞춰 들어가도록 auto-fit */
+.docsRoot .binsw {grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));}
+.docsRoot .bin2.d .b2-ic {background: #eaf5f0; color: var(--lf-ok);}
+.docsRoot .bin2.e .b2-ic {background: var(--lf-accent-soft); color: var(--lf-accent);}
 @media (max-width: 1080px) {
-  .docsRoot .binsw {grid-template-columns: repeat(2, minmax(0, 1fr));}
+  .docsRoot .binsw {grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));}
 }
 @media (max-width: 860px) {
   .docsRoot .binsw {grid-template-columns: 1fr;}

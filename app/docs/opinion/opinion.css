@@ -3,7 +3,7 @@
    - 각종서류와 같은 화면 톤을 쓰되, 부품 찾기에 맞춘 3단(레일 · 목록 · 상세)
    - 사진은 사용자가 찍어 넣고 이 브라우저에만 저장
    ============================================================================ */
-.partsRoot {--paper: #f6f5f1; --card: #fff;
+.partsRoot {--paper: var(--lf-surface-2); --card: var(--lf-surface);
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;}
 .partsMain {max-width: 1400px;}
 .partsRoot .phead h1 {font-size: 22px; font-weight: 800; letter-spacing: -.5px;}
@@ -26,7 +26,7 @@
   gap: 18px; align-items: start;}
 
 /* 레일 */
-.partsRoot .pRail {position: sticky; top: 16px;}
+.partsRoot .pRail {position: sticky; top: 68px;}
 .partsRoot .pRail h4 {font-size: 10.5px; font-weight: 800; letter-spacing: .7px; color: var(--ink3); margin: 0 0 7px;}
 .partsRoot .pRail h4 + .pKind + h4 {margin-top: 16px;}
 .partsRoot .pKind {display: flex; flex-direction: column; gap: 4px;}
@@ -52,7 +52,7 @@
 .partsRoot .pListHead .sp {flex: 1;}
 .partsRoot .sortbtn {font-size: 11.5px; font-weight: 700; color: var(--ink2); border: 1px solid var(--line);
   background: #fff; border-radius: 7px; padding: 4px 9px;}
-.partsRoot .pRows {background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+.partsRoot .pRows {background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
   max-height: calc(100vh - 250px); overflow-y: auto; overscroll-behavior: contain;}
 .partsRoot .pRows::-webkit-scrollbar {width: 9px;}
 .partsRoot .pRows::-webkit-scrollbar-thumb {background: #d9d6cd; border-radius: 5px; border: 2px solid #fff;}
@@ -72,7 +72,7 @@
 .partsRoot .pn {font-family: var(--mono); font-size: 10px; color: var(--ink3);}
 
 /* 상세 */
-.partsRoot .pDetail {min-width: 0; position: sticky; top: 16px; max-height: calc(100vh - 32px);
+.partsRoot .pDetail {min-width: 0; position: sticky; top: 68px; max-height: calc(100vh - 84px);
   overflow-y: auto; overscroll-behavior: contain;}
 .partsRoot .pDetail::-webkit-scrollbar {width: 9px;}
 .partsRoot .pDetail::-webkit-scrollbar-thumb {background: #dedbd2; border-radius: 5px;}
@@ -208,11 +208,19 @@
 .partsRoot .notewrap textarea::placeholder {color: #a9aeb6;}
 .partsRoot .notewrap textarea:focus {outline: none; border-color: #2b3b55; box-shadow: 0 0 0 3px rgba(43, 59, 85, .08);}
 
+/* [Phase 2] 검색 · 기종 칩 · 출력/저장 버튼 줄 */
+.partsRoot .op-tools {display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px;}
+.partsRoot .op-tools .sp {flex: 1;}
+.partsRoot .op-search {flex: 0 1 280px; min-width: 0;}
+@media (max-width: 860px) {
+  .partsRoot .op-search {flex: 1 1 100%; order: 3;}
+}
+
 /* 현장 · 작성 정보 바 */
 .partsRoot .opbar {
   display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap;
   margin: 0 0 14px; padding: 11px 12px; background: #fff;
-  border: 1px solid var(--line2); border-radius: 11px;
+  border: 1px solid var(--line2); border-radius: 14px;
 }
 .partsRoot .opbar label {display: flex; flex-direction: column; gap: 4px; min-width: 84px;}
 .partsRoot .opbar label span {font-size: 10.5px; font-weight: 700; letter-spacing: .4px; color: var(--ink3);}

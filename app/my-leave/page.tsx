@@ -11,8 +11,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import FilterChips from '@/components/ui/FilterChips';
+import UiButton from '@/components/ui/UiButton';
+import UiCard from '@/components/ui/UiCard';
+import { LF, LFH } from '@/lib/ui-tokens';
 
 interface LeaveRequest {
   id: string; user_id: string; user_name: string; type: string;
@@ -171,26 +175,25 @@ export default function MyLeavePage() {
   }
 
   if (loading) return (
-    <div style={{ minHeight: '100vh', background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.inkDim }}>
+    <div style={{ minHeight: '100vh', background: LF.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: LF.muted }}>
       로딩 중...<TabBar active="myleave" />
     </div>
   );
 
   // ─── UI 조각 ───
-  const card: React.CSSProperties = { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 16 };
-  const sub: React.CSSProperties = { fontSize: 12, color: C.inkFaint };
+  const sub: React.CSSProperties = { fontSize: 12, color: LF.faint };
   const chip = (t: string) => { const s = typeStyle(t); return <span style={{ fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: s.bg, color: s.fg }}>{t}</span>; };
   const statusChip = (st: string) => { const s = STATUS[st] || STATUS.pending; return <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 8px', borderRadius: 6, background: s.bg, color: s.fg, whiteSpace: 'nowrap' }}>{s.label}</span>; };
   const row = (l: LeaveRequest) => (
-    <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderTop: `1px solid ${C.bg}` }}>
+    <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderTop: `1px solid ${LF.border}` }}>
       <div style={{ width: 46, textAlign: 'center', flexShrink: 0 }}>
-        <div style={{ fontSize: 11, color: C.inkFaint }}>{Number(l.start_date.slice(5, 7))}월</div>
-        <div style={{ fontSize: 19, fontWeight: 800, lineHeight: 1.1, color: C.ink }}>{Number(l.start_date.slice(8, 10))}</div>
+        <div style={{ fontSize: 11, color: LF.faint }}>{Number(l.start_date.slice(5, 7))}월</div>
+        <div style={{ fontSize: 19, fontWeight: 800, lineHeight: 1.1, color: LF.text }}>{Number(l.start_date.slice(8, 10))}</div>
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {chip(l.type)}
-          <span style={{ fontSize: 13, fontWeight: 700, color: C.ink }}>
+          <span style={{ fontSize: 13, fontWeight: 700, color: LF.text }}>
             {endOf(l) !== l.start_date ? `${fmt(l.start_date)} ~ ${fmt(endOf(l))}` : fmt(l.start_date)}
           </span>
         </div>
@@ -201,35 +204,33 @@ export default function MyLeavePage() {
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
         {statusChip(l.status)}
         {l.status === 'pending' && (
-          <button onClick={() => cancel(l)} style={{ background: 'none', border: 'none', color: C.inkFaint, fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: 0 }}>취소</button>
+          <button onClick={() => cancel(l)} style={{ background: 'none', border: 'none', color: LF.faint, fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: 0 }}>취소</button>
         )}
       </div>
     </div>
   );
   const input: React.CSSProperties = {
-    width: '100%', height: 46, borderRadius: 12, border: `1px solid ${C.line}`, padding: '0 12px',
-    fontSize: 15, color: C.ink, background: '#fff', outline: 'none', boxSizing: 'border-box',
+    width: '100%', height: 44, borderRadius: 12, border: `1px solid ${LF.border}`, padding: '0 12px',
+    fontSize: 15, color: LF.text, background: LF.surface, outline: 'none', boxSizing: 'border-box',
   };
-  const label: React.CSSProperties = { fontSize: 12.5, fontWeight: 700, color: C.inkDim, marginBottom: 6, display: 'block' };
+  const label: React.CSSProperties = { fontSize: 12.5, fontWeight: 700, color: LF.muted, marginBottom: 6, display: 'block' };
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 130 }}>
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      <PageHeader
+        maxWidth={560}
+        eyebrow={`${me?.name || ''}${me?.team ? ` · ${me.team}` : ''}`}
+        title="휴가 신청"
+      />
       {loadErr && (
         <div style={{ margin: '16px 16px 0', padding: '12px 14px', borderRadius: 12, background: '#fdecec', color: RED, fontSize: 13, fontWeight: 600 }}>
           {loadErr}
         </div>
       )}
-      {/* 헤더 */}
-      <div style={{ padding: '24px 20px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div>
-          <div style={{ fontSize: 20, fontWeight: 800 }}>휴가 신청</div>
-          <div style={sub}>{me?.name}{me?.team ? ` · ${me.team}` : ''}</div>
-        </div>
-      </div>
 
-      <div style={{ maxWidth: 560, margin: '0 auto', padding: '0 16px', display: 'grid', gap: 12 }}>
+      <div style={{ maxWidth: 560, margin: '0 auto', padding: '14px 16px 0', display: 'grid', gap: 12 }}>
         {/* 잔여 연차 */}
-        <div style={{ ...card, padding: 18, background: C.primary, border: 'none', color: '#fff' }}>
+        <UiCard padding={18} style={{ background: `linear-gradient(135deg, ${LFH.accentDeep} 0%, ${LFH.accent} 100%)`, border: 'none', color: '#fff' }}>
           <div style={{ fontSize: 12.5, opacity: 0.85, fontWeight: 600 }}>{year}년 남은 연차</div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 4 }}>
             <span style={{ fontSize: 38, fontWeight: 800, letterSpacing: -1 }}>{left}</span>
@@ -243,34 +244,32 @@ export default function MyLeavePage() {
             <span>사용 {usedYear}일</span>
             {pendingDays > 0 && <span>승인 대기 {pendingDays}일</span>}
           </div>
-        </div>
+        </UiCard>
 
         {/* 신청 버튼 */}
-        <button onClick={openSheet} style={{
-          height: 54, borderRadius: 14, border: 'none', background: C.ink, color: '#fff',
-          fontSize: 16, fontWeight: 800, cursor: 'pointer', boxShadow: '0 6px 16px -8px rgba(0,0,0,.4)',
-        }}>
+        <UiButton variant="primary" size="lg" fullWidth onClick={openSheet}
+          style={{ height: 50, fontSize: 15.5, boxShadow: '0 4px 12px rgba(37,99,235,0.22)' }}>
           + 휴가 신청하기
-        </button>
+        </UiButton>
 
         {/* 예정 */}
-        <div style={card}>
+        <UiCard>
           <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
             <b style={{ fontSize: 15 }}>예정·대기</b><span style={sub}>{upcoming.length}건</span>
           </div>
           {upcoming.length ? upcoming.map(row) : (
-            <div style={{ padding: '24px 16px 28px', textAlign: 'center', color: C.inkFaint, fontSize: 13, borderTop: `1px solid ${C.bg}` }}>예정된 휴가가 없어요</div>
+            <div style={{ padding: '24px 16px 28px', textAlign: 'center', color: LF.faint, fontSize: 13, borderTop: `1px solid ${LF.border}` }}>예정된 휴가가 없어요</div>
           )}
-        </div>
+        </UiCard>
 
         {/* 지난 내역 */}
         {past.length > 0 && (
-          <div style={card}>
+          <UiCard>
             <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
               <b style={{ fontSize: 15 }}>지난 내역</b><span style={sub}>{past.length}건</span>
             </div>
             {past.slice(0, 30).map(row)}
-          </div>
+          </UiCard>
         )}
       </div>
 
@@ -283,21 +282,17 @@ export default function MyLeavePage() {
         maxHeight: '92vh', overflowY: 'auto',
       }}>
         <div style={{ maxWidth: 560, margin: '0 auto', padding: '10px 20px calc(20px + env(safe-area-inset-bottom))' }}>
-          <div style={{ width: 40, height: 4, borderRadius: 2, background: C.line, margin: '0 auto 14px' }} />
+          <div style={{ width: 40, height: 4, borderRadius: 2, background: LF.border, margin: '0 auto 14px' }} />
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 16 }}>휴가 신청</div>
 
           <span style={label}>종류</span>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
-            {TYPES.map(t => {
-              const on = t === type; const s = typeStyle(t);
-              return (
-                <button key={t} onClick={() => setType(t)} style={{
-                  height: 40, padding: '0 16px', borderRadius: 20, cursor: 'pointer', fontSize: 14, fontWeight: 700,
-                  border: `1px solid ${on ? s.fg : C.line}`, background: on ? s.bg : '#fff', color: on ? s.fg : C.inkDim,
-                }}>{t}</button>
-              );
-            })}
-          </div>
+          <FilterChips
+            ariaLabel="휴가 종류"
+            value={type}
+            onChange={setType}
+            options={TYPES.map(t => ({ key: t, label: t, dot: typeStyle(t).fg }))}
+            style={{ marginBottom: 16 }}
+          />
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
               <div><span style={label}>시작일</span>
@@ -306,19 +301,19 @@ export default function MyLeavePage() {
                 <input type="date" value={end} min={start} onChange={e => setEnd(e.target.value)} style={input} /></div>
           </div>
 
-          <span style={label}>사유 <span style={{ color: C.inkFaint, fontWeight: 500 }}>(선택)</span></span>
+          <span style={label}>사유 <span style={{ color: LF.faint, fontWeight: 500 }}>(선택)</span></span>
           <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} placeholder="예: 개인 사정, 병원 진료"
             style={{ ...input, height: 'auto', padding: '10px 12px', resize: 'none', fontFamily: 'inherit', marginBottom: 14 }} />
 
           {/* 요약 */}
-          <div style={{ background: C.bg, borderRadius: 12, padding: '12px 14px', fontSize: 13.5, color: C.inkSoft, marginBottom: 12 }}>
+          <div style={{ background: LF.bg, borderRadius: 12, padding: '12px 14px', fontSize: 13.5, color: LF.textSoft, marginBottom: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>신청 일수</span><b style={{ color: C.ink }}>{reqDays}일</b>
+              <span>신청 일수</span><b style={{ color: LF.text }}>{reqDays}일</b>
             </div>
             {countsLeave && (
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
                 <span>승인 후 남는 연차</span>
-                <b style={{ color: left - pendingDays - reqDays < 0 ? RED : C.ink }}>{left - pendingDays - reqDays}일</b>
+                <b style={{ color: left - pendingDays - reqDays < 0 ? RED : LF.text }}>{left - pendingDays - reqDays}일</b>
               </div>
             )}
             {!countsLeave && <div style={{ ...sub, marginTop: 4 }}>{type}는 연차에서 차감되지 않아요</div>}
@@ -327,12 +322,10 @@ export default function MyLeavePage() {
           {err && <div style={{ color: RED, fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{err}</div>}
 
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => setSheet(false)} disabled={saving} style={{
-              flex: 1, height: 50, borderRadius: 14, border: `1px solid ${C.line}`, background: '#fff', color: C.inkDim, fontWeight: 700, fontSize: 15, cursor: 'pointer',
-            }}>닫기</button>
-            <button onClick={submit} disabled={saving} style={{
-              flex: 2, height: 50, borderRadius: 14, border: 'none', background: C.primary, color: '#fff', fontWeight: 800, fontSize: 15, cursor: 'pointer', opacity: saving ? 0.6 : 1,
-            }}>{saving ? '신청 중...' : '신청하기'}</button>
+            <UiButton variant="secondary" size="lg" onClick={() => setSheet(false)} disabled={saving}
+              style={{ flex: 1, height: 50, fontSize: 15 }}>닫기</UiButton>
+            <UiButton variant="primary" size="lg" onClick={submit} disabled={saving}
+              style={{ flex: 2, height: 50, fontSize: 15 }}>{saving ? '신청 중...' : '신청하기'}</UiButton>
           </div>
         </div>
       </div>

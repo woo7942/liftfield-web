@@ -9,6 +9,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import '../docs.css';
 import './schedule.css';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import UiButton from '@/components/ui/UiButton';
 
 /* ───────── 타입 ───────── */
 type KindKey = 'self' | 'regular' | 'precise' | 'repair' | 'parts';
@@ -559,20 +561,23 @@ export default function SchedulePage() {
   return (
     <div className="docsRoot scRoot">
       {view === 'list' || !cur ? (
+        <>
+        <PageHeader
+          backHref="/docs"
+          backLabel="각종서류"
+          maxWidth={1180}
+          eyebrow="점검 날짜·시간 · 대상 호기 → A4 안내문"
+          title="승강기 점검 일정"
+          right={
+            <>
+              <UiButton variant={showCo ? 'tonal' : 'ghost'} height={34} onClick={() => setShowCo(!showCo)}
+                icon={<Ic d={IC.bld} size={14} />}>회사 정보</UiButton>
+              <UiButton variant="primary" height={34} onClick={newSched}
+                icon={<Ic d={IC.plus} size={14} />}>새 점검 일정</UiButton>
+            </>
+          }
+        />
         <main className="main sc-main">
-          <div className="phead">
-            <div>
-              <button className="back" onClick={() => { window.location.href = '/docs'; }}>‹ 각종서류</button>
-              <h1>승강기 점검 일정</h1>
-              <p>점검 날짜와 <b>시작 · 종료 시간</b>, 대상 호기를 정하면 <b>회사 로고가 들어간 A4 안내문</b>이 만들어집니다. 입력하는 대로 자동 저장됩니다.</p>
-            </div>
-            <div className="phead-r">
-              <button className={'btn ghost' + (showCo ? ' on' : '')} onClick={() => setShowCo(!showCo)}>
-                <Ic d={IC.bld} /> 회사 정보
-              </button>
-              <button className="btn pri" onClick={newSched}><Ic d={IC.plus} /> 새 점검 일정</button>
-            </div>
-          </div>
 
           {(showCo || !co.name) && <CompanyCard co={co} setCo={setCo} notify={notify} />}
           {!showCo && co.name && (
@@ -598,7 +603,7 @@ export default function SchedulePage() {
             <div className="emptybox">
               <b>아직 만든 점검 일정이 없습니다</b>
               <p>현장 · 날짜 · 시간을 넣으면 오른쪽에 A4 안내문이 바로 만들어집니다.<br />게시판 · 승강기 안에 붙일 안내문을 PDF로 내려받으세요.</p>
-              <div className="eb-btns"><button className="btn pri" onClick={newSched}>새 점검 일정</button></div>
+              <div className="eb-btns"><UiButton variant="primary" onClick={newSched}>새 점검 일정</UiButton></div>
             </div>
           ) : (
             <div className="sc-list">
@@ -632,21 +637,29 @@ export default function SchedulePage() {
             <b>저장 위치</b> 이 브라우저(내 PC)의 로컬 저장소. 회사 로고와 일정은 다른 PC · 브라우저와 자동으로 공유되지 않습니다. 게시용은 <b>PDF</b>로 내려받아 두세요.
           </div>
         </main>
+        </>
       ) : (
+        <>
+        <PageHeader
+          maxWidth={1400}
+          onBack={backToList}
+          backLabel="목록"
+          eyebrow={`${KINDS[cur.kind].label} · ${docNo(cur)}`}
+          title={`${cur.site || '새 점검 일정'} / ${fmtShort(cur.dateFrom)} ${cur.start}–${cur.end}`}
+          right={
+            <>
+              <UiButton variant="ghost" height={34} onClick={() => dup(cur)}
+                icon={<Ic d={IC.copy} size={14} />}>복제</UiButton>
+              <UiButton variant="tonal" height={34} onClick={() => pdf(cur)} disabled={!!busy}
+                icon={<Ic d={IC.down} size={14} />}>PDF 저장</UiButton>
+            </>
+          }
+        />
         <main className="main editor-main sc-main">
-          <div className="ed-head sc-edhead">
-            <div>
-              <button className="back" onClick={backToList}>‹ 점검 일정 목록</button>
-              <div className="ed-kind">{KINDS[cur.kind].label} · {docNo(cur)}</div>
-              <div className="ed-title">{cur.site || '새 점검 일정'}<span className="sep">/</span>{fmtShort(cur.dateFrom)} {cur.start}–{cur.end}</div>
-            </div>
-            <div className="ed-head-r">
-              <span className={'sc-auto' + (savedAt ? ' on' : '')}>
-                <i />{savedAt ? '자동 저장됨 ' + savedAt : '입력하면 자동 저장'}
-              </span>
-              <button className="btn ghost" onClick={() => dup(cur)}><Ic d={IC.copy} /> 복제</button>
-              <button className="btn pri" onClick={() => pdf(cur)} disabled={!!busy}><Ic d={IC.down} /> PDF 저장</button>
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+            <span className={'sc-auto' + (savedAt ? ' on' : '')}>
+              <i />{savedAt ? '자동 저장됨 ' + savedAt : '입력하면 자동 저장'}
+            </span>
           </div>
 
           <div className="ed sc-ed">
@@ -795,6 +808,7 @@ export default function SchedulePage() {
             <button className={mtab === 'pv' ? 'on' : ''} onClick={() => setMtab('pv')}>미리보기</button>
           </div>
         </main>
+        </>
       )}
 
       {/* PDF 생성용 — 화면 밖 실제 크기 A4 */}

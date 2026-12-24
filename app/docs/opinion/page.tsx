@@ -9,6 +9,11 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import '../docs.css';
 import './opinion.css';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import SearchBar from '@/components/ui/SearchBar';
+import FilterChips from '@/components/ui/FilterChips';
+import UiButton from '@/components/ui/UiButton';
+import { LFH } from '@/lib/ui-tokens';
 import { PARTS as PARTS_DATA } from './opinion-data';
 import { loadDocs, saveDoc, removeDoc, readImage, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
 import { exportOpinionPDF } from '@/lib/opinion-pdf';
@@ -635,7 +640,7 @@ export default function OpinionPage() {
   const [printTarget, setPrintTarget] = useState<any>(null);
   const [busy, setBusy] = useState('');
   const [toast, setToast] = useState('');
-  const searchRef = useRef<HTMLInputElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setPhotos(loadMap(PH_KEY));
@@ -703,7 +708,7 @@ export default function OpinionPage() {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchRef.current?.focus(); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchWrapRef.current?.querySelector('input')?.focus(); }
       if (e.key === 'Escape') { if (zoom) setZoom(''); else if (open) setOpen(false); }
     };
     window.addEventListener('keydown', h);
@@ -819,30 +824,33 @@ export default function OpinionPage() {
 
   return (
     <div className="docsRoot partsRoot">
+      <PageHeader
+        backHref="/docs"
+        backLabel="각종서류"
+        maxWidth={1400}
+        eyebrow="부품 교체주기 · 점검 포인트 · 내 사진"
+        title="소견서"
+      />
       <main className="main partsMain">
-        <div className="phead">
-          <div>
-            <button className="back" onClick={() => { window.location.href = '/docs'; }}>‹ 각종서류</button>
-            <h1>소견서</h1>
-            <p>부품의 교체주기 · 점검 포인트를 확인하고, <b>부품 사진 2장</b>과 소견을 적어 저장한 뒤 A4로 출력합니다.</p>
+        <div className="op-tools">
+          <div className="op-search" ref={searchWrapRef}>
+            <SearchBar value={q} onChange={setQ}
+              placeholder="부품명 · 영문 · 품번 (예: 인버터, BPC-TK11N)" />
           </div>
-          <div className="phead-r">
-            <label className="pinp">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <circle cx="11" cy="11" r="7" /><path d="m20 20-3.6-3.6" />
-              </svg>
-              <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)}
-                placeholder="부품명 · 영문 · 품번 (예: 인버터, BPC-TK11N)" />
-            </label>
-            <div className="pseg" role="tablist" aria-label="기종">
-              {(['elevator', 'escalator'] as const).map((k) => (
-                <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''}
-                  onClick={() => { setKind(k); setSec(''); setSel(null); setOpen(false); }}>
-                  {KIND[k].short}
-                </button>
-              ))}
-            </div>
-          </div>
+          <FilterChips
+            ariaLabel="기종"
+            value={kind}
+            onChange={(k) => {
+              setKind(k as 'elevator' | 'escalator'); setSec(''); setSel(null); setOpen(false);
+            }}
+            options={[
+              { key: 'elevator', label: KIND.elevator.short, dot: LFH.accent },
+              { key: 'escalator', label: KIND.escalator.short, dot: LFH.warn },
+            ]}
+          />
+          <span className="sp" />
+          <UiButton variant="tonal" height={34} onClick={() => print()} disabled={!current || !!busy}>PDF 출력</UiButton>
+          <UiButton variant="primary" height={34} onClick={save} disabled={!current || !!busy}>{busy || '소견서 저장'}</UiButton>
         </div>
 
         {/* 현장 · 작성 정보 — 소견서 머리말 */}
@@ -852,9 +860,6 @@ export default function OpinionPage() {
           <label><span>호기</span><input value={head.ho} onChange={(e) => setHeadField('ho', e.target.value)} placeholder="1" inputMode="numeric" /></label>
           <label><span>작성자</span><input value={head.author} onChange={(e) => setHeadField('author', e.target.value)} placeholder="이름" /></label>
           <label><span>작성일</span><input type="date" value={head.date} onChange={(e) => setHeadField('date', e.target.value)} /></label>
-          <span className="sp" />
-          <button className="btn ghost sm" onClick={() => print()} disabled={!current || !!busy}>PDF 출력</button>
-          <button className="btn pri sm" onClick={save} disabled={!current || !!busy}>{busy || '소견서 저장'}</button>
         </div>
 
         <div className={'partsGrid' + (open ? ' open' : '')}>

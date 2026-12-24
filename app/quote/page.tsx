@@ -5,6 +5,11 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import FilterChips from '@/components/ui/FilterChips';
+import SearchBar from '@/components/ui/SearchBar';
+import UiButton from '@/components/ui/UiButton';
+import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import QuoteDocV2 from './quote-doc-v2';
 
 
@@ -547,19 +552,18 @@ ${docHTML}
 
     return (
     <>
-      <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 120 }}>
+      <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
         <style>{`
           .qv4-table { display: block; }
           .qv4-cards { display: none; }
           .qv4-row td { transition: background .12s; }
-          .qv4-row:hover td { background: #f8f9fb; }
+          .qv4-row:hover td { background: var(--lf-surface-2); }
           .qv4-del { opacity: 0; transition: opacity .12s; }
           .qv4-row:hover .qv4-del { opacity: 1; }
           @media (max-width: 760px) {
             .qv4-table { display: none; }
             .qv4-cards { display: block; }
-            .qv4-sum { flex-wrap: wrap; row-gap: 14px; }
-            .qv4-sum > div { flex: 1 1 40%; }
+            .qv4-sum { grid-template-columns: 1fr 1fr !important; }
             .qv4-pad { padding-left: 16px !important; padding-right: 16px !important; }
           }
         `}</style>
@@ -583,52 +587,55 @@ ${docHTML}
             (!kw || (q.title || '').includes(kw) || (q.team_id || '').includes(kw)));
           const DOT: Record<string, string> = { '승인': '#16a34a', '반려': '#dc2626', '승인대기': '#d97706' };
           const status = (st: string) => (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: C.inkSoft, whiteSpace: 'nowrap' }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: DOT[st] || C.inkFaint }} />{st}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: LF.textSoft, whiteSpace: 'nowrap' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: DOT[st] || LF.faint }} />{st}
             </span>
           );
           const subState = (q: any) => q.status !== '승인' ? null : (
-            <span style={{ fontSize: 12, color: C.inkFaint, whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: 12, color: LF.faint, whiteSpace: 'nowrap' }}>
               {q.payment_confirmed ? '결제완료' : q.invoice_issued ? '계산서 발행' : '계산서 미발행'}
             </span>
           );
           const splitTitle = (t: string) => { const m = (t || '').match(/^\[(.+?)\]\s*(.*)$/); return m ? { site: m[1], name: m[2] } : { site: '', name: t || '' }; };
-          const navBtn: React.CSSProperties = { width: 32, height: 32, borderRadius: 8, border: 'none', background: 'transparent', color: C.inkDim, fontSize: 18, cursor: 'pointer', lineHeight: 1 };
+          const navBtn: React.CSSProperties = { width: 32, height: 32, borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontSize: 16, fontWeight: 800, cursor: 'pointer', lineHeight: 1 };
           const stat = (label: string, value: string, unit: string, color?: string) => (
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12.5, color: C.inkFaint, marginBottom: 4 }}>{label}</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: color || C.ink, letterSpacing: -0.4, whiteSpace: 'nowrap' }}>
-                {value}<span style={{ fontSize: 13, color: C.inkFaint, fontWeight: 500, marginLeft: 2 }}>{unit}</span>
+            <div style={{ minWidth: 0, background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 12, padding: '12px 14px' }}>
+              <div style={{ fontSize: 12, color: LF.muted, fontWeight: 600, marginBottom: 4 }}>{label}</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: color || LF.text, letterSpacing: -0.4, whiteSpace: 'nowrap' }}>
+                {value}<span style={{ fontSize: 12.5, color: LF.faint, fontWeight: 500, marginLeft: 2 }}>{unit}</span>
               </div>
             </div>
           );
           return (
-            <main className="qv4-pad" style={{ padding: '28px 32px 40px', maxWidth: 1080 }}>
-              {/* 제목 줄 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24, flexWrap: 'wrap' }}>
-                <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, letterSpacing: -0.4 }}>견적서</h1>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginLeft: 8 }}>
-                  <button style={navBtn} onClick={() => moveMonth(-1)}>‹</button>
-                  <span style={{ fontSize: 15, fontWeight: 600, color: C.inkSoft, minWidth: 92, textAlign: 'center' }}>
-                    {filterMonth ? `${fy}년 ${fm}월` : '전체 기간'}
-                  </span>
-                  <button style={{ ...navBtn, opacity: filterMonth >= nowYm ? 0.3 : 1 }} disabled={filterMonth >= nowYm} onClick={() => moveMonth(1)}>›</button>
-                  <button onClick={() => setFilterMonth(filterMonth ? '' : nowYm)} style={{ background: 'none', border: 'none', color: C.inkFaint, fontSize: 12.5, cursor: 'pointer', marginLeft: 4 }}>
-                    {filterMonth ? '전체 보기' : '이번 달'}
-                  </button>
-                </div>
-                <div style={{ flex: 1 }} />
-                {isAdmin && (
-                  <button onClick={() => setTab('company')} style={{ background: 'none', border: 'none', color: C.inkDim, fontSize: 13, cursor: 'pointer' }}>회사정보 설정</button>
-                )}
-                <button onClick={() => { resetCreateForm(); setShowCreate(true); }} style={{
-                  height: 38, padding: '0 16px', borderRadius: 10, border: 'none', background: C.ink, color: '#fff',
-                  fontWeight: 700, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap',
-                }}>새 견적서</button>
+            <>
+            <PageHeader
+              maxWidth={1080}
+              eyebrow={filterMonth ? `${fy}년 ${fm}월` : '전체 기간'}
+              title="견적서"
+              right={
+                <>
+                  {isAdmin && (
+                    <UiButton variant="ghost" height={34} onClick={() => setTab('company')}>회사정보 설정</UiButton>
+                  )}
+                  <UiButton variant="primary" height={34} onClick={() => { resetCreateForm(); setShowCreate(true); }}>+ 새 견적서</UiButton>
+                </>
+              }
+            />
+            <main className="qv4-pad" style={{ padding: '16px 16px 40px', maxWidth: 1080, margin: '0 auto' }}>
+              {/* 월 이동 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 14 }}>
+                <button style={navBtn} onClick={() => moveMonth(-1)} aria-label="이전 달">‹</button>
+                <span style={{ fontSize: 14, fontWeight: 700, color: LF.text, minWidth: 92, textAlign: 'center' }}>
+                  {filterMonth ? `${fy}년 ${fm}월` : '전체 기간'}
+                </span>
+                <button style={{ ...navBtn, opacity: filterMonth >= nowYm ? 0.3 : 1 }} disabled={filterMonth >= nowYm} onClick={() => moveMonth(1)} aria-label="다음 달">›</button>
+                <button onClick={() => setFilterMonth(filterMonth ? '' : nowYm)} style={{ height: 32, padding: '0 10px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', marginLeft: 4 }}>
+                  {filterMonth ? '이번 달' : '전체 보기'}
+                </button>
               </div>
 
-              {/* 요약 */}
-              <div className="qv4-sum" style={{ display: 'flex', gap: 40, padding: '0 2px 24px', borderBottom: `1px solid ${C.line}`, marginBottom: 20 }}>
+              {/* 요약 4칸 */}
+              <div className="qv4-sum" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, marginBottom: 16 }}>
                 {stat('견적 합계', won(sum(quotes)), '원')}
                 {stat('승인', won(sum(ok)), '원')}
                 {stat('승인 대기', String(pend.length), '건', pend.length ? '#d97706' : undefined)}
@@ -636,58 +643,56 @@ ${docHTML}
               </div>
 
               {/* 필터 + 검색 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 12, flexWrap: 'wrap' }}>
-                {FILTERS.map(([k, n]) => {
-                  const on = qStatus === k;
-                  return (
-                    <button key={k} onClick={() => setQStatus(k)} style={{
-                      height: 32, padding: '0 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: 13,
-                      background: on ? C.line : 'transparent', color: on ? C.ink : C.inkDim, fontWeight: on ? 700 : 500,
-                    }}>
-                      {k}<span style={{ marginLeft: 5, color: C.inkFaint, fontWeight: 500 }}>{n}</span>
-                    </button>
-                  );
-                })}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                <FilterChips
+                  ariaLabel="견적 상태 필터"
+                  value={qStatus}
+                  onChange={setQStatus}
+                  options={FILTERS.map(([k, n]) => ({ key: k, label: k, count: n }))}
+                />
                 <div style={{ flex: 1 }} />
                 {isAdmin && (
-                  <select value={filterTeam} onChange={e => setFilterTeam(e.target.value)} style={{ height: 34, padding: '0 8px', borderRadius: 8, border: `1px solid ${C.line}`, background: '#fff', fontSize: 13, color: C.inkSoft }}>
+                  <select className="lf-select" value={filterTeam} onChange={e => setFilterTeam(e.target.value)} aria-label="팀 필터"
+                    style={{ ...lfSelectStyle, height: 40 }}>
                     <option value="all">전체 팀</option>
                     {teams.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
                   </select>
                 )}
-                <input value={qSearch} onChange={e => setQSearch(e.target.value)} placeholder="검색"
-                  style={{ height: 34, width: 180, maxWidth: '100%', padding: '0 12px', borderRadius: 8, border: `1px solid ${C.line}`, background: '#fff', fontSize: 13, outline: 'none' }} />
+                <div style={{ flex: '0 1 240px', minWidth: 0 }}>
+                  <SearchBar value={qSearch} onChange={setQSearch} placeholder="공사명 · 팀 검색"
+                    inputStyle={{ height: 40, borderRadius: 10, fontSize: 13.5 }} />
+                </div>
               </div>
 
               {shown.length === 0 && (
-                <div style={{ padding: '72px 16px', textAlign: 'center', color: C.inkFaint, fontSize: 13.5 }}>
+                <div style={{ padding: '72px 16px', textAlign: 'center', color: LF.faint, fontSize: 13.5 }}>
                   {quotes.length === 0 ? '등록된 견적서가 없습니다' : '조건에 맞는 견적서가 없습니다'}
                 </div>
               )}
 
               {/* PC: 표 */}
               {shown.length > 0 && (
-                <div className="qv4-table" style={{ background: '#fff', border: `1px solid ${C.line}`, borderRadius: 12, overflow: 'hidden' }}>
+                <div className="qv4-table" style={{ background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14, overflow: 'hidden' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
                     <thead>
                       <tr>
                         {[['공사명', 'left'], ['팀', 'left'], ['일자', 'left'], ['상태', 'left'], ['금액', 'right'], ['', 'right']].map(([h, al], i) => (
-                          <th key={i} style={{ padding: '11px 18px', textAlign: al as any, fontSize: 12, fontWeight: 600, color: C.inkFaint, borderBottom: `1px solid ${C.line}`, whiteSpace: 'nowrap' }}>{h}</th>
+                          <th key={i} style={{ padding: '11px 18px', textAlign: al as any, fontSize: 12, fontWeight: 600, color: LF.muted, borderBottom: `1px solid ${LF.border}`, whiteSpace: 'nowrap' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {shown.map((q: any, i: number) => {
                         const t = splitTitle(q.title);
-                        const bd = i === shown.length - 1 ? 'none' : `1px solid ${C.bg}`;
+                        const bd = i === shown.length - 1 ? 'none' : `1px solid ${LF.border}`;
                         return (
                           <tr key={q.id} className="qv4-row" onClick={() => setSelectedQuote(q)} style={{ cursor: 'pointer' }}>
                             <td style={{ padding: '14px 18px', borderBottom: bd }}>
-                              <div style={{ fontWeight: 600, color: C.ink }}>{t.name}</div>
-                              {t.site && <div style={{ fontSize: 12.5, color: C.inkFaint, marginTop: 2 }}>{t.site}</div>}
+                              <div style={{ fontWeight: 600, color: LF.text }}>{t.name}</div>
+                              {t.site && <div style={{ fontSize: 12.5, color: LF.faint, marginTop: 2 }}>{t.site}</div>}
                             </td>
-                            <td style={{ padding: '14px 18px', borderBottom: bd, color: C.inkDim, whiteSpace: 'nowrap' }}>{q.team_id || '-'}</td>
-                            <td style={{ padding: '14px 18px', borderBottom: bd, color: C.inkDim, whiteSpace: 'nowrap' }}>{fmtDate(q.created_at)}</td>
+                            <td style={{ padding: '14px 18px', borderBottom: bd, color: LF.muted, whiteSpace: 'nowrap' }}>{q.team_id || '-'}</td>
+                            <td style={{ padding: '14px 18px', borderBottom: bd, color: LF.muted, whiteSpace: 'nowrap' }}>{fmtDate(q.created_at)}</td>
                             <td style={{ padding: '14px 18px', borderBottom: bd }}>
                               {status(q.status)}
                               <div style={{ marginTop: 2, paddingLeft: 13 }}>{subState(q)}</div>
@@ -695,7 +700,7 @@ ${docHTML}
                             <td style={{ padding: '14px 18px', borderBottom: bd, textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(q.amount)}원</td>
                             <td style={{ padding: '14px 12px', borderBottom: bd, textAlign: 'right', width: 48 }}>
                               {canEdit(q) && (
-                                <button className="qv4-del" onClick={(e) => handleDeleteQuote(q, e)} style={{ background: 'none', border: 'none', color: C.inkFaint, fontSize: 12, cursor: 'pointer' }}>삭제</button>
+                                <button className="qv4-del" onClick={(e) => handleDeleteQuote(q, e)} style={{ background: 'none', border: 'none', color: LF.faint, fontSize: 12, cursor: 'pointer' }}>삭제</button>
                               )}
                             </td>
                           </tr>
@@ -708,16 +713,16 @@ ${docHTML}
 
               {/* 모바일: 리스트 */}
               {shown.length > 0 && (
-                <div className="qv4-cards" style={{ background: '#fff', border: `1px solid ${C.line}`, borderRadius: 12, overflow: 'hidden' }}>
+                <div className="qv4-cards" style={{ background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14, overflow: 'hidden' }}>
                   {shown.map((q: any, i: number) => {
                     const t = splitTitle(q.title);
                     return (
-                      <div key={q.id} onClick={() => setSelectedQuote(q)} style={{ padding: '14px 16px', borderTop: i ? `1px solid ${C.bg}` : 'none', cursor: 'pointer' }}>
+                      <div key={q.id} onClick={() => setSelectedQuote(q)} style={{ padding: '14px 16px', borderTop: i ? `1px solid ${LF.border}` : 'none', cursor: 'pointer' }}>
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                          <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 14.5, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</div>
+                          <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 14.5, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</div>
                           <div style={{ fontWeight: 700, fontSize: 14.5, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(q.amount)}원</div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12.5, color: C.inkFaint }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12.5, color: LF.faint }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                             {[t.site, q.team_id, fmtDate(q.created_at)].filter(Boolean).join(' · ')}
                           </span>
@@ -729,6 +734,7 @@ ${docHTML}
                 </div>
               )}
             </main>
+            </>
           );
         })()}
 

@@ -3,7 +3,7 @@
    - 화면은 각종서류(.docsRoot) 톤을 그대로 쓴다: .card / .fd / .btn / .ed / .ed-pv
    - A4 안내문(.sc-page)은 794×1123 고정, 미리보기·PDF가 같은 DOM을 쓴다
    ============================================================================ */
-.scRoot {--steel: #2b3b55; --steel-soft: #eef1f6; --warn: #b0602c; --warn-soft: #fbf0e6; --ok: #0b7a5c;
+.scRoot {--steel: var(--lf-accent-deep); --steel-soft: var(--lf-accent-soft); --warn: var(--lf-warn); --warn-soft: #fbf0e6; --ok: var(--lf-ok);
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;}
 .scRoot .sc-main {max-width: 1180px;}
 .scRoot .editor-main.sc-main {max-width: 1400px;}
@@ -29,7 +29,7 @@
 .scRoot .sc-co-fg {grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 1fr 1fr;}
 
 .scRoot .sc-costrip {display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin-bottom: 14px;
-  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;}
+  background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px;}
 .scRoot .sc-costrip:hover {border-color: #cfd4dc;}
 .scRoot .sc-costrip img {height: 30px; max-width: 110px; object-fit: contain; flex: none;}
 .scRoot .sc-costrip .nl {font-family: var(--mono); font-size: 10px; color: #a2a8b2; border: 1px dashed #d5dae2; border-radius: 6px; padding: 7px 9px;}
@@ -40,14 +40,14 @@
 
 /* ── 요약 ───────────────────────────────────────────── */
 .scRoot .sc-stats {display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 10px; margin: 0 0 18px;}
-.scRoot .sc-stats > div {background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0;}
+.scRoot .sc-stats > div {background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 11px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0;}
 .scRoot .sc-stats span {font-size: 11.5px; font-weight: 700; color: var(--ink3);}
 .scRoot .sc-stats b {font-size: 21px; font-weight: 800; letter-spacing: -.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .scRoot .sc-stats b.sm {font-size: 17px; letter-spacing: -.3px; padding-top: 3px;}
 .scRoot .sc-stats em {font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--ink3); margin-left: 2px;}
 
 /* ── 목록 ───────────────────────────────────────────── */
-.scRoot .sc-list {background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;}
+.scRoot .sc-list {background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;}
 .scRoot .sc-row {display: grid; grid-template-columns: 82px 150px minmax(0, 1fr) 54px auto; gap: 16px; align-items: center;
   padding: 13px 16px; border-top: 1px solid var(--line2); cursor: pointer; transition: background .12s;}
 .scRoot .sc-row:first-child {border-top: 0;}
