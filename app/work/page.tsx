@@ -10,6 +10,46 @@ import UiCard from "@/components/ui/UiCard";
 import UiButton from "@/components/ui/UiButton";
 import { LF, LFH } from "@/lib/ui-tokens";
 
+// ── 작업 홈 전용 아이콘 (lib/theme 에 없는 것만) ─────
+const LIcon = {
+  plus: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  ),
+  check: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12.5l4.5 4.5L19 7" />
+    </svg>
+  ),
+  search: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20l-4.3-4.3" />
+    </svg>
+  ),
+  mapPin: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 21s7-6.1 7-11.5A7 7 0 005 9.5C5 14.9 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </svg>
+  ),
+  quote: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 13h6M8 17h4" />
+    </svg>
+  ),
+  doc: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 11h8M8 14.5h5" />
+    </svg>
+  ),
+};
+
 // ── 도넛 차트 ───────────────────────────
 function Donut({
   pct,
@@ -30,7 +70,7 @@ function Donut({
   const cir = 2 * Math.PI * r;
   const offset = cir - (Math.min(100, Math.max(0, pct)) / 100) * cir;
   return (
-    <div style={{ position: "relative", width: size, height: size }}>
+    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
       <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={bg} strokeWidth={stroke} />
         <circle
@@ -77,101 +117,88 @@ function ProgressHero({
   const total = completedToday + openFaults;
   const pct = total === 0 ? 0 : Math.round((completedToday / total) * 100);
   return (
-    <div
-      style={{
-        background: `linear-gradient(135deg, ${LFH.accentDeep} 0%, ${LFH.accent} 100%)`,
-        borderRadius: 14,
-        padding: "18px 20px",
-        color: "#fff",
-        display: "flex",
-        alignItems: "center",
-        gap: 18,
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage: "radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)",
-          backgroundSize: "10px 10px",
-          opacity: 0.6,
-        }}
-      />
-      <Donut pct={pct} size={94} stroke={8} color="#fff" bg="rgba(255,255,255,0.15)">
-        <div style={{ fontSize: 22, fontWeight: 800, fontFamily: C.mono, color: "#fff", lineHeight: 1 }}>{pct}%</div>
-        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.7)", fontWeight: 600, marginTop: 2 }}>완료율</div>
+    <div className="lfw-hero-card">
+      <div className="lfw-hero-dots" aria-hidden />
+      <Donut pct={pct} size={82} stroke={7} color="#fff" bg="rgba(255,255,255,0.18)">
+        <div style={{ fontSize: 20, fontWeight: 800, fontFamily: C.mono, color: "#fff", lineHeight: 1 }}>{pct}%</div>
+        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.72)", fontWeight: 600, marginTop: 2 }}>완료율</div>
       </Donut>
-      <div style={{ flex: 1, position: "relative" }}>
-        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontWeight: 700, letterSpacing: "1px", marginBottom: 6 }}>
-          오늘의 진행률
+      <div className="lfw-hero-mid">
+        <div className="lfw-hero-label">오늘의 진행률</div>
+        <div className="lfw-hero-line">
+          <span className="lfw-hero-pct">{pct}%</span>
+          <span className="lfw-hero-count">
+            완료 {completedToday}건 · 남음 {openFaults}건
+          </span>
         </div>
-        <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", lineHeight: 1.2, marginBottom: 8 }}>
-          {completedToday}건 완료
-          <br />
-          <span style={{ color: "rgba(255,255,255,0.7)", fontWeight: 600 }}>{openFaults}건 남음</span>
+      </div>
+      <div className="lfw-hero-tiles">
+        <div className="lfw-hero-tile">
+          <span>긴급</span>
+          <b>{urgent}</b>
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
-          <div style={{ padding: "3px 8px", borderRadius: 4, background: "rgba(255,255,255,0.15)", fontSize: 10, fontWeight: 700, fontFamily: C.mono }}>
-            긴급 {urgent}
-          </div>
-          <div style={{ padding: "3px 8px", borderRadius: 4, background: "rgba(255,255,255,0.15)", fontSize: 10, fontWeight: 700, fontFamily: C.mono }}>
-            초과 {overdue}
-          </div>
+        <div className="lfw-hero-tile">
+          <span>초과</span>
+          <b>{overdue}</b>
         </div>
       </div>
     </div>
   );
 }
 
-// ── KPI 미니 카드 ───────────────────────
-function MiniKpi({
+// ── KPI 카드 (가짜 분모·진행바 없이 실제 숫자만) ───────
+function KpiCard({
   label,
   value,
-  max,
+  unit = "건",
+  sub,
   color,
   icon,
-  unit = "건",
 }: {
   label: string;
   value: number;
-  max: number;
+  unit?: string;
+  sub: string;
   color: string;
   icon: (s: number) => React.ReactNode;
-  unit?: string;
 }) {
-  const pct = Math.min(100, (value / max) * 100);
   return (
-    <UiCard padding="12px 12px 14px">
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+    <UiCard padding="14px 16px">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
         <div
           style={{
-            width: 22,
-            height: 22,
-            borderRadius: 6,
-            background: `${color}15`,
+            width: 28,
+            height: 28,
+            borderRadius: 8,
+            background: `${color}14`,
             color,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
+            flexShrink: 0,
           }}
         >
-          {icon(12)}
+          {icon(15)}
         </div>
-        <span style={{ fontSize: 11.5, color: LF.muted, fontWeight: 700 }}>{label}</span>
+        <span style={{ fontSize: 12.5, color: LF.muted, fontWeight: 700 }}>{label}</span>
       </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 3, marginBottom: 8 }}>
-        <span style={{ fontSize: 24, fontWeight: 800, color: LF.text, fontFamily: C.mono, letterSpacing: "-1px", lineHeight: 1 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginBottom: 8 }}>
+        <span style={{ fontSize: 28, fontWeight: 800, color: LF.text, fontFamily: C.mono, letterSpacing: "-1px", lineHeight: 1 }}>
           {value}
         </span>
-        <span style={{ fontSize: 10.5, color: LF.faint, fontWeight: 600 }}>
-          / {max}
-          {unit}
-        </span>
+        <span style={{ fontSize: 11.5, color: LF.faint, fontWeight: 600 }}>{unit}</span>
       </div>
-      <div style={{ height: 3, background: `${color}18`, borderRadius: 2, overflow: "hidden" }}>
-        <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 2 }} />
+      <div
+        style={{
+          borderTop: `1px solid ${LF.border}`,
+          paddingTop: 8,
+          fontSize: 11.5,
+          color: LF.muted,
+          fontWeight: 600,
+          lineHeight: 1.4,
+        }}
+      >
+        {sub}
       </div>
     </UiCard>
   );
@@ -295,19 +322,32 @@ function InspectItemRow({ i, onClick }: { i: any; onClick: () => void }) {
   const overdue = d < 0;
   const imminent = d >= 0 && d <= 3;
   const color = overdue ? C.red : imminent ? C.amber : C.primary;
-  const pct = overdue ? 100 : Math.max(10, 100 - (d / 30) * 100);
+  const badgeText = overdue ? `D+${Math.abs(d)}` : `D-${d}`;
 
   return (
     <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
       <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-        <Donut pct={pct} size={48} stroke={5} color={color} bg={LF.border}>
-          <div style={{ fontSize: 9, fontWeight: 700, color, fontFamily: C.mono, lineHeight: 1 }}>
-            {overdue ? "초과" : "D-"}
-          </div>
-          <div style={{ fontSize: 13, fontWeight: 800, color, fontFamily: C.mono, lineHeight: 1, marginTop: 1 }}>
-            {overdue ? `+${Math.abs(d)}` : d}
-          </div>
-        </Donut>
+        <span
+          style={{
+            flexShrink: 0,
+            width: 46,
+            height: 46,
+            borderRadius: "50%",
+            border: `3px solid ${color}`,
+            background: `${color}0d`,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: C.mono,
+            fontSize: badgeText.length > 4 ? 10.5 : 12,
+            fontWeight: 800,
+            letterSpacing: "-0.4px",
+            lineHeight: 1,
+          }}
+        >
+          {badgeText}
+        </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 3 }}>{siteName}</div>
           <div style={{ fontSize: 12, fontWeight: 500, color: LF.muted, display: "flex", alignItems: "center", gap: 5 }}>
@@ -497,11 +537,28 @@ export default function WorkPage() {
     const created = pick(f, ["created_at"], new Date().toISOString());
     return (Date.now() - new Date(created).getTime()) / 3600000 >= 2;
   }).length;
+  const waitingFaultCount = faults.filter((f) => pick(f, ["status"], "접수대기") === "접수대기").length;
   const overdueInspectCount = inspects.filter((i) => dDay(pick(i, ["applc_en_dt"], "20990101")) < 0).length;
   const imminentInspectCount = inspects.filter((i) => {
     const d = dDay(pick(i, ["applc_en_dt"], "20990101"));
     return d >= 0 && d <= 3;
   }).length;
+
+  // 자재 상태별 건수 (기존 status 값만 사용)
+  const MATERIAL_STEP_ORDER = ["접수", "수령", "교체완료"];
+  const materialCounts: Record<string, number> = {};
+  materials.forEach((m) => {
+    const s = String(pick(m, ["status"], "접수"));
+    materialCounts[s] = (materialCounts[s] ?? 0) + 1;
+  });
+  const materialBreakdown = Object.keys(materialCounts)
+    .sort((a, b) => {
+      const ia = MATERIAL_STEP_ORDER.indexOf(a);
+      const ib = MATERIAL_STEP_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    })
+    .map((s) => `${s} ${materialCounts[s]}`)
+    .join(" · ");
 
   const userName = pick(userRaw, ["name", "user_name", "full_name", "username"], "이름없음");
   const companyName = pick(userRaw, ["company_display_name", "company_name", "company", "corp_name"], "-");
@@ -515,10 +572,24 @@ export default function WorkPage() {
     .join(" · ");
   const headerTitle = userName && userName !== "이름없음" ? `${userName}님 작업 홈` : "작업 홈";
 
+  const quickActions: { label: string; sub: string; href: string; icon: React.ReactNode; color: string; pri?: boolean }[] = [
+    { label: "고장 신고", sub: "현장 즉시 접수", href: "/fault", icon: LIcon.plus(18), color: C.primary, pri: true },
+    { label: "검사 조회", sub: "임박·초과 검사 확인", href: "/inspect", icon: Icon.clipboard(16), color: C.amber },
+    { label: "자재 신청", sub: "필요 자재 요청", href: "/material", icon: Icon.box(16), color: C.purple },
+    { label: "각종서류", sub: "소견서 · 사진철", href: "/docs", icon: Icon.fileText(16), color: C.primary },
+  ];
+
+  const quickTools: { label: string; sub: string; href: string; icon: React.ReactNode; color: string }[] = [
+    { label: "점검 지도", sub: "현장 점검 지도", href: "/inspection", icon: LIcon.mapPin(16), color: C.primary },
+    { label: "견적서", sub: "견적 작성·승인", href: "/quote", icon: LIcon.quote(16), color: C.green },
+    { label: "소견서", sub: "사전통보 보고서", href: "/docs/opinion", icon: LIcon.doc(16), color: C.purple },
+    { label: "에러검색", sub: "에러코드 검색", href: "/error-search", icon: LIcon.search(16), color: C.amber },
+  ];
+
   return (
     <div style={{ minHeight: "100vh", background: LF.bg, color: LF.text, paddingBottom: 120 }}>
       <PageHeader
-        maxWidth={920}
+        maxWidth={1160}
         eyebrow={headerEyebrow}
         title={headerTitle}
         right={
@@ -528,7 +599,7 @@ export default function WorkPage() {
               height={34}
               aria-label="설정"
               title="설정"
-              onClick={() => router.push('/settings')}
+              onClick={() => router.push("/settings")}
               icon={Icon.settings(16)}
             />
             <UiButton
@@ -544,57 +615,157 @@ export default function WorkPage() {
         }
       />
 
-      <div style={{ maxWidth: 920, margin: "0 auto" }}>
-        <div style={{ padding: "14px 16px 12px" }}>
-          <ProgressHero
-            completedToday={completedToday}
-            openFaults={faults.length}
-            urgent={urgentCount}
-            overdue={overdueInspectCount}
-          />
-        </div>
-
-        <div style={{ padding: "0 16px 12px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-          <MiniKpi label="긴급 고장" value={urgentCount} max={5} color={C.red} icon={Icon.alert} />
-          <MiniKpi label="임박 검사" value={imminentInspectCount} max={10} color={C.amber} icon={Icon.clock} />
-          <MiniKpi label="자재 대기" value={materials.length} max={8} color={C.purple} icon={Icon.box} />
-          <MiniKpi label="담당 현장" value={activeSites} max={20} color={C.primary} icon={Icon.building} />
-        </div>
-
-        <div
-          style={{
-            padding: "0 16px 8px",
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-            gap: "0 16px",
-            alignItems: "start",
-          }}
-        >
-          <div>
-            <SectionTitle title="고장접수" count={faults.length} onMore={() => router.push("/fault")} />
-            {faults.length === 0 ? (
-              <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>처리할 고장이 없습니다</p>
-            ) : (
-              faults.slice(0, 3).map((f, idx) => <FaultItemRow key={f.id ?? idx} f={f} onClick={() => router.push("/fault")} />)
-            )}
+      <div className="lfw-wrap">
+        <div className="lfw-grid">
+          {/* ── 히어로: 오늘의 진행률 ── */}
+          <div className="lfw-hero">
+            <ProgressHero
+              completedToday={completedToday}
+              openFaults={faults.length}
+              urgent={urgentCount}
+              overdue={overdueInspectCount}
+            />
           </div>
 
-          <div>
-            <SectionTitle title="검사관련" count={inspects.length} onMore={() => router.push("/inspect")} />
-            {inspects.length === 0 ? (
-              <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>임박한 검사가 없습니다</p>
-            ) : (
-              inspects.slice(0, 3).map((i, idx) => <InspectItemRow key={i.id ?? idx} i={i} onClick={() => router.push("/inspect")} />)
-            )}
+          {/* ── 빠른 실행 2×2 ── */}
+          <div className="lfw-quick">
+            {quickActions.map((a) => (
+              <button
+                key={a.href}
+                type="button"
+                className={"lfw-qa" + (a.pri ? " pri" : "")}
+                onClick={() => router.push(a.href)}
+              >
+                <span
+                  className="lfw-qa-ic"
+                  style={a.pri ? undefined : { background: `${a.color}14`, color: a.color }}
+                >
+                  {a.icon}
+                </span>
+                <span className="lfw-qa-tx">
+                  <span className="lfw-qa-t">{a.label}</span>
+                  <span className="lfw-qa-s">{a.sub}</span>
+                </span>
+                <span className="lfw-qa-arrow">{Icon.chevronRight(16)}</span>
+              </button>
+            ))}
           </div>
 
-          <div>
-            <SectionTitle title="자재신청" count={materials.length} onMore={() => router.push("/material")} />
-            {materials.length === 0 ? (
-              <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>신청 중인 자재가 없습니다</p>
-            ) : (
-              materials.slice(0, 3).map((m, idx) => <MaterialItemRow key={m.id ?? idx} m={m} onClick={() => router.push("/material")} />)
-            )}
+          {/* ── KPI 4 카드 ── */}
+          <div className="lfw-kpi">
+            <KpiCard
+              label="긴급 고장"
+              value={urgentCount}
+              unit="건"
+              sub={`긴급 ${urgentCount}건 · 접수대기 ${waitingFaultCount}`}
+              color={C.red}
+              icon={Icon.alert}
+            />
+            <KpiCard
+              label="임박 검사"
+              value={imminentInspectCount}
+              unit="건"
+              sub={`임박 ${imminentInspectCount}건 · 초과 ${overdueInspectCount}건`}
+              color={C.amber}
+              icon={Icon.clock}
+            />
+            <KpiCard
+              label="자재 대기"
+              value={materials.length}
+              unit="건"
+              sub={materialBreakdown || "신청 중인 자재 없음"}
+              color={C.purple}
+              icon={Icon.box}
+            />
+            <KpiCard
+              label="담당 현장"
+              value={activeSites}
+              unit="곳"
+              sub={teamName && teamName !== "-" ? `${teamName} · 담당 ${activeSites}곳` : `담당 ${activeSites}곳`}
+              color={C.primary}
+              icon={Icon.building}
+            />
+          </div>
+
+          {/* ── 왼쪽: 우선 처리 ── */}
+          <div className="lfw-col lfw-left">
+            <section>
+              <SectionTitle title="고장접수" count={faults.length} onMore={() => router.push("/fault")} />
+              {faults.length === 0 ? (
+                <div className="lfw-empty-ok">
+                  <span className="lfw-empty-ic">{LIcon.check(14)}</span>
+                  <span className="lfw-empty-t">현재 처리할 고장이 없어요</span>
+                  <span className="lfw-empty-s">새 고장이 접수되면 바로 표시돼요</span>
+                </div>
+              ) : (
+                faults.slice(0, 3).map((f, idx) => (
+                  <FaultItemRow key={f.id ?? idx} f={f} onClick={() => router.push("/fault")} />
+                ))
+              )}
+            </section>
+
+            <section>
+              <SectionTitle title="검사관련" count={inspects.length} onMore={() => router.push("/inspect")} />
+              {inspects.length === 0 ? (
+                <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>임박한 검사가 없습니다</p>
+              ) : (
+                <>
+                  {inspects.slice(0, 6).map((i, idx) => (
+                    <InspectItemRow key={i.id ?? idx} i={i} onClick={() => router.push("/inspect")} />
+                  ))}
+                  <div className="lfw-insp-foot">
+                    <div className="lfw-insp-sum">
+                      <span className="lfw-insp-dot" />
+                      <span style={{ color: overdueInspectCount > 0 ? LF.danger : LF.textSoft }}>
+                        기한 초과 {overdueInspectCount}건
+                      </span>
+                      <span style={{ color: LF.faint }}>·</span>
+                      <span style={{ color: imminentInspectCount > 0 ? LF.warn : LF.textSoft }}>
+                        3일 내 임박 {imminentInspectCount}건
+                      </span>
+                      <span className="lfw-insp-note">급한 순 6건 표시</span>
+                    </div>
+                    <button type="button" className="lfw-insp-link" onClick={() => router.push("/inspect")}>
+                      검사 관리 열기 ›
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
+
+          {/* ── 오른쪽: 자재 · 도구 ── */}
+          <div className="lfw-col lfw-right">
+            <section>
+              <SectionTitle title="자재신청" count={materials.length} onMore={() => router.push("/material")} />
+              {materials.length === 0 ? (
+                <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>신청 중인 자재가 없습니다</p>
+              ) : (
+                materials.slice(0, 3).map((m, idx) => (
+                  <MaterialItemRow key={m.id ?? idx} m={m} onClick={() => router.push("/material")} />
+                ))
+              )}
+            </section>
+
+            <section>
+              <div style={{ padding: "2px 4px 10px" }}>
+                <span style={{ fontSize: 15, fontWeight: 800, color: LF.text, letterSpacing: "-0.4px" }}>자주 쓰는 도구</span>
+              </div>
+              <div className="lfw-tools">
+                {quickTools.map((t) => (
+                  <button key={t.href} type="button" className="lfw-tool" onClick={() => router.push(t.href)}>
+                    <span className="lfw-tool-ic" style={{ background: `${t.color}14`, color: t.color }}>
+                      {t.icon}
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                      <span className="lfw-tool-t">{t.label}</span>
+                      <span className="lfw-tool-s">{t.sub}</span>
+                    </span>
+                    <span className="lfw-tool-arrow">{Icon.chevronRight(16)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
           </div>
         </div>
       </div>
