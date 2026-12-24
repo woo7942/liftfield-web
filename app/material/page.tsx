@@ -624,7 +624,7 @@ export default function MaterialPage() {
                   <tr
                     key={item.id}
                     className="cursor-pointer"
-                    style={{ transition: 'background 0.15s' }}
+                    style={{ transition: 'background 0.15s', borderBottom: `1px solid ${LF.border}` }}
                     onMouseEnter={e => (e.currentTarget.style.background = LF.surface2)}
                     onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
                     onClick={() => setDetailItem(item)}

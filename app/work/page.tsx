@@ -565,7 +565,7 @@ export default function WorkPage() {
           style={{
             padding: "0 16px 8px",
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
             gap: "0 16px",
             alignItems: "start",
           }}
