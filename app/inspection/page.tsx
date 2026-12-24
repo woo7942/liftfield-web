@@ -6,6 +6,11 @@ import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import InspectionSubtabs from '@/components/inspection-calendar/InspectionSubtabs';
+import PageHeader from '@/components/ui/PageHeader';
+import FilterChips from '@/components/ui/FilterChips';
+import SearchBar from '@/components/ui/SearchBar';
+import UiButton from '@/components/ui/UiButton';
+import { LF, LFH } from '@/lib/ui-tokens';
 
 interface UserInfo {
   uid: string;
@@ -773,151 +778,77 @@ export default function InspectionPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 130 }}>
-      {/* 상단 헤더 (메인화면 스타일) */}
-      <div style={{ padding: '24px 20px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            onClick={() => router.push('/work')}
-            style={{
-              width: 40, height: 40, borderRadius: 12, background: C.primary, color: '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: `0 4px 12px ${C.primary}44`, cursor: 'pointer', fontSize: 18,
-            }}
-          >
-            🗺️
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      {/* 상단 헤더 (통일 PageHeader) */}
+      <PageHeader
+        maxWidth={960}
+        eyebrow={userInfo?.companyDisplayName || '점검 현황'}
+        title="점검 지도"
+        right={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <button
+              type="button"
+              aria-label="이전 달"
+              onClick={prevMonth}
+              style={{ width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', color: LF.muted, fontSize: 18, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            >‹</button>
+            <span style={{ fontSize: 13, fontWeight: 800, color: LF.textSoft, whiteSpace: 'nowrap', padding: '0 4px' }}>
+              {year}년 {MONTHS[month - 1]}
+            </span>
+            <button
+              type="button"
+              aria-label="다음 달"
+              onClick={nextMonth}
+              style={{ width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', color: LF.muted, fontSize: 18, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            >›</button>
           </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: C.ink }}>점검 지도</div>
-            {userInfo?.companyDisplayName && (
-              <div style={{ fontSize: 11, color: C.inkDim, fontWeight: 600 }}>
-                🏢 {userInfo.companyDisplayName}
-              </div>
-            )}
-          </div>
-        </div>
+        }
+      />
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            onClick={prevMonth}
-            style={{ background: 'none', border: 'none', color: C.inkFaint, fontSize: 18, fontWeight: 800, padding: '0 4px', cursor: 'pointer' }}
-          >
-            ‹
-          </button>
-          <span style={{ fontSize: 13, fontWeight: 800, color: C.inkSoft }}>{year}년 {MONTHS[month - 1]}</span>
-          <button
-            onClick={nextMonth}
-            style={{ background: 'none', border: 'none', color: C.inkFaint, fontSize: 18, fontWeight: 800, padding: '0 4px', cursor: 'pointer' }}
-          >
-            ›
-          </button>
-        </div>
-      </div>
-
-      <div style={{ maxWidth: 960, margin: '0 auto', padding: '0 16px' }} className="space-y-4">
+      <div style={{ maxWidth: 960, margin: '0 auto', padding: '14px 16px 0' }} className="space-y-4">
         <InspectionSubtabs active="inspection" year={year} month={month} />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
-            <div
-              onClick={() => setShowOnlyIncomplete(false)}
-              style={{
-                background: !showOnlyIncomplete ? `${C.primary}12` : C.surface,
-                borderRadius: 12,
-                border: !showOnlyIncomplete ? `1px solid ${C.primary}50` : `1px solid ${C.line}`,
-                padding: '8px 14px',
-                fontSize: 13,
-                color: !showOnlyIncomplete ? C.primary : C.inkDim,
-                cursor: 'pointer',
-                fontWeight: !showOnlyIncomplete ? 700 : 400,
-                transition: 'all .15s ease',
-              }}
-            >
-              전체 <strong style={{ color: !showOnlyIncomplete ? C.primary : C.ink }}>{stats.total}</strong>호기
-            </div>
-            <div
-              onClick={() => setShowOnlyIncomplete(true)}
-              style={{
-                background: showOnlyIncomplete ? `${C.green}20` : `${C.green}12`,
-                borderRadius: 12,
-                border: showOnlyIncomplete ? `1px solid ${C.green}` : `1px solid ${C.green}30`,
-                padding: '8px 14px',
-                fontSize: 13,
-                color: C.green,
-                cursor: 'pointer',
-                fontWeight: showOnlyIncomplete ? 800 : 400,
-                transition: 'all .15s ease',
-              }}
-            >
-              완료 <strong>{stats.done}</strong>호기 ({rate}%)
-            </div>
-          </div>
+          <FilterChips
+            ariaLabel="점검 완료 여부"
+            value={showOnlyIncomplete ? 'done' : 'all'}
+            onChange={(k) => setShowOnlyIncomplete(k === 'done')}
+            options={[
+              { key: 'all', label: '전체', count: `${stats.total}호기` },
+              { key: 'done', label: '완료', count: `${stats.done}호기 (${rate}%)`, dot: LFH.ok },
+            ]}
+          />
 
           <div className="flex items-center gap-2 flex-wrap justify-end">
             {isAdmin && (
-              <div className="flex gap-2 overflow-x-auto">
-                {['전체', ...teams.map(t => t.name)].map(t => {
-                  const active = filterTeam === t;
-                  return (
-                    <button
-                      key={t}
-                      onClick={() => setFilterTeam(t)}
-                      style={{
-                        whiteSpace: 'nowrap', padding: '7px 12px', borderRadius: 10, fontSize: 12, fontWeight: 700,
-                        background: active ? C.primary : C.surface,
-                        color: active ? '#fff' : C.inkDim,
-                        border: active ? `1px solid ${C.primary}` : `1px solid ${C.line}`,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {t}
-                    </button>
-                  );
-                })}
-              </div>
+              <FilterChips
+                ariaLabel="팀 필터"
+                value={filterTeam}
+                onChange={(k) => setFilterTeam(k)}
+                options={['전체', ...teams.map(t => t.name)].map(t => ({ key: t, label: t }))}
+              />
             )}
 
-            <button
-              onClick={generateReport}
-              disabled={reportGenerating}
-              style={{
-                whiteSpace: 'nowrap', padding: '7px 12px', borderRadius: 10, fontSize: 12, fontWeight: 800,
-                background: C.ink, color: '#fff', border: 'none', cursor: 'pointer', opacity: reportGenerating ? 0.6 : 1,
-              }}
-            >
-              {reportGenerating ? '생성 중...' : `📄 ${month}월 특이사항 리포트`}
-            </button>
+            <UiButton size="sm" variant="primary" onClick={generateReport} disabled={reportGenerating}>
+              {reportGenerating ? '생성 중...' : `${month}월 특이사항 리포트`}
+            </UiButton>
           </div>
         </div>
 
-        <div style={{ position: 'relative', background: C.surface, borderRadius: 16, border: `1px solid ${C.line}`, overflow: 'hidden' }}>
+        <div style={{ position: 'relative', background: LF.surface, borderRadius: 14, border: `1px solid ${LF.border}`, overflow: 'hidden' }}>
           {/* 🔍 현장 검색 */}
           <div className="absolute top-3 left-3 right-3 z-20 sm:right-auto sm:w-80">
-            <div className="relative">
-              <input
-                type="text"
+            <div onFocus={() => setShowSearchResults(true)}>
+              <SearchBar
                 value={siteSearchQuery}
-                onChange={e => { setSiteSearchQuery(e.target.value); setShowSearchResults(true); }}
-                onFocus={() => setShowSearchResults(true)}
-                placeholder="🔍 현장명 또는 주소로 검색"
-                style={{
-                  width: '100%', background: C.surface, border: `1px solid ${C.line}`,
-                  boxShadow: '0 2px 10px rgba(0,0,0,.08)', borderRadius: 12, padding: '10px 16px',
-                  fontSize: 13, outline: 'none', color: C.ink,
-                }}
+                onChange={v => { setSiteSearchQuery(v); setShowSearchResults(true); }}
+                onClear={() => setShowSearchResults(false)}
+                placeholder="현장명 또는 주소로 검색"
+                inputStyle={{ boxShadow: '0 2px 10px rgba(0,0,0,.08)' }}
               />
-              {siteSearchQuery && (
-                <button
-                  onClick={() => { setSiteSearchQuery(''); setShowSearchResults(false); }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-sm"
-                  style={{ color: C.inkFaint, background: 'none', border: 'none', cursor: 'pointer' }}
-                >
-                  ✕
-                </button>
-              )}
             </div>
 
             {showSearchResults && siteSearchQuery.trim() && (
-              <div style={{ marginTop: 4, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.12)', maxHeight: 256, overflowY: 'auto' }}>
+              <div style={{ marginTop: 4, background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.12)', maxHeight: 256, overflowY: 'auto' }}>
                 {searchResults.length === 0 ? (
                   <p style={{ fontSize: 12, color: C.inkFaint, padding: '12px 16px' }}>검색 결과가 없어요</p>
                 ) : (

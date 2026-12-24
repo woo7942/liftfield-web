@@ -15,6 +15,8 @@ import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import ScheduleTab from '@/components/inspection-calendar/ScheduleTab';
 import InspectionSubtabs from '@/components/inspection-calendar/InspectionSubtabs';
+import PageHeader from '@/components/ui/PageHeader';
+import { LF } from '@/lib/ui-tokens';
 
 export default function InspectionSchedulePage() {
   const router = useRouter();
@@ -101,37 +103,24 @@ export default function InspectionSchedulePage() {
   }, [router]);
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 130 }}>
-      {/* 상단 헤더 (점검 화면과 같은 스타일) */}
-      <div style={{ padding: '24px 20px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            onClick={() => router.push('/inspection')}
-            style={{
-              width: 40, height: 40, borderRadius: 12, background: C.primary, color: '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: `0 4px 12px ${C.primary}44`, cursor: 'pointer', fontSize: 18,
-            }}
-          >
-            🗓️
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: C.ink }}>점검 일정</div>
-            {userInfo?.companyDisplayName && (
-              <div style={{ fontSize: 11, color: C.inkDim, fontWeight: 600 }}>🏢 {userInfo.companyDisplayName}</div>
-            )}
-          </div>
-        </div>
-      </div>
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      {/* 상단 헤더 (통일 PageHeader) */}
+      <PageHeader
+        maxWidth={960}
+        backHref="/inspection"
+        backLabel="점검"
+        eyebrow={userInfo?.companyDisplayName || '점검 일정'}
+        title="점검 일정"
+      />
 
       {/* 점검 | 일정 서브탭 */}
-      <div style={{ maxWidth: 960, margin: '0 auto', padding: '0 16px' }}>
+      <div style={{ maxWidth: 960, margin: '0 auto', padding: '14px 16px 0' }}>
         <InspectionSubtabs active="schedule" />
       </div>
 
       <div style={{ maxWidth: 960, margin: '0 auto', padding: '0 16px' }}>
         {loading ? (
-          <div style={{ padding: 60, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>로딩 중...</div>
+          <div style={{ padding: 60, textAlign: 'center', color: LF.faint, fontSize: 13 }}>로딩 중...</div>
         ) : (
           <ScheduleTab userInfo={userInfo} elevators={elevators} sites={sites} initYear={initYear} initMonth={initMonth} />
         )}

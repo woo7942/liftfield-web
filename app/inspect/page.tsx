@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import SearchBar from '@/components/ui/SearchBar';
+import { LF, LFH } from '@/lib/ui-tokens';
 
 const getTag = (xml: string, tag: string) =>
   xml.match(new RegExp(`<${tag}>(.*?)<\/${tag}>`))?.[1] || '';
@@ -1066,8 +1068,8 @@ export default function InspectPage() {
   };
 
   // ───── UI 조각 ─────
-  const card: CSSProperties = { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 14 };
-  const sub: CSSProperties = { fontSize: 12, color: C.inkFaint };
+  const card: CSSProperties = { background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14 };
+  const sub: CSSProperties = { fontSize: 12, color: LF.faint };
   const btn = (primary = false): CSSProperties => ({
     height: 36, padding: '0 14px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
     border: primary ? 'none' : `1px solid ${C.line}`, background: primary ? C.ink : C.surface, color: primary ? '#fff' : C.inkSoft,
@@ -1124,7 +1126,7 @@ export default function InspectPage() {
     const id = r.src?.id;
     return (
       <div key={r.elev.id} style={{ ...card, borderColor: allDone ? `${DONE}55` : C.line, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: allDone ? `${DONE}0a` : '#fafbfc', borderBottom: `1px solid ${C.line}` }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: allDone ? `${DONE}0a` : LF.surface2, borderBottom: `1px solid ${LF.border}` }}>
           <button onClick={() => handleElevClick(r.elev)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 15, fontWeight: 800, color: C.ink }}>
             {unitLabel(r.elev)}
           </button>
@@ -1291,24 +1293,24 @@ export default function InspectPage() {
 
       {printMode === 'elev' && selectedElev ? printElev : selectedSite ? printSite : null}
 
-      <div className="ins-screen" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 120, color: C.ink }}>
+      <div className="ins-screen" style={{ background: LF.bg, minHeight: '100vh', paddingBottom: 120, color: LF.text }}>
         {/* 헤더 */}
         <header style={{
-          position: 'sticky', top: 0, zIndex: 20, background: '#fff',
-          borderBottom: '1px solid #f1f5f9',
+          position: 'sticky', top: 0, zIndex: 20, background: LF.surface,
+          borderBottom: `1px solid ${LF.border}`,
         }}>
           <div style={{ maxWidth: 920, margin: '0 auto', minHeight: 56, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
             {selectedElev ? (
               <button
                 onClick={() => { setSelectedElev(null); setApiError(''); }}
-                style={{ height: 34, padding: '0 10px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f8fafc', color: C.ink, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ height: 34, padding: '0 10px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.text, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
               >‹ 지적사항</button>
             ) : null}
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 11.5, color: C.inkDim, fontWeight: 600 }}>
+              <div style={{ fontSize: 11.5, color: LF.muted, fontWeight: 600 }}>
                 {selectedSite ? '검사 지적사항' : '안전검사 · 지적사항'}
               </div>
-              <div style={{ fontSize: 17, fontWeight: 800, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: 17, fontWeight: 800, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {selectedSite ? siteName : '검사 관리'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
               </div>
             </div>
@@ -1318,7 +1320,7 @@ export default function InspectPage() {
                 disabled={overviewLoading}
                 aria-label="검사 예정 목록 새로고침"
                 style={{
-                  height: 34, padding: '0 12px', borderRadius: 10, border: '1.5px solid #93c5fd', background: '#eff6ff', color: '#1d4ed8',
+                  height: 34, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: LFH.tonalText,
                   fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', flexShrink: 0,
                   cursor: overviewLoading ? 'default' : 'pointer', opacity: overviewLoading ? 0.65 : 1,
                 }}
@@ -1332,7 +1334,7 @@ export default function InspectPage() {
             {selectedSite && !selectedElev && (
               <button
                 onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
-                style={{ height: 32, padding: '0 10px', borderRadius: 9, border: `1px solid ${C.line}`, background: '#f8fafc', color: C.inkDim, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ height: 32, padding: '0 10px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.muted, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
               >현장 변경</button>
             )}
           </div>
@@ -1340,7 +1342,7 @@ export default function InspectPage() {
 
         {/* 상단 액션 바 (현장 전체 · 호기 상세 공통) */}
         {selectedSite && (
-          <div style={{ background: '#fff', borderBottom: `1px solid ${C.line}` }}>
+          <div style={{ background: LF.surface, borderBottom: `1px solid ${LF.border}` }}>
             <div style={{ maxWidth: 920, margin: '0 auto', padding: '10px 16px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.inkDim, marginBottom: 8 }}>
                 <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: apiError ? C.red : (apiLoading || siteReportLoading) ? C.amber : C.green }} />
@@ -1366,7 +1368,7 @@ export default function InspectPage() {
                   onClick={() => (selectedElev ? handleElevClick(selectedElev, true) : loadSiteReport(selectedSite, elevators))}
                   disabled={refreshDisabled}
                   style={{
-                    height: 44, borderRadius: 12, border: '1.5px solid #93c5fd', background: '#eff6ff', color: '#1d4ed8',
+                    height: 44, borderRadius: 12, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: LFH.tonalText,
                     fontSize: 14, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
                     cursor: refreshDisabled ? 'default' : 'pointer', opacity: refreshDisabled ? 0.55 : 1,
                   }}
@@ -1380,7 +1382,7 @@ export default function InspectPage() {
                   onClick={() => doPrint(selectedElev ? 'elev' : 'site')}
                   disabled={printDisabled}
                   style={{
-                    height: 44, borderRadius: 12, border: 'none', background: C.primary, color: '#fff',
+                    height: 44, borderRadius: 12, border: 'none', background: LF.accent, color: '#fff',
                     fontSize: 14, fontWeight: 800, boxShadow: '0 4px 12px rgba(37,99,235,0.26)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
                     cursor: printDisabled ? 'default' : 'pointer', opacity: printDisabled ? 0.5 : 1,
@@ -1419,27 +1421,12 @@ export default function InspectPage() {
           {/* ── 현장 선택 전 ── */}
           {!selectedSite && (
             <div style={{ maxWidth: 620, margin: '6px auto 0' }}>
-              <div style={{ position: 'relative' }}>
-                <span style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: C.inkFaint, display: 'flex', pointerEvents: 'none' }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" />
-                  </svg>
-                </span>
-                <input
-                  value={siteSearch}
-                  onChange={(e) => setSiteSearch(e.target.value)}
-                  placeholder="현장명 · 주소로 검색"
-                  autoFocus
-                  style={{ width: '100%', height: 48, borderRadius: 14, border: '1px solid #cbd5e1', background: '#fff', padding: '0 44px 0 42px', fontSize: 15, outline: 'none', boxSizing: 'border-box' }}
-                />
-                {siteSearch && (
-                  <button
-                    onClick={() => setSiteSearch('')}
-                    aria-label="검색어 지우기"
-                    style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', width: 28, height: 28, borderRadius: '50%', border: 'none', background: '#f1f5f9', color: C.inkDim, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                  >✕</button>
-                )}
-              </div>
+              <SearchBar
+                value={siteSearch}
+                onChange={setSiteSearch}
+                placeholder="현장명 · 주소로 검색"
+                autoFocus
+              />
               {siteSearch && (
                 <div style={{ ...card, marginTop: 8, overflow: 'hidden' }}>
                   {filteredSites.length === 0 && <div style={{ padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>검색 결과가 없습니다</div>}
@@ -1462,9 +1449,9 @@ export default function InspectPage() {
               {/* 긴급 요약 필터 3종 — 누르면 해당 조건만, 다시 누르면 전체 */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8, marginTop: 12 }}>
                 {([
-                  ['overdue', '기한초과', overdueCount, '#dc2626', '#fef2f2', '#fca5a5'],
-                  ['d30', '30일 이내', d30Count, '#d97706', '#fffbeb', '#fcd34d'],
-                  ['d90', '90일 이내', d90Count, '#2563eb', '#eff6ff', '#93c5fd'],
+                  ['overdue', '기한초과', overdueCount, LFH.danger, LFH.dangerSoft, LFH.dangerLine],
+                  ['d30', '30일 이내', d30Count, LFH.warn, '#fffbeb', '#fcd34d'],
+                  ['d90', '90일 이내', d90Count, LFH.accent, LFH.accentSoft, LFH.accentLine],
                 ] as const).map(([key, label, count, color, activeBg, activeBorder]) => {
                   const active = overviewFilter === key;
                   return (
@@ -1474,8 +1461,8 @@ export default function InspectPage() {
                       aria-pressed={active}
                       style={{
                         textAlign: 'left', padding: '11px 12px', borderRadius: 12, minWidth: 0, cursor: 'pointer',
-                        border: active ? `1.5px solid ${activeBorder}` : `1px solid ${C.line}`,
-                        background: active ? activeBg : '#fff',
+                        border: active ? `1.5px solid ${activeBorder}` : `1px solid ${LF.border}`,
+                        background: active ? activeBg : LF.surface,
                         display: 'flex', flexDirection: 'column', gap: 4,
                       }}
                     >
@@ -1493,7 +1480,7 @@ export default function InspectPage() {
                   <b style={{ fontSize: 15, color: C.ink }}>검사 예정 목록</b>
                   <button
                     onClick={() => setOverviewFilter('all')}
-                    style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#2563eb', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}
+                    style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: LF.accent, fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}
                   >
                     {overviewFilter === 'all'
                       ? `전체 보기 · ${overviewList.length}대`
@@ -1513,18 +1500,18 @@ export default function InspectPage() {
                   )}
                   {!overviewLoading && overviewFiltered.map((r: any) => {
                     const diff = r.dday.diffDays ?? 0;
-                    const accent = diff < 0 ? '#dc2626' : diff <= 30 ? '#d97706' : '#2563eb';
+                    const accent = diff < 0 ? LFH.danger : diff <= 30 ? LFH.warn : LFH.accent;
                     const dueDateStr = ymdDash(r.elev.dueDate);
                     const pillLabel = diff < 0 ? '기한초과' : `D-${diff}`;
                     return (
                       <button key={r.elev.id} onClick={() => goToElevator(r.site, r.elev)} style={{
-                        width: '100%', textAlign: 'left', padding: 0, borderRadius: 14, border: `1px solid ${C.line}`,
-                        background: '#fff', overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'stretch',
+                        width: '100%', textAlign: 'left', padding: 0, borderRadius: 14, border: `1px solid ${LF.border}`,
+                        background: LF.surface, overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'stretch',
                       }}>
                         <span style={{ width: 5, flexShrink: 0, background: accent }} />
                         <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
                           <span style={{ minWidth: 0, flex: 1, display: 'block' }}>
-                            <span style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.site.siteName || r.site.name}</span>
+                            <span style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.site.siteName || r.site.name}</span>
                             <span style={{ display: 'block', fontSize: 12, color: C.inkDim, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {unitLabel(r.elev)}{dueDateStr ? ` · ${dueDateStr} ${diff < 0 ? '만료' : '예정'}` : ''}
                             </span>
@@ -1637,7 +1624,7 @@ export default function InspectPage() {
                 const done = fails.filter((f, fi) => getCheck(rowId, itemKey(f, fi)).done).length;
                 return (
                   <div key={i} style={{ ...card, overflow: 'hidden' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: '#fafbfc', borderBottom: `1px solid ${C.line}`, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: LF.surface2, borderBottom: `1px solid ${LF.border}`, flexWrap: 'wrap' }}>
                       <b style={{ fontSize: 14.5 }}>{fmtYmd(h.inspctDe)}</b>
                       <span style={sub}>{h.inspctKindNm}</span>
                       {chip(h.dispWords)}

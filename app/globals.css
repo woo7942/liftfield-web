@@ -3,6 +3,40 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  /* ===== LiftField unified UI tokens (Phase 0) ===== */
+  --lf-bg: #F3F5F9;
+  --lf-surface: #FFFFFF;
+  --lf-surface-2: #FAFBFC;
+  --lf-border: #E2E8F0;
+  --lf-border-strong: #CBD5E1;
+  --lf-text: #0F172A;
+  --lf-text-soft: #334155;
+  --lf-muted: #64748B;
+  --lf-faint: #94A3B8;
+  --lf-accent: #2563EB;
+  --lf-accent-deep: #1E40AF;
+  --lf-accent-soft: #EFF6FF;
+  --lf-accent-line: #93C5FD;
+  --lf-danger: #DC2626;
+  --lf-warn: #D97706;
+  --lf-ok: #059669;
+  --lf-font: 'Pretendard', 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* 다크 토큰 자리는 같은 변수만 재정의한다 (Phase 1에서는 미적용) */
+[data-theme="dark"] {
+  --lf-bg: #0B1220;
+  --lf-surface: #111A2C;
+  --lf-surface-2: #0F1728;
+  --lf-border: #24324A;
+  --lf-border-strong: #33455F;
+  --lf-text: #F1F5F9;
+  --lf-text-soft: #CBD5E1;
+  --lf-muted: #94A3B8;
+  --lf-faint: #64748B;
+  --lf-accent-soft: #172554;
+  --lf-accent-line: #1D4ED8;
 }
 
 @theme inline {
@@ -27,7 +61,7 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--lf-font);
 }
 
 /* ============================================
@@ -951,4 +985,38 @@ details[open] .chev { transform: rotate(180deg); }
 /* ============================================================
    ↑↑↑ QUOTE V2 · CORPORATE COBALT ↑↑↑
    ============================================================ */
+
+/* ============================================================
+   LIFTFIELD UNIFIED UI PRIMITIVES (Phase 0)
+   components/ui/* 전체에서 공용으로 쓰는 상호작용 규칙
+   ============================================================ */
+.lf-btn {
+  transition: background-color .15s ease, filter .15s ease, opacity .15s ease;
+}
+.lf-btn:not(:disabled):hover { filter: brightness(0.97); }
+.lf-btn[data-variant="primary"]:not(:disabled):hover { background: #1D4ED8; filter: none; }
+.lf-btn[data-variant="secondary"]:not(:disabled):hover { background: var(--lf-surface-2); }
+.lf-btn[data-variant="tonal"]:not(:disabled):hover { background: #E0EDFF; }
+.lf-btn[data-variant="ghost"]:not(:disabled):hover { background: var(--lf-surface-2); }
+.lf-btn[data-variant="danger"]:not(:disabled):hover { background: #FEE2E2; }
+
+.lf-search-input:focus {
+  border-color: var(--lf-accent) !important;
+  box-shadow: 0 0 0 3px var(--lf-accent-soft);
+}
+
+.lf-chip { transition: background-color .15s ease, color .15s ease; }
+.lf-chip[data-active="false"]:hover { background: var(--lf-surface-2); color: var(--lf-text-soft); }
+
+.lf-select {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--lf-border);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-size: 13px;
+  outline: none;
+}
+.lf-select:focus { border-color: var(--lf-accent); }
 

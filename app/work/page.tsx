@@ -5,6 +5,10 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { C, Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
 import TabBar from "@/components/TabBar";
+import PageHeader from "@/components/ui/PageHeader";
+import UiCard from "@/components/ui/UiCard";
+import UiButton from "@/components/ui/UiButton";
+import { LF, LFH } from "@/lib/ui-tokens";
 
 // ── 도넛 차트 ───────────────────────────
 function Donut({
@@ -75,8 +79,8 @@ function ProgressHero({
   return (
     <div
       style={{
-        background: `linear-gradient(135deg, ${C.primaryDeep} 0%, ${C.primary} 100%)`,
-        borderRadius: 16,
+        background: `linear-gradient(135deg, ${LFH.accentDeep} 0%, ${LFH.accent} 100%)`,
+        borderRadius: 14,
         padding: "18px 20px",
         color: "#fff",
         display: "flex",
@@ -139,7 +143,7 @@ function MiniKpi({
 }) {
   const pct = Math.min(100, (value / max) * 100);
   return (
-    <div style={{ background: C.surface, borderRadius: 12, padding: "12px 12px 14px", border: `1px solid ${C.line}` }}>
+    <UiCard padding="12px 12px 14px">
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
         <div
           style={{
@@ -155,13 +159,13 @@ function MiniKpi({
         >
           {icon(12)}
         </div>
-        <span style={{ fontSize: 10.5, color: C.inkDim, fontWeight: 700 }}>{label}</span>
+        <span style={{ fontSize: 11.5, color: LF.muted, fontWeight: 700 }}>{label}</span>
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 3, marginBottom: 8 }}>
-        <span style={{ fontSize: 24, fontWeight: 800, color: C.ink, fontFamily: C.mono, letterSpacing: "-1px", lineHeight: 1 }}>
+        <span style={{ fontSize: 24, fontWeight: 800, color: LF.text, fontFamily: C.mono, letterSpacing: "-1px", lineHeight: 1 }}>
           {value}
         </span>
-        <span style={{ fontSize: 10, color: C.inkFaint, fontWeight: 600 }}>
+        <span style={{ fontSize: 10.5, color: LF.faint, fontWeight: 600 }}>
           / {max}
           {unit}
         </span>
@@ -169,22 +173,22 @@ function MiniKpi({
       <div style={{ height: 3, background: `${color}18`, borderRadius: 2, overflow: "hidden" }}>
         <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 2 }} />
       </div>
-    </div>
+    </UiCard>
   );
 }
 
 function SectionTitle({ title, count, onMore }: { title: string; count: number; onMore: () => void }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 4px 12px" }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 4px 10px" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 15, fontWeight: 800, color: C.ink, letterSpacing: "-0.4px" }}>{title}</span>
+        <span style={{ fontSize: 15, fontWeight: 800, color: LF.text, letterSpacing: "-0.4px" }}>{title}</span>
         <span
           style={{
             padding: "1px 8px",
-            borderRadius: 8,
-            background: C.primaryLight,
-            color: C.primary,
-            fontSize: 10.5,
+            borderRadius: 6,
+            background: LF.accentSoft,
+            color: LF.accent,
+            fontSize: 11,
             fontWeight: 800,
             fontFamily: C.mono,
           }}
@@ -197,8 +201,8 @@ function SectionTitle({ title, count, onMore }: { title: string; count: number; 
         style={{
           background: "none",
           border: "none",
-          color: C.inkDim,
-          fontSize: 11.5,
+          color: LF.accent,
+          fontSize: 12.5,
           fontWeight: 700,
           cursor: "pointer",
           padding: 0,
@@ -207,19 +211,19 @@ function SectionTitle({ title, count, onMore }: { title: string; count: number; 
           gap: 2,
         }}
       >
-        전체 {Icon.chevronRight(14)}
+        전체 보기 · {count} {Icon.chevronRight(14)}
       </button>
     </div>
   );
 }
 
-function IconChip({ icon, color, size = 40 }: { icon: (s: number) => React.ReactNode; color: string; size?: number }) {
+function IconChip({ icon, color, size = 36 }: { icon: (s: number) => React.ReactNode; color: string; size?: number }) {
   return (
     <div
       style={{
         width: size,
         height: size,
-        borderRadius: 12,
+        borderRadius: 10,
         flexShrink: 0,
         background: `${color}12`,
         color,
@@ -246,47 +250,37 @@ function FaultItemRow({ f, onClick }: { f: any; onClick: () => void }) {
   const color = urgent ? C.red : status === "접수대기" ? C.amber : C.inkFaint;
   const badge = urgent ? "긴급" : status;
   return (
-    <div
-      onClick={onClick}
-      style={{
-        background: C.surface,
-        borderRadius: 12,
-        padding: "13px 14px",
-        border: `1px solid ${C.line}`,
-        marginBottom: 8,
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        cursor: "pointer",
-      }}
-    >
-      <IconChip icon={Icon.wrench} color={color} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-          <span style={{ padding: "1px 6px", borderRadius: 3, background: `${color}15`, color, fontSize: 10, fontWeight: 800 }}>
-            {badge}
-          </span>
-          <span style={{ fontSize: 10.5, color: C.inkFaint, fontWeight: 700 }}>{status}</span>
+    <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
+      <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
+        <IconChip icon={Icon.wrench} color={color} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+            <span style={{ padding: "2px 7px", borderRadius: 6, background: `${color}15`, color, fontSize: 11, fontWeight: 800 }}>
+              {badge}
+            </span>
+            <span style={{ fontSize: 11.5, color: LF.muted, fontWeight: 600 }}>{status}</span>
+          </div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 2 }}>
+            {siteName} {hogiNo && <span style={{ color: LF.faint, fontWeight: 500, fontSize: 12 }}>· {hogiNo}</span>}
+          </div>
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 500,
+              color: LF.muted,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {content}
+          </div>
         </div>
-        <div style={{ fontSize: 13.5, fontWeight: 700, color: C.ink, marginBottom: 1 }}>
-          {siteName} {hogiNo && <span style={{ color: C.inkFaint, fontWeight: 500, fontSize: 12 }}>· {hogiNo}</span>}
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: C.inkDim,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {content}
+        <div style={{ fontSize: 11, color: LF.faint, fontWeight: 600, flexShrink: 0, fontFamily: C.mono }}>
+          {timeAgo(createdAt)}
         </div>
       </div>
-      <div style={{ fontSize: 10.5, color: C.inkFaint, fontWeight: 700, flexShrink: 0, fontFamily: C.mono }}>
-        {timeAgo(createdAt)}
-      </div>
-    </div>
+    </UiCard>
   );
 }
 
@@ -304,43 +298,32 @@ function InspectItemRow({ i, onClick }: { i: any; onClick: () => void }) {
   const pct = overdue ? 100 : Math.max(10, 100 - (d / 30) * 100);
 
   return (
-    <div
-      onClick={onClick}
-      style={{
-        background: C.surface,
-        borderRadius: 12,
-        padding: "13px 14px",
-        border: `1px solid ${C.line}`,
-        marginBottom: 8,
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        cursor: "pointer",
-      }}
-    >
-      <Donut pct={pct} size={48} stroke={5} color={color} bg={C.line}>
-        <div style={{ fontSize: 9, fontWeight: 700, color, fontFamily: C.mono, lineHeight: 1 }}>
-          {overdue ? "초과" : "D-"}
-        </div>
-        <div style={{ fontSize: 13, fontWeight: 800, color, fontFamily: C.mono, lineHeight: 1, marginTop: 1 }}>
-          {overdue ? `+${Math.abs(d)}` : d}
-        </div>
-      </Donut>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 700, color: C.ink, marginBottom: 3 }}>{siteName}</div>
-        <div style={{ fontSize: 11.5, color: C.inkDim, display: "flex", alignItems: "center", gap: 5 }}>
-          {hogiNo && (
-            <span style={{ padding: "1px 6px", borderRadius: 3, background: `${color}12`, color, fontWeight: 700, fontSize: 10 }}>
-              {hogiNo}
+    <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
+      <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
+        <Donut pct={pct} size={48} stroke={5} color={color} bg={LF.border}>
+          <div style={{ fontSize: 9, fontWeight: 700, color, fontFamily: C.mono, lineHeight: 1 }}>
+            {overdue ? "초과" : "D-"}
+          </div>
+          <div style={{ fontSize: 13, fontWeight: 800, color, fontFamily: C.mono, lineHeight: 1, marginTop: 1 }}>
+            {overdue ? `+${Math.abs(d)}` : d}
+          </div>
+        </Donut>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 3 }}>{siteName}</div>
+          <div style={{ fontSize: 12, fontWeight: 500, color: LF.muted, display: "flex", alignItems: "center", gap: 5 }}>
+            {hogiNo && (
+              <span style={{ padding: "2px 7px", borderRadius: 6, background: `${color}12`, color, fontWeight: 800, fontSize: 11 }}>
+                {hogiNo}
+              </span>
+            )}
+            <span style={{ fontFamily: C.mono }}>
+              {applcEnDt.slice(4, 6)}.{applcEnDt.slice(6, 8)}
             </span>
-          )}
-          <span style={{ fontFamily: C.mono }}>
-            {applcEnDt.slice(4, 6)}.{applcEnDt.slice(6, 8)}
-          </span>
+          </div>
         </div>
+        <span style={{ color: LF.faint }}>{Icon.chevronRight(16)}</span>
       </div>
-      <span style={{ color: C.inkFaint }}>{Icon.chevronRight(16)}</span>
-    </div>
+    </UiCard>
   );
 }
 
@@ -355,36 +338,28 @@ function MaterialItemRow({ m, onClick }: { m: any; onClick: () => void }) {
   const steps = ["접수", "수령", "교체완료"];
   const currentStep = steps.indexOf(status);
   return (
-    <div
-      onClick={onClick}
-      style={{
-        background: C.surface,
-        borderRadius: 12,
-        padding: "13px 14px",
-        border: `1px solid ${C.line}`,
-        marginBottom: 8,
-        cursor: "pointer",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
-        <IconChip icon={Icon.box} color={C.purple} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 700, color: C.ink, marginBottom: 2 }}>
-            {materialName}{" "}
-            <span style={{ color: C.inkFaint, fontFamily: C.mono, fontWeight: 500, fontSize: 12 }}>×{quantity}</span>
+    <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
+      <div style={{ padding: "12px 14px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+          <IconChip icon={Icon.box} color={C.purple} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 2 }}>
+              {materialName}{" "}
+              <span style={{ color: LF.faint, fontFamily: C.mono, fontWeight: 500, fontSize: 12 }}>×{quantity}</span>
+            </div>
+            <div style={{ fontSize: 12, fontWeight: 500, color: LF.muted }}>{siteName}</div>
           </div>
-          <div style={{ fontSize: 11.5, color: C.inkDim }}>{siteName}</div>
+          <span style={{ padding: "2px 7px", borderRadius: 6, fontSize: 11, fontWeight: 800, background: `${color}14`, color }}>
+            {status}
+          </span>
         </div>
-        <span style={{ padding: "3px 8px", borderRadius: 8, fontSize: 10.5, fontWeight: 800, background: `${color}14`, color }}>
-          {status}
-        </span>
+        <div style={{ display: "flex", gap: 3 }}>
+          {steps.map((s, idx) => (
+            <div key={idx} style={{ flex: 1, height: 3, borderRadius: 2, background: idx <= currentStep ? color : LF.border }} />
+          ))}
+        </div>
       </div>
-      <div style={{ display: "flex", gap: 3 }}>
-        {steps.map((s, idx) => (
-          <div key={idx} style={{ flex: 1, height: 3, borderRadius: 2, background: idx <= currentStep ? color : C.line }} />
-        ))}
-      </div>
-    </div>
+    </UiCard>
   );
 }
 
@@ -532,74 +507,45 @@ export default function WorkPage() {
   const companyName = pick(userRaw, ["company_display_name", "company_name", "company", "corp_name"], "-");
   const teamName = pick(userRaw, ["team", "team_name"], "-");
 
-  return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: C.ink, paddingBottom: 110 }}>
-      <div style={{ padding: "24px 20px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              background: C.primary,
-              color: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 18,
-              fontWeight: 800,
-              boxShadow: `0 4px 12px ${C.primary}44`,
-            }}
-          >
-            L
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: C.ink }}>{userName}</div>
-            <div style={{ fontSize: 11, color: C.inkDim, fontWeight: 600 }}>
-              {teamName} · {companyName}
-            </div>
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div
-            onClick={() => router.push('/settings')}
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              background: "#fff",
-              border: `1px solid ${C.line}`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: C.inkDim,
-              cursor: "pointer",
-            }}
-          >
-            {Icon.settings(18)}
-          </div>
-          <div
-            onClick={handleLogout}
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              background: "#fff",
-              border: `1px solid ${C.line}`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: C.red,
-              cursor: "pointer",
-            }}
-          >
-            {Icon.logout(18)}
-          </div>
-        </div>
-      </div>
+  const _now = new Date();
+  const _weekday = ["일", "월", "화", "수", "목", "금", "토"][_now.getDay()];
+  const dateLabel = `${_now.getMonth() + 1}월 ${_now.getDate()}일 ${_weekday}요일`;
+  const headerEyebrow = [dateLabel, teamName && teamName !== "-" ? teamName : "", companyName && companyName !== "-" ? companyName : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const headerTitle = userName && userName !== "이름없음" ? `${userName}님 작업 홈` : "작업 홈";
 
-      <div style={{ maxWidth: 480, margin: "0 auto" }}>
-        <div style={{ padding: "0 16px 14px" }}>
+  return (
+    <div style={{ minHeight: "100vh", background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      <PageHeader
+        maxWidth={920}
+        eyebrow={headerEyebrow}
+        title={headerTitle}
+        right={
+          <>
+            <UiButton
+              variant="secondary"
+              height={34}
+              aria-label="설정"
+              title="설정"
+              onClick={() => router.push('/settings')}
+              icon={Icon.settings(16)}
+            />
+            <UiButton
+              variant="secondary"
+              height={34}
+              aria-label="로그아웃"
+              title="로그아웃"
+              onClick={handleLogout}
+              icon={Icon.logout(16)}
+              style={{ color: LF.danger }}
+            />
+          </>
+        }
+      />
+
+      <div style={{ maxWidth: 920, margin: "0 auto" }}>
+        <div style={{ padding: "14px 16px 12px" }}>
           <ProgressHero
             completedToday={completedToday}
             openFaults={faults.length}
@@ -608,38 +554,48 @@ export default function WorkPage() {
           />
         </div>
 
-        <div style={{ padding: "0 16px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div style={{ padding: "0 16px 12px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
           <MiniKpi label="긴급 고장" value={urgentCount} max={5} color={C.red} icon={Icon.alert} />
           <MiniKpi label="임박 검사" value={imminentInspectCount} max={10} color={C.amber} icon={Icon.clock} />
           <MiniKpi label="자재 대기" value={materials.length} max={8} color={C.purple} icon={Icon.box} />
           <MiniKpi label="담당 현장" value={activeSites} max={20} color={C.primary} icon={Icon.building} />
         </div>
 
-        <div style={{ padding: "0 16px 4px" }}>
-          <SectionTitle title="고장접수" count={faults.length} onMore={() => router.push("/fault")} />
-          {faults.length === 0 ? (
-            <p style={{ fontSize: 13, color: C.inkFaint, padding: "8px 4px" }}>처리할 고장이 없습니다</p>
-          ) : (
-            faults.slice(0, 3).map((f, idx) => <FaultItemRow key={f.id ?? idx} f={f} onClick={() => router.push("/fault")} />)
-          )}
-        </div>
+        <div
+          style={{
+            padding: "0 16px 8px",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+            gap: "0 16px",
+            alignItems: "start",
+          }}
+        >
+          <div>
+            <SectionTitle title="고장접수" count={faults.length} onMore={() => router.push("/fault")} />
+            {faults.length === 0 ? (
+              <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>처리할 고장이 없습니다</p>
+            ) : (
+              faults.slice(0, 3).map((f, idx) => <FaultItemRow key={f.id ?? idx} f={f} onClick={() => router.push("/fault")} />)
+            )}
+          </div>
 
-        <div style={{ padding: "0 16px 4px" }}>
-          <SectionTitle title="검사관련" count={inspects.length} onMore={() => router.push("/inspect")} />
-          {inspects.length === 0 ? (
-            <p style={{ fontSize: 13, color: C.inkFaint, padding: "8px 4px" }}>임박한 검사가 없습니다</p>
-          ) : (
-            inspects.slice(0, 3).map((i, idx) => <InspectItemRow key={i.id ?? idx} i={i} onClick={() => router.push("/inspect")} />)
-          )}
-        </div>
+          <div>
+            <SectionTitle title="검사관련" count={inspects.length} onMore={() => router.push("/inspect")} />
+            {inspects.length === 0 ? (
+              <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>임박한 검사가 없습니다</p>
+            ) : (
+              inspects.slice(0, 3).map((i, idx) => <InspectItemRow key={i.id ?? idx} i={i} onClick={() => router.push("/inspect")} />)
+            )}
+          </div>
 
-        <div style={{ padding: "0 16px 4px" }}>
-          <SectionTitle title="자재신청" count={materials.length} onMore={() => router.push("/material")} />
-          {materials.length === 0 ? (
-            <p style={{ fontSize: 13, color: C.inkFaint, padding: "8px 4px" }}>신청 중인 자재가 없습니다</p>
-          ) : (
-            materials.slice(0, 3).map((m, idx) => <MaterialItemRow key={m.id ?? idx} m={m} onClick={() => router.push("/material")} />)
-          )}
+          <div>
+            <SectionTitle title="자재신청" count={materials.length} onMore={() => router.push("/material")} />
+            {materials.length === 0 ? (
+              <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>신청 중인 자재가 없습니다</p>
+            ) : (
+              materials.slice(0, 3).map((m, idx) => <MaterialItemRow key={m.id ?? idx} m={m} onClick={() => router.push("/material")} />)
+            )}
+          </div>
         </div>
       </div>
 

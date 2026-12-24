@@ -6,6 +6,12 @@ import { useEffect, useState, useRef, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { C, Icon, pick } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import SearchBar from '@/components/ui/SearchBar';
+import FilterChips from '@/components/ui/FilterChips';
+import UiCard from '@/components/ui/UiCard';
+import UiButton from '@/components/ui/UiButton';
+import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
 import {
   isEscalatorType,
   ELEVATOR_CAUSE_GROUPS,
@@ -828,54 +834,36 @@ const groupedElevators = useMemo(() => {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 130 }}>
-      {/* 상단 헤더 (메인화면 스타일) */}
-      <div style={{ padding: '24px 20px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            onClick={() => router.push('/work')}
-            style={{
-              width: 40, height: 40, borderRadius: 12, background: C.red, color: '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: `0 4px 12px ${C.red}44`, cursor: 'pointer',
-            }}
-          >
-            {Icon.wrench(18)}
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: C.ink }}>고장신고 관리</div>
-            {teamFilter !== ALL_TEAMS && (
-              <div style={{ fontSize: 11, color: C.inkDim, fontWeight: 600 }}>
-                {teamLabel(teamFilter)} 인원 {users.filter(u => u.team === teamFilter).length}명
-              </div>
-            )}
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div
-            onClick={() => setPdfModal(true)}
-            style={{
-              width: 40, height: 40, borderRadius: 12, background: '#fff',
-              border: `1px solid ${C.line}`, display: 'flex', alignItems: 'center',
-              justifyContent: 'center', color: C.inkDim, cursor: 'pointer',
-            }}
-          >
-            {Icon.fileText(18)}
-          </div>
-          <div
-            onClick={() => setReportModal(true)}
-            style={{
-              width: 40, height: 40, borderRadius: 12, background: C.red, color: '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: `0 4px 12px ${C.red}44`, cursor: 'pointer', fontSize: 22, fontWeight: 700, lineHeight: 1,
-            }}
-          >
-            +
-          </div>
-        </div>
-      </div>
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      {/* 상단 헤더 (통일 PageHeader) */}
+      <PageHeader
+        maxWidth={920}
+        eyebrow={`고장접수 · ${ym.y}년 ${ym.m}월${teamFilter !== ALL_TEAMS ? ` · ${teamLabel(teamFilter)}` : ''}`}
+        title="고장 관리"
+        right={
+          <>
+            <UiButton
+              variant="tonal"
+              height={34}
+              onClick={() => setPdfModal(true)}
+              icon={Icon.fileText(14)}
+              aria-label="고장 보고서 PDF"
+            >
+              PDF
+            </UiButton>
+            <UiButton
+              variant="primary"
+              height={34}
+              onClick={() => setReportModal(true)}
+              aria-label="고장 접수"
+            >
+              + 신고
+            </UiButton>
+          </>
+        }
+      />
 
-      <div style={{ maxWidth: 480, margin: '0 auto' }}>
+      <div style={{ maxWidth: 920, margin: '0 auto' }}>
         {/* ── 월 선택 ── */}
         <div style={{ padding: '0 16px 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
           <button onClick={() => moveMonth(-1)} style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.line}`, background: C.surface, color: C.inkDim, fontWeight: 800, cursor: 'pointer' }}>‹</button>
@@ -890,7 +878,7 @@ const groupedElevators = useMemo(() => {
         </div>
 
         {/* ── 월 요약 ── */}
-        <div style={{ margin: '0 16px 10px', background: C.surface, border: `1px solid ${C.line}`, borderRadius: 14, padding: '14px 16px' }}>
+        <UiCard padding="14px 16px" style={{ margin: '0 16px 10px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 6 }}>
             {[
               ['접수', `${monthOnly.length}`, '건', prevCount || monthOnly.length ? (diff === 0 ? '전월과 동일' : `전월 대비 ${diff > 0 ? '+' : ''}${diff}`) : '', diff > 0 ? C.red : C.inkFaint],
@@ -915,7 +903,7 @@ const groupedElevators = useMemo(() => {
               지난 달에서 넘어온 미처리 {carryCount}건이 목록에 함께 표시돼요
             </div>
           )}
-        </div>
+        </UiCard>
 
         {/* ── 월별 분석 (펼침) ── */}
         {showAnalysis && (
@@ -962,54 +950,35 @@ const groupedElevators = useMemo(() => {
           </div>
         )}
 
-        {/* 통계 칩 */}
-        <div style={{ padding: '0 16px 12px', display: 'flex', gap: 8, overflowX: 'auto' }}>
-          {stats.map((s) => {
-            const active = statusFilter === s.label;
-            return (
-              <button
-                key={s.label}
-                onClick={() => setStatusFilter(s.label)}
-                style={{
-                  flexShrink: 0,
-                  minWidth: 68,
-                  padding: '10px 14px',
-                  borderRadius: 12,
-                  background: active ? `${s.color}15` : C.surface,
-                  border: active ? `1.5px solid ${s.color}` : `1px solid ${C.line}`,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <span style={{ fontSize: 11, fontWeight: 700, color: active ? s.color : C.inkDim }}>{s.label}</span>
-                <span style={{ fontSize: 18, fontWeight: 800, fontFamily: C.mono, color: active ? s.color : C.ink, lineHeight: 1.3 }}>
-                  {s.count}
-                </span>
-              </button>
-            );
-          })}
+        {/* 통계 필터 칩 */}
+        <div style={{ padding: '0 16px 12px' }}>
+          <FilterChips
+            ariaLabel="고장 상태 필터"
+            value={statusFilter}
+            onChange={(key) => setStatusFilter(key)}
+            options={stats.map((s) => ({
+              key: s.label,
+              label: s.label === '접수' ? '접수중' : s.label,
+              count: s.count,
+              dot: s.color,
+            }))}
+          />
         </div>
 
         {/* 검색/필터 */}
-        <div style={{ padding: '0 16px 14px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input
+        <div style={{ padding: '0 16px 14px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <SearchBar
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="현장명·호기·담당자·내용 검색"
-            style={{
-              flex: 1, minWidth: 180, padding: '10px 12px', borderRadius: 10,
-              border: `1px solid ${C.line}`, fontSize: 13, outline: 'none', background: C.surface,
-            }}
+            onChange={setSearch}
+            placeholder="현장명 · 호기 · 담당자 · 내용 검색"
+            style={{ flex: '1 1 220px' }}
           />
           <select
+            className="lf-select"
             value={teamFilter}
             onChange={(e) => setTeamFilter(e.target.value)}
-            style={{
-              padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`,
-              fontSize: 13, background: C.surface, color: C.ink,
-            }}
+            aria-label="팀 선택"
+            style={{ ...lfSelectStyle, minWidth: 104, height: 48, borderRadius: 14 }}
           >
             {teams.map((t) => (
               <option key={t} value={t}>{t === ALL_TEAMS ? '전체 팀' : teamLabel(t)}</option>
@@ -1031,96 +1000,60 @@ const groupedElevators = useMemo(() => {
             const urgent = f.status === '접수대기' && hoursAgo >= 2;
             const chipColor = urgent ? C.red : color;
             return (
-              <div
-                key={f.id}
-                style={{
-                  background: C.surface, borderRadius: 14, border: `1px solid ${C.line}`,
-                  padding: '14px 16px', marginBottom: 10,
-                }}
-              >
+              <UiCard key={f.id} accent={chipColor} padding="12px 14px" style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <div
                     style={{
-                      width: 40, height: 40, borderRadius: 12, flexShrink: 0,
+                      width: 36, height: 36, borderRadius: 10, flexShrink: 0,
                       background: `${chipColor}12`, color: chipColor,
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       border: `1px solid ${chipColor}20`,
                     }}
                   >
-                    {Icon.wrench(20)}
+                    {Icon.wrench(18)}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
-                      <span style={{ padding: '2px 8px', borderRadius: 6, background: `${chipColor}15`, color: chipColor, fontSize: 10.5, fontWeight: 800 }}>
+                      <span style={{ padding: '2px 7px', borderRadius: 6, background: `${chipColor}15`, color: chipColor, fontSize: 11, fontWeight: 800 }}>
                         {urgent ? '긴급' : STATUS_LABEL[f.status] || f.status}
                       </span>
-                      {isCarry(f) && <span style={{ padding: '2px 6px', borderRadius: 6, background: `${C.red}12`, color: C.red, fontSize: 10.5, fontWeight: 800 }}>이월</span>}
-                      {f.team && <span style={{ fontSize: 10.5, color: C.inkFaint, fontWeight: 700 }}>{teamLabel(f.team)}</span>}
-                      {f.equip_type && <span style={{ fontSize: 10.5, color: C.inkFaint }}>· {f.equip_type}</span>}
+                      {isCarry(f) && <span style={{ padding: '2px 7px', borderRadius: 6, background: `${C.red}12`, color: C.red, fontSize: 11, fontWeight: 800 }}>이월</span>}
+                      {f.team && <span style={{ fontSize: 11.5, color: LF.faint, fontWeight: 600 }}>{teamLabel(f.team)}</span>}
+                      {f.equip_type && <span style={{ fontSize: 11.5, color: LF.faint }}>· {f.equip_type}</span>}
                     </div>
-                    <div style={{ fontSize: 14.5, fontWeight: 800, color: C.ink, marginBottom: 2 }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 2 }}>
                       {f.site_name} · {f.hogi_no}
-                      {f.elevator_no && <span style={{ color: C.inkFaint, fontWeight: 500, fontSize: 12 }}> ({f.elevator_no})</span>}
+                      {f.elevator_no && <span style={{ color: LF.faint, fontWeight: 500, fontSize: 12 }}> ({f.elevator_no})</span>}
                     </div>
-                    <div style={{ fontSize: 12.5, color: C.inkDim, marginBottom: 6 }}>{f.content}</div>
-                    <div style={{ fontSize: 10.5, color: C.inkFaint, fontFamily: C.mono }}>{toDateStr(f.created_at)}</div>
+                    <div style={{ fontSize: 12, fontWeight: 500, color: LF.muted, marginBottom: 6 }}>{f.content}</div>
+                    <div style={{ fontSize: 11, color: LF.faint, fontFamily: C.mono }}>{toDateStr(f.created_at)}</div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: `1px solid ${C.line}`, marginTop: 12, paddingTop: 10 }}>
-                  <div style={{ fontSize: 11.5, color: C.inkDim }}>
-                    담당: <span style={{ fontWeight: 700, color: C.inkSoft }}>{f.assigned_name || '미배정'}</span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${LF.border}`, marginTop: 12, paddingTop: 10 }}>
+                  <div style={{ fontSize: 11.5, color: LF.muted }}>
+                    담당: <span style={{ fontWeight: 700, color: LF.textSoft }}>{f.assigned_name || '미배정'}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     {f.status === '접수대기' && (
-                      <button
-                        onClick={() => handleReceive(f)}
-                        style={{ padding: '7px 12px', background: C.amber, color: '#fff', borderRadius: 8, fontSize: 11.5, fontWeight: 800, border: 'none', cursor: 'pointer' }}
-                      >
-                        접수하기
-                      </button>
+                      <UiButton size="sm" variant="primary" onClick={() => handleReceive(f)}>접수하기</UiButton>
                     )}
                     {f.status === '접수' && (
-                      <button
-                        onClick={() => handleSetInProgress(f)}
-                        style={{ padding: '7px 12px', background: C.primary, color: '#fff', borderRadius: 8, fontSize: 11.5, fontWeight: 800, border: 'none', cursor: 'pointer' }}
-                      >
-                        📍 현장 도착
-                      </button>
+                      <UiButton size="sm" variant="primary" onClick={() => handleSetInProgress(f)}>현장 도착</UiButton>
                     )}
                     {f.status === '처리중' && (
-                      <button
-                        onClick={() => openDetail(f)}
-                        style={{ padding: '7px 12px', background: C.bg, color: C.inkSoft, borderRadius: 8, fontSize: 11.5, fontWeight: 700, border: `1px solid ${C.line}`, cursor: 'pointer' }}
-                      >
-                        처리 결과 입력
-                      </button>
+                      <UiButton size="sm" variant="secondary" onClick={() => openDetail(f)}>처리 결과 입력</UiButton>
                     )}
                     {f.status === '완료' && (
                       <>
-                        <button
-                          onClick={() => openDetail(f)}
-                          style={{ padding: '7px 12px', background: C.bg, color: C.inkSoft, borderRadius: 8, fontSize: 11.5, fontWeight: 700, border: `1px solid ${C.line}`, cursor: 'pointer' }}
-                        >
-                          상세보기
-                        </button>
-                        <button
-                          onClick={() => exportSinglePDF(f)}
-                          style={{ padding: '7px 12px', background: C.green, color: '#fff', borderRadius: 8, fontSize: 11.5, fontWeight: 800, border: 'none', cursor: 'pointer' }}
-                        >
-                          🧾 보고서
-                        </button>
+                        <UiButton size="sm" variant="secondary" onClick={() => openDetail(f)}>상세보기</UiButton>
+                        <UiButton size="sm" variant="tonal" onClick={() => exportSinglePDF(f)}>보고서</UiButton>
                       </>
                     )}
-                    <button
-                      onClick={() => deleteFault(f)}
-                      style={{ padding: '7px 8px', background: 'transparent', color: C.red, fontSize: 11.5, border: 'none', cursor: 'pointer' }}
-                    >
-                      삭제
-                    </button>
+                    <UiButton size="sm" variant="danger" onClick={() => deleteFault(f)}>삭제</UiButton>
                   </div>
                 </div>
-              </div>
+              </UiCard>
             );
           })}
         </div>

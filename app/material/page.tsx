@@ -4,6 +4,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import SearchBar from '@/components/ui/SearchBar';
+import UiCard from '@/components/ui/UiCard';
+import UiButton from '@/components/ui/UiButton';
+import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
+
+// 통일 토큰 기준 상태 색 (기존 STATUS_STYLE 은 PDF·모달 호환을 위해 그대로 둠)
+const STATUS_COLOR: Record<string, string> = {
+  '신청중': LFH.warn,
+  '접수': LFH.purple,
+  '수령': LFH.ok,
+  '교체완료': LFH.accent,
+  '반려': LFH.danger,
+};
 
 // ✅ 상태 흐름: 신청중 → 분출(발송) → 수령완료 → 교체완료
 const STATUS_STYLE: Record<string, { bg: string; text: string; border: string; label: string }> = {
@@ -486,127 +500,82 @@ export default function MaterialPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 130 }}>
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
       {/* 헤더 */}
-      <header
-        className="sticky top-0 z-10"
-        style={{ background: C.surface, borderBottom: `1px solid ${C.line}` }}
-      >
-        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3">
-            <div
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 10,
-                background: C.primaryLight,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: C.primary,
-              }}
-            >
-              {Icon.box(18)}
-            </div>
-            <div>
-              <h1 style={{ fontSize: 17, fontWeight: 800, color: C.ink }}>자재신청 관리</h1>
-              <p style={{ fontSize: 12, color: C.inkDim, marginTop: 2 }}>
-                신청부터 교체완료까지 한눈에 확인하세요
-              </p>
-            </div>
-          </div>
+      <PageHeader
+        maxWidth={1180}
+        eyebrow="자재 신청 현황"
+        title="자재신청 관리"
+        right={
+          <>
+            <UiButton variant="tonal" height={34} icon={Icon.fileText(14)} onClick={() => setPdfModal(true)}>PDF</UiButton>
+            <UiButton variant="primary" height={34} onClick={() => setRegisterModal(true)}>+ 자재신청</UiButton>
+          </>
+        }
+      />
 
-          <div className="flex gap-2">
-            <button
-              onClick={() => setRegisterModal(true)}
-              style={{
-                padding: '9px 16px',
-                borderRadius: 10,
-                background: C.amber,
-                color: '#fff',
-                fontSize: 13,
-                fontWeight: 700,
-              }}
-            >
-              + 자재신청하기
-            </button>
-            <button
-              onClick={() => setPdfModal(true)}
-              style={{
-                padding: '9px 16px',
-                borderRadius: 10,
-                background: C.bg,
-                border: `1px solid ${C.line}`,
-                color: C.inkSoft,
-                fontSize: 13,
-                fontWeight: 600,
-              }}
-            >
-              📄 PDF 출력
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="p-4 max-w-7xl mx-auto">
-        {/* ✅ 월 이동 네비게이션 */}
-        <div className="flex items-center justify-center gap-3 mb-4">
+      <div style={{ maxWidth: 1180, margin: '0 auto', padding: '14px 16px 0' }}>
+        {/* 월 이동 네비게이션 */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 14 }}>
           <button
             onClick={goPrevMonth}
-            className="w-8 h-8 rounded-lg flex items-center justify-center"
-            style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.inkDim }}
+            aria-label="이전 달"
+            style={{ width: 34, height: 34, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', background: LF.surface, border: `1px solid ${LF.border}`, color: LF.muted, cursor: 'pointer', fontSize: 16, fontWeight: 800 }}
           >‹</button>
-          <div className="text-base font-bold" style={{ color: C.ink }}>
+          <div style={{ fontSize: 15, fontWeight: 800, color: LF.text, minWidth: 110, textAlign: 'center' }}>
             {monthCursor.year}년 {monthCursor.month}월
           </div>
           <button
             onClick={goNextMonth}
-            className="w-8 h-8 rounded-lg flex items-center justify-center"
-            style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.inkDim }}
+            aria-label="다음 달"
+            style={{ width: 34, height: 34, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', background: LF.surface, border: `1px solid ${LF.border}`, color: LF.muted, cursor: 'pointer', fontSize: 16, fontWeight: 800 }}
           >›</button>
           <button
             onClick={goThisMonth}
-            className="ml-2 px-3 py-1.5 rounded-lg text-xs font-semibold"
-            style={{ background: C.bg, border: `1px solid ${C.line}`, color: C.inkDim }}
+            style={{ marginLeft: 4, height: 34, padding: '0 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, background: LF.surface, border: `1px solid ${LF.border}`, color: LF.muted, cursor: 'pointer' }}
           >이번달</button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5 mb-6">
+        {/* 상태 요약 타일 */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8, marginBottom: 14 }}>
           {['신청중', '접수', '수령', '교체완료', '반려'].map(s => {
             const cnt = monthlyRequests.filter(r => r.status === s).length;
             const style = STATUS_STYLE[s];
+            const color = STATUS_COLOR[s] || LFH.muted;
             const active = statusFilter === s;
             return (
               <button
                 key={s}
                 onClick={() => { setStatusFilter(s === statusFilter ? '전체' : s); setPage(1); }}
-                className={`px-1 py-2.5 rounded-xl border-2 text-center transition-all ${
-                  active ? `${style.bg} ${style.border} ${style.text}` : ''
-                }`}
-                style={!active ? { background: C.surface, borderColor: C.line, color: C.inkDim } : undefined}
+                aria-pressed={active}
+                style={{
+                  padding: '10px 4px', borderRadius: 12, minWidth: 0, cursor: 'pointer', textAlign: 'center',
+                  border: active ? `1.5px solid ${color}` : `1px solid ${LF.border}`,
+                  background: active ? `${color}12` : LF.surface,
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+                }}
               >
-                <div className="text-xl font-bold">{cnt}</div>
-                <div className="text-[10px] mt-1 whitespace-nowrap">{style.label}</div>
+                <span style={{ fontSize: 20, fontWeight: 800, color: active ? color : LF.text, lineHeight: 1.15, letterSpacing: -0.4 }}>{cnt}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: active ? color : LF.muted, whiteSpace: 'nowrap' }}>{style.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* 필터 */}
-        <div className="flex flex-wrap gap-3 mb-4">
-          <input
-            type="text"
-            placeholder="현장명, 자재명, 호기, 신청자 검색"
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14, alignItems: 'center' }}>
+          <SearchBar
             value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1); }}
-            className="px-3 py-2 rounded-lg text-sm w-72"
-            style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.ink }}
+            onChange={v => { setSearch(v); setPage(1); }}
+            placeholder="현장명 · 자재명 · 호기 · 신청자 검색"
+            style={{ flex: '1 1 260px' }}
           />
           <select
+            className="lf-select"
             value={statusFilter}
             onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
-            className="px-3 py-2 rounded-lg text-sm"
-            style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.ink }}
+            aria-label="상태 필터"
+            style={{ ...lfSelectStyle, height: 48, borderRadius: 14 }}
           >
             <option value="전체">전체 상태</option>
             {Object.entries(STATUS_STYLE).map(([k, v]) => (
@@ -614,22 +583,23 @@ export default function MaterialPage() {
             ))}
           </select>
           <select
+            className="lf-select"
             value={teamFilter}
             onChange={e => { setTeamFilter(e.target.value); setPage(1); }}
-            className="px-3 py-2 rounded-lg text-sm"
-            style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.ink }}
+            aria-label="팀 필터"
+            style={{ ...lfSelectStyle, height: 48, borderRadius: 14 }}
           >
             {teams.map(t => <option key={t} value={t}>{t === '전체' ? '전체 팀' : t}</option>)}
           </select>
-          <span className="ml-auto text-sm self-center" style={{ color: C.inkDim }}>
+          <span style={{ marginLeft: 'auto', fontSize: 12.5, color: LF.muted, alignSelf: 'center' }}>
             총 {filtered.length}건
           </span>
         </div>
 
         {/* 테이블 */}
-        <div className="rounded-xl overflow-x-auto" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+        <div style={{ background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14, overflowX: 'auto' }}>
           <table className="w-full text-sm min-w-[820px]">
-            <thead style={{ background: C.bg }}>
+            <thead style={{ background: LF.surface2 }}>
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-semibold whitespace-nowrap" style={{ color: C.inkDim }}>신청일</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold whitespace-nowrap" style={{ color: C.inkDim }}>현장 / 호기</th>
@@ -649,12 +619,13 @@ export default function MaterialPage() {
                 </tr>
               ) : paginated.map(item => {
                 const style = STATUS_STYLE[item.status] || STATUS_STYLE['신청중'];
+                const chipColor = STATUS_COLOR[item.status] || LFH.muted;
                 return (
                   <tr
                     key={item.id}
                     className="cursor-pointer"
                     style={{ transition: 'background 0.15s' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = C.bg)}
+                    onMouseEnter={e => (e.currentTarget.style.background = LF.surface2)}
                     onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
                     onClick={() => setDetailItem(item)}
                   >
@@ -686,42 +657,30 @@ export default function MaterialPage() {
                     </td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: C.inkDim }}>{item.requester_name || '-'}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${style.bg} ${style.text} ${style.border}`}>
+                      <span style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11.5, fontWeight: 800, background: `${chipColor}14`, color: chipColor, whiteSpace: 'nowrap' }}>
                         {style.label}
                       </span>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                       {item.status === '신청중' && userInfo?.role === 'admin' && (
-                        <button
-                          onClick={() => handleStatusChange(item, '접수')}
-                          className="px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap"
-                          style={{ background: C.purple, color: '#fff' }}
-                        >
-                          ✅ 접수처리
-                        </button>
+                        <UiButton size="sm" variant="primary" onClick={() => handleStatusChange(item, '접수')}>
+                          접수처리
+                        </UiButton>
                       )}
                       {item.status === '접수' && (
-                        <button
-                          onClick={() => handleStatusChange(item, '수령')}
-                          className="px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap"
-                          style={{ background: C.green, color: '#fff' }}
-                        >
-                          📥 수령처리
-                        </button>
+                        <UiButton size="sm" variant="primary" onClick={() => handleStatusChange(item, '수령')}>
+                          수령처리
+                        </UiButton>
                       )}
                       {item.status === '수령' && (
-                        <button
-                          onClick={() => handleStatusChange(item, '교체완료')}
-                          className="px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap"
-                          style={{ background: C.primary, color: '#fff' }}
-                        >
-                          🔧 교체완료 처리
-                        </button>
+                        <UiButton size="sm" variant="primary" onClick={() => handleStatusChange(item, '교체완료')}>
+                          교체완료 처리
+                        </UiButton>
                       )}
                       {item.status === '교체완료' && (
-                        <span className="text-xs font-medium whitespace-nowrap" style={{ color: C.primary }}>
+                        <span className="text-xs font-medium whitespace-nowrap" style={{ color: LF.accent }}>
                           교체완료{' '}
-                          <span style={{ color: C.inkFaint }}>{item.replaced_at ? item.replaced_at.slice(0,10) : ''}</span>
+                          <span style={{ color: LF.faint }}>{item.replaced_at ? item.replaced_at.slice(0,10) : ''}</span>
                         </span>
                       )}
                     </td>
@@ -738,8 +697,9 @@ export default function MaterialPage() {
             <button
               onClick={() => setPage(p => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="px-3 py-1 rounded text-sm disabled:opacity-40"
-              style={{ border: `1px solid ${C.line}`, color: C.inkDim }}
+              className="lf-btn"
+              data-variant="secondary"
+              style={{ height: 32, padding: '0 12px', borderRadius: 8, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontSize: 13, fontWeight: 600, opacity: page === 1 ? 0.4 : 1 }}
             >이전</button>
             {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
               const p = Math.max(1, Math.min(page - 2, totalPages - 4)) + i;
@@ -748,10 +708,14 @@ export default function MaterialPage() {
                 <button
                   key={p}
                   onClick={() => setPage(p)}
-                  className="px-3 py-1 rounded text-sm"
-                  style={active
-                    ? { background: C.amber, color: '#fff', border: `1px solid ${C.amber}` }
-                    : { border: `1px solid ${C.line}`, color: C.inkDim }}
+                  className="lf-btn"
+                  data-variant={active ? 'primary' : 'secondary'}
+                  style={{
+                    height: 32, minWidth: 32, padding: '0 10px', borderRadius: 8, fontSize: 13, fontWeight: active ? 800 : 600,
+                    background: active ? LF.accent : LF.surface,
+                    color: active ? '#fff' : LF.muted,
+                    border: active ? '1px solid transparent' : `1px solid ${LF.border}`,
+                  }}
                 >
                   {p}
                 </button>
@@ -760,8 +724,9 @@ export default function MaterialPage() {
             <button
               onClick={() => setPage(p => Math.min(totalPages, p + 1))}
               disabled={page === totalPages}
-              className="px-3 py-1 rounded text-sm disabled:opacity-40"
-              style={{ border: `1px solid ${C.line}`, color: C.inkDim }}
+              className="lf-btn"
+              data-variant="secondary"
+              style={{ height: 32, padding: '0 12px', borderRadius: 8, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontSize: 13, fontWeight: 600, opacity: page === totalPages ? 0.4 : 1 }}
             >다음</button>
           </div>
         )}

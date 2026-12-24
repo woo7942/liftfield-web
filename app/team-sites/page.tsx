@@ -6,6 +6,10 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageHeader from '@/components/ui/PageHeader';
+import SearchBar from '@/components/ui/SearchBar';
+import UiButton from '@/components/ui/UiButton';
+import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -1021,73 +1025,54 @@ export default function TeamSitesPage() {
   const emptyColSpan = canEdit ? 8 : 7;
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink, paddingBottom: 130 }}>
+    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
       {/* 상단 헤더 */}
-      <div style={{ padding: '24px 20px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            onClick={() => router.push('/work')}
-            style={{
-              width: 40, height: 40, borderRadius: 12, background: C.primary, color: '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: `0 4px 12px ${C.primary}44`, cursor: 'pointer',
-            }}
-          >
-            {Icon.building(18)}
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: C.ink }}>팀별 현장</div>
-            <div style={{ fontSize: 11, color: C.inkDim, fontWeight: 600 }}>
-              총 {filteredSites.length}개 현장
-            </div>
-          </div>
-        </div>
-        {canAddSite && (
-          <button
-            onClick={() => {
-              setAddForm(canEdit ? {} : { teamName: userInfo?.team || '' });
-              setCacheResults([]);
-              setCacheGrouped([]);
-              setSelectedCacheKeys(new Set());
-              setElevatorNoSearch('');
-              setElevatorNoResults([]);
-              setAddressExactMatch(null);
-              setEditingSiteId(null);
-              setExistingElevs([]);
-              setShowAddModal(true);
-            }}
-            style={{
-              padding: '9px 16px', borderRadius: 12, background: C.primary, color: '#fff',
-              fontSize: 13, fontWeight: 800, border: 'none', cursor: 'pointer',
-              boxShadow: `0 4px 12px ${C.primary}44`,
-            }}
-          >
-            + 추가
-          </button>
-        )}
-      </div>
+      <PageHeader
+        maxWidth={1180}
+        eyebrow={`총 ${filteredSites.length}개 현장`}
+        title="팀별 현장"
+        right={
+          canAddSite ? (
+            <UiButton
+              variant="primary"
+              height={34}
+              onClick={() => {
+                setAddForm(canEdit ? {} : { teamName: userInfo?.team || '' });
+                setCacheResults([]);
+                setCacheGrouped([]);
+                setSelectedCacheKeys(new Set());
+                setElevatorNoSearch('');
+                setElevatorNoResults([]);
+                setAddressExactMatch(null);
+                setEditingSiteId(null);
+                setExistingElevs([]);
+                setShowAddModal(true);
+              }}
+            >
+              + 추가
+            </UiButton>
+          ) : undefined
+        }
+      />
 
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 16px' }}>
+      <div style={{ maxWidth: 1180, margin: '0 auto', padding: '14px 16px 0' }}>
+
 
         {/* 검색 + 필터 */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          <input
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+          <SearchBar
             value={searchText}
-            onChange={e => setSearchText(e.target.value)}
-            placeholder="현장명, 팀명, 담당자, 전화번호, 비통번호 검색..."
-            style={{
-              flex: 1, minWidth: 200, padding: '10px 12px', borderRadius: 10,
-              border: `1px solid ${C.line}`, fontSize: 13, outline: 'none', background: C.surface, color: C.ink,
-            }}
+            onChange={setSearchText}
+            placeholder="현장명 · 팀명 · 담당자 · 전화번호 · 비통번호 검색"
+            style={{ flex: '1 1 260px' }}
           />
 
           <select
+            className="lf-select"
             value={selectedTeam}
             onChange={e => setSelectedTeam(e.target.value)}
-            style={{
-              padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`,
-              fontSize: 13, background: C.surface, color: C.ink,
-            }}
+            aria-label="팀 필터"
+            style={{ ...lfSelectStyle, height: 48, borderRadius: 14 }}
           >
             <option value="전체">전체 팀</option>
             {teams.map(t => <option key={t} value={t}>{t}</option>)}
@@ -1096,40 +1081,36 @@ export default function TeamSitesPage() {
           {canEdit && (
             <>
               <select
+                className="lf-select"
                 value={selectedContractType}
                 onChange={e => setSelectedContractType(e.target.value)}
-                style={{
-                  padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`,
-                  fontSize: 13, background: C.surface, color: C.ink,
-                }}
+                aria-label="계약종류 필터"
+                style={{ ...lfSelectStyle, height: 48, borderRadius: 14 }}
               >
                 <option value="전체">전체 계약종류</option>
                 {contractTypeOptions.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
 
-              <button
+              <UiButton
+                size="md"
+                height={48}
+                variant={groupByContract ? 'primary' : 'secondary'}
                 onClick={() => setGroupByContract(!groupByContract)}
-                style={{
-                  fontSize: 13, padding: '9px 14px', borderRadius: 10,
-                  border: groupByContract ? `1px solid ${C.primary}` : `1px solid ${C.line}`,
-                  background: groupByContract ? C.primary : C.surface,
-                  color: groupByContract ? '#fff' : C.inkDim,
-                  fontWeight: 700, cursor: 'pointer',
-                }}
+                style={{ borderRadius: 14 }}
               >
-                📂 계약종류별 모아보기
-              </button>
+                계약종류별 모아보기
+              </UiButton>
             </>
           )}
         </div>
 
         {/* 테이블 */}
-        <div style={{ background: C.surface, borderRadius: 16, border: `1px solid ${C.line}`, overflow: 'hidden' }}>
+        <div style={{ background: LF.surface, borderRadius: 14, border: `1px solid ${LF.border}`, overflow: 'hidden' }}>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-sm table-fixed">
 
               <thead>
-                <tr style={{ background: C.bg, borderBottom: `1px solid ${C.line}` }}>
+                <tr style={{ background: LF.surface2, borderBottom: `1px solid ${LF.border}` }}>
                   <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap w-56" style={{ color: C.inkDim }}>
                     <button onClick={() => handleSort('name')} className="flex items-center">
                       현장명 <SortIcon k="name" />
@@ -1203,7 +1184,7 @@ export default function TeamSitesPage() {
           </div>
 
           {filteredSites.length > 0 && (
-            <div style={{ background: C.bg, borderTop: `1px solid ${C.line}`, padding: '10px 12px', display: 'flex', gap: 16, fontSize: 12, color: C.inkDim }}>
+            <div style={{ background: LF.surface2, borderTop: `1px solid ${LF.border}`, padding: '10px 12px', display: 'flex', gap: 16, fontSize: 12, color: LF.muted }}>
               <span>총 <strong style={{ color: C.ink }}>{filteredSites.length}</strong>개 현장</span>
               <span>승강기 <strong style={{ color: C.ink }}>{filteredElevatorCount}</strong>대</span>
               <span>보수료 <strong style={{ color: C.ink }}>{filteredFeeSum.toLocaleString()}</strong>원</span>
@@ -1859,29 +1840,33 @@ function SiteRow({
   onClick: () => void;
   onDelete: () => void;
 }) {
+  const rowBg = idx % 2 === 0 ? 'transparent' : LF.surface2;
   return (
     <tr
       onClick={onClick}
-      className={`border-b last:border-0 cursor-pointer hover:bg-blue-50 transition-colors ${idx % 2 === 0 ? '' : 'bg-gray-50/50'}`}
+      className="cursor-pointer"
+      style={{ borderBottom: `1px solid ${LF.border}`, background: rowBg, transition: 'background .15s' }}
+      onMouseEnter={e => (e.currentTarget.style.background = LF.accentSoft)}
+      onMouseLeave={e => (e.currentTarget.style.background = rowBg)}
     >
-      <td className="px-3 py-2.5 font-medium text-gray-800 whitespace-normal break-words leading-snug">{site.name}</td>
+      <td className="px-3 py-2.5 whitespace-normal break-words leading-snug" style={{ fontWeight: 600, color: LF.text }}>{site.name}</td>
 
       <td className="px-3 py-2.5 text-center whitespace-nowrap">
         {site.teamName ? (
-          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">{site.teamName}</span>
+          <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 6, background: LF.accentSoft, color: LFH.tonalText, fontSize: 11.5, fontWeight: 700 }}>{site.teamName}</span>
         ) : '-'}
       </td>
-      <td className="px-3 py-2.5 text-center text-gray-600 whitespace-nowrap">
+      <td className="px-3 py-2.5 text-center whitespace-nowrap" style={{ color: LF.textSoft }}>
         {site.elevatorCount ? `${site.elevatorCount}대` : '-'}
       </td>
-      <td className="px-3 py-2.5 text-center text-gray-600 whitespace-normal break-words">{site.managerName || '-'}</td>
+      <td className="px-3 py-2.5 text-center whitespace-normal break-words" style={{ color: LF.textSoft }}>{site.managerName || '-'}</td>
 
-      <td className="px-3 py-2.5 text-center text-gray-600">
+      <td className="px-3 py-2.5 text-center">
         {site.phones && site.phones.length > 0 ? (
           <div className="flex flex-col items-center gap-0.5">
             {site.phones.map((p, i) => (
-              <span key={i} className="flex items-center gap-1 text-blue-600 text-xs whitespace-normal break-words">
-                <PhoneIcon color="#2563eb" />
+              <span key={i} className="flex items-center gap-1 text-xs whitespace-normal break-words" style={{ color: LFH.accent }}>
+                <PhoneIcon color={LFH.accent} />
                 {p}
               </span>
             ))}
@@ -1889,12 +1874,12 @@ function SiteRow({
         ) : '-'}
       </td>
 
-      <td className="px-3 py-2.5 text-center text-gray-600">
+      <td className="px-3 py-2.5 text-center">
         {site.emergencyPhones && site.emergencyPhones.length > 0 ? (
           <div className="flex flex-col items-center gap-0.5">
             {site.emergencyPhones.map((p, i) => (
-              <span key={i} className="flex items-center gap-1 text-red-600 text-xs whitespace-normal break-words">
-                <PhoneIcon color="#dc2626" />
+              <span key={i} className="flex items-center gap-1 text-xs whitespace-normal break-words" style={{ color: LFH.danger }}>
+                <PhoneIcon color={LFH.danger} />
                 {p}
               </span>
             ))}
@@ -1904,21 +1889,15 @@ function SiteRow({
 
       <td className="px-3 py-2.5 text-center whitespace-nowrap">
         {site.contractType ? (
-          <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-medium">{site.contractType}</span>
+          <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 6, background: '#f3e8ff', color: '#6d28d9', fontSize: 11.5, fontWeight: 700 }}>{site.contractType}</span>
         ) : '-'}
       </td>
 
       {canEdit && (
         <td className="px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
-          <button
-            onClick={onDelete}
-            className="text-xs text-red-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50"
-          >
-            삭제
-          </button>
+          <UiButton size="sm" variant="danger" onClick={onDelete}>삭제</UiButton>
         </td>
       )}
     </tr>
   );
 }
-
