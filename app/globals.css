@@ -1142,6 +1142,11 @@ details[open] .chev { transform: rotate(180deg); }
    .lf-qm 스코프 안에서만 theme-e 변수를 LF 토큰으로 재정의 → 기존 클래스 그대로 사용
    ================================================================ */
 .theme-e .lf-qm {
+  /* A안(차분한 슬레이트 네이비) — 작성 모달 버튼·합계 박스도 견적서(A안)와 톤 통일 (다른 리프트필드 메뉴의 --lf-accent는 그대로) */
+  --lf-accent: #2B4257;
+  --lf-accent-deep: #1F3245;
+  --lf-accent-soft: #EEF2F6;
+  --lf-accent-line: #99A4AE;
   --ivory: var(--lf-surface);
   --ivory-dim: var(--lf-surface-2);
   --ink: var(--lf-text);
@@ -1216,7 +1221,7 @@ details[open] .chev { transform: rotate(180deg); }
   border: 1px solid var(--lf-border-strong); border-radius: 10px; background: var(--lf-surface); color: var(--lf-text);
 }
 .lf-qm .form-input:focus, .lf-qm .form-select:focus, .lf-qm .form-textarea:focus {
-  outline: none; border-color: var(--lf-accent); box-shadow: 0 0 0 3px rgba(37,99,235,.14);
+  outline: none; border-color: var(--lf-accent); box-shadow: 0 0 0 3px rgba(43,66,87,.16);
 }
 .lf-qm .form-textarea { min-height: 72px; line-height: 1.5; }
 
@@ -1271,7 +1276,7 @@ details[open] .chev { transform: rotate(180deg); }
 .lf-qm .edit-table th.th-r { text-align: right; }
 .lf-qm .edit-table th.th-l { text-align: left; }
 .lf-qm .edit-table input:focus, .lf-qm .edit-table select:focus {
-  outline: none; border-color: var(--lf-accent); box-shadow: 0 0 0 3px rgba(37,99,235,.14);
+  outline: none; border-color: var(--lf-accent); box-shadow: 0 0 0 3px rgba(43,66,87,.16);
 }
 .lf-qm .edit-table .amount {
   font-family: var(--lf-font); font-weight: 700; font-size: 14px; color: var(--lf-text);
@@ -1329,7 +1334,7 @@ details[open] .chev { transform: rotate(180deg); }
 .lf-qm .btn-primary {
   font-family: var(--lf-font); font-size: 15px; font-weight: 800; letter-spacing: -.2px;
   height: 52px; padding: 0 20px; border-radius: 12px; border: 1px solid var(--lf-accent);
-  background: var(--lf-accent); color: #fff; box-shadow: 0 8px 20px -10px rgba(37,99,235,.7);
+  background: var(--lf-accent); color: #fff; box-shadow: 0 8px 20px -10px rgba(43,66,87,.55);
 }
 .lf-qm .btn-primary:hover { background: var(--lf-accent-deep); opacity: 1; }
 
