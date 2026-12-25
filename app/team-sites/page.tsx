@@ -247,6 +247,22 @@ function openNavigation(site: { name?: string; address?: string; lat?: number; l
 
 const getHogiNum = (h?: string) => parseInt((h || '').replace(/[^0-9]/g, '') || '0');
 
+// ─── 표시 전용: 한 칸에 이어 붙은 전화번호 나누기 ───
+// 실데이터의 비통번호·전화번호 한 칸에는 번호 여러 개가 '----------'나 공백으로 붙어 들어온다
+// (예: "012-2011-7673----------- 012-2011-7146----------- …").
+// 상세 모달에서 번호별 tel: 칩으로 보여주기 위해서만 나누고, DB에 저장된 원본 값은 바꾸지 않는다.
+function splitPhoneList(list?: string[]): string[] {
+  const out: string[] = [];
+  (list || []).forEach(raw => {
+    String(raw || '')
+      .split(/-{2,}|\s+/)
+      .map(part => part.replace(/^-+|-+$/g, '').trim())
+      .filter(Boolean)
+      .forEach(part => out.push(part));
+  });
+  return out;
+}
+
 export default function TeamSitesPage() {
   const router = useRouter();
 
@@ -299,6 +315,23 @@ export default function TeamSitesPage() {
   const canEdit = isAdmin || isSuperAdmin;
   const hasTeam = !!(userInfo?.team && userInfo.team.trim());
   const canAddSite = canEdit || hasTeam;
+
+  // ─── 모달 Esc 닫기 (현장 상세 · 등록/수정 공통) ───
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showAddModal) {
+        if (addLoading) return;
+        closeAddModal();
+      } else if (selectedSite) {
+        setSelectedSite(null);
+        setExpandedElevatorId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAddModal, selectedSite, addLoading]);
 
   // ─── 인증 ───
   useEffect(() => {
@@ -1172,574 +1205,615 @@ export default function TeamSitesPage() {
         )}
       </div>
 
-      {/* ─── 현장 추가 모달 ─── */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5">
-            <h2 className="font-bold text-lg mb-1">{editingSiteId ? '현장 수정' : '+ 팀별 현장 추가'}</h2>
-            {editingSiteId ? (
-              <p className="text-xs text-gray-500 mb-4">
-                등록된 호기 {existingElevs.length}대 · 승강기 번호나 주소로 조회해서 빠진 호기를 체크하면 추가돼요
-              </p>
-            ) : <div className="mb-3" />}
-            <div className="space-y-3">
+      {/* ─── 현장 등록 / 수정 모달 ─── */}
+      {showAddModal && (() => {
+        const addNewCount = cacheResults.filter((r, i) => selectedCacheKeys.has(cacheRowKey(r, i)) && !isRegistered(r)).length;
+        const footText = editingSiteId
+          ? `등록된 호기 ${existingElevs.length}대${selectedCacheKeys.size ? ` + 추가 ${addNewCount}대` : ''}`
+          : selectedCacheKeys.size > 0
+            ? `승강기 ${selectedCacheKeys.size}대가 함께 등록돼요`
+            : '승강기를 조회해서 1대 이상 체크해야 저장할 수 있어요';
+        const footTone = editingSiteId ? 'reg' : selectedCacheKeys.size > 0 ? 'ok' : 'warn';
+        return (
+        <div
+          className="lf-tsm-ov"
+          onClick={e => { if (e.target === e.currentTarget && !addLoading) closeAddModal(); }}
+        >
+          <div
+            className="lf-tsm-sheet lf-tsm-sheet--create"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lf-tsm-add-title"
+          >
+            <div className="lf-tsm-grab" aria-hidden="true" />
 
-              {/* 승강기 번호로 빠른 검색 */}
-              <div className="bg-indigo-50 rounded-xl p-3">
-                <label className="text-sm font-medium text-indigo-700 mb-1 block">
-                  🔢 승강기 번호로 현장명·주소 채우기
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={elevatorNoSearch}
-                    onChange={e => setElevatorNoSearch(e.target.value)}
-                    placeholder="예: 1234567 또는 1234-567"
-                    className="flex-1 border rounded-xl px-3 py-2 text-sm bg-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={searchByElevatorNo}
-                    disabled={elevatorNoSearching}
-                    className="px-3 py-2 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl text-sm font-medium whitespace-nowrap disabled:opacity-50"
-                  >
-                    {elevatorNoSearching ? '조회 중...' : '🔍 번호 조회'}
-                  </button>
+            {/* sticky 헤더: 제목 · 안내 · 닫기 44px */}
+            <header className="lf-tsm-head">
+              <div className="lf-tsm-headtop lf-tsm-headtop--title">
+                <div className="lf-tsm-headtxt">
+                  <h2 className="lf-tsm-headname" id="lf-tsm-add-title">{editingSiteId ? '현장 수정' : '현장 등록'}</h2>
+                  <p className="lf-tsm-headsub">
+                    {editingSiteId
+                      ? `등록된 호기 ${existingElevs.length}대 · 승강기 번호나 주소로 조회해서 빠진 호기를 체크하면 추가돼요`
+                      : '승강기를 조회해서 우리 회사가 관리하는 호기를 1대 이상 체크하세요'}
+                  </p>
                 </div>
-                <p className="text-xs text-indigo-400 mt-1">
+                <button
+                  type="button"
+                  onClick={closeAddModal}
+                  disabled={addLoading}
+                  className="lf-tsm-x"
+                  aria-label="닫기(ESC)"
+                >
+                  {TsMIcon.x}
+                </button>
+              </div>
+            </header>
+
+            <div className="lf-tsm-body">
+
+              {/* 01 승강기 조회 */}
+              <section className="lf-tsm-card">
+                <h3 className="lf-tsm-cardh">
+                  <span className="lf-tsm-cardt">{TsMIcon.searchSm}01 승강기 조회</span>
+                </h3>
+
+                <div className="lf-tsm-lookup">
+                  <div className="lf-tsm-lkg">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-elevno">승강기 번호로 조회</label>
+                    <div className="lf-tsm-lkrow">
+                      <input
+                        id="lf-tsm-elevno"
+                        type="text"
+                        value={elevatorNoSearch}
+                        onChange={e => setElevatorNoSearch(e.target.value)}
+                        placeholder="예: 1234567 또는 1234-567"
+                        className="lf-tsm-inp lf-tsm-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={searchByElevatorNo}
+                        disabled={elevatorNoSearching}
+                        className="lf-tsm-btn tonal"
+                      >
+                        {TsMIcon.search}{elevatorNoSearching ? '조회 중...' : '번호 조회'}
+                      </button>
+                    </div>
+
+                    {elevatorNoResults.length > 1 && (
+                      <div className="lf-tsm-elres">
+                        <p className="lf-tsm-elrest">일치하는 결과가 여러 건이에요. 하나를 선택해주세요.</p>
+                        {elevatorNoResults.map((r, idx) => (
+                          <button
+                            type="button"
+                            key={`${r.elevator_no}_${idx}`}
+                            onClick={() => selectElevatorNoResult(r)}
+                            className="lf-tsm-elrow"
+                          >
+                            <span className="lf-tsm-elrow1">{r.building || '건물명 없음'}</span>
+                            <span className="lf-tsm-elrow2">
+                              {r.road_name}{r.main_no ? ` ${r.main_no}` : ''} · {r.elevator_no}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="lf-tsm-lkg">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-addr">주소·건물명으로 조회</label>
+                    <div className="lf-tsm-lkrow">
+                      <input
+                        id="lf-tsm-addr"
+                        type="text"
+                        value={addForm.address || ''}
+                        onChange={e => {
+                          setAddForm(prev => ({ ...prev, address: e.target.value }));
+                          // 사용자가 주소를 직접 고치면 원본 일치 보장이 깨지므로 기억해둔 값 초기화
+                          setAddressExactMatch(null);
+                        }}
+                        placeholder="도로명주소 또는 건물(아파트)명"
+                        className="lf-tsm-inp"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => searchElevatorCache(addForm.address, addressExactMatch)}
+                        disabled={cacheSearching}
+                        className="lf-tsm-btn tonal"
+                      >
+                        {TsMIcon.building}{cacheSearching ? '조회 중...' : '건물 전체 조회'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <p className="lf-tsm-helper">
                   현장명·주소가 자동으로 채워지고, 이어서 같은 건물의 승강기 대수까지 함께 조회돼요. 아래 결과에서 우리 회사가 관리하는 호기만 체크해 저장하세요.
                 </p>
 
-                {elevatorNoResults.length > 1 && (
-                  <div className="mt-2 space-y-1 bg-white rounded-lg border border-indigo-100 p-1.5 max-h-40 overflow-y-auto">
-                    <p className="text-xs text-gray-500 px-1 pb-1">일치하는 결과가 여러 건이에요. 하나를 선택해주세요.</p>
-                    {elevatorNoResults.map((r, idx) => (
-                      <button
-                        type="button"
-                        key={`${r.elevator_no}_${idx}`}
-                        onClick={() => selectElevatorNoResult(r)}
-                        className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-indigo-50 text-xs"
-                      >
-                        <span className="font-medium text-gray-700">{r.building || '건물명 없음'}</span>
-                        <span className="text-gray-400 ml-1">{r.road_name}{r.main_no ? ` ${r.main_no}` : ''}</span>
-                        <span className="text-gray-400 ml-1 font-mono">· {r.elevator_no}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* 현장명 */}
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">현장명 *</label>
-                <input
-                  type="text"
-                  value={addForm.name || ''}
-                  onChange={e => setAddForm(prev => ({ ...prev, name: e.target.value }))}
-                  className="w-full border rounded-xl px-3 py-2 text-sm"
-                />
-              </div>
-
-              {/* 주소 + 건물 전체 조회 */}
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">주소</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={addForm.address || ''}
-                    onChange={e => {
-                      setAddForm(prev => ({ ...prev, address: e.target.value }));
-                      // 사용자가 주소를 직접 고치면 원본 일치 보장이 깨지므로 기억해둔 값 초기화
-                      setAddressExactMatch(null);
-                    }}
-                    className="flex-1 border rounded-xl px-3 py-2 text-sm"
-                    placeholder="도로명주소 또는 건물(아파트)명"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => searchElevatorCache(addForm.address, addressExactMatch)}
-                    disabled={cacheSearching}
-                    className="px-3 py-2 bg-green-500 hover:bg-green-600 text-white rounded-xl text-sm font-medium whitespace-nowrap disabled:opacity-50"
-                  >
-                    {cacheSearching ? '조회 중...' : '🏢 건물 전체 조회'}
-                  </button>
-                </div>
-                <p className="text-xs text-gray-400 mt-1">
-                  아파트처럼 승강기가 여러 대인 현장은 이 버튼을 눌러 같은 건물의 승강기를 한꺼번에 불러올 수 있어요. 승강기 번호로 조회한 경우엔 자동으로 이미 실행되며, 주소를 고치지 않는 한 이 버튼을 다시 눌러도 항상 같은 결과가 나와요.
-                </p>
-
                 {cacheResults.length > 0 && (
-                  <div className="mt-2 bg-blue-50 rounded-xl p-3 text-sm">
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="font-medium text-blue-700">
-                        ✅ 총 {cacheResults.length}대 조회됨 · <span className="text-green-700">{selectedCacheKeys.size}대 선택됨</span>
-                      </p>
-                      <div className="flex gap-1">
-                        <button type="button" onClick={selectAllCache}
-                          className="text-xs bg-white border border-blue-300 text-blue-600 px-2 py-0.5 rounded-full">
-                          전체 선택
-                        </button>
-                        <button type="button" onClick={clearAllCache}
-                          className="text-xs bg-white border border-gray-300 text-gray-500 px-2 py-0.5 rounded-full">
-                          전체 해제
-                        </button>
-                      </div>
+                  <div className="lf-tsm-res">
+                    <div className="lf-tsm-resh">
+                      <span className="lf-tsm-rescnt">총 {cacheResults.length}대 조회됨</span>
+                      <span className="lf-tsm-ressel">{selectedCacheKeys.size}대 선택됨</span>
+                      <span className="lf-tsm-resbtn">
+                        <button type="button" onClick={selectAllCache} className="lf-tsm-pill">전체 선택</button>
+                        <button type="button" onClick={clearAllCache} className="lf-tsm-pill">전체 해제</button>
+                      </span>
                     </div>
 
-                    <p className="text-xs text-orange-600 mb-2">
-                      ⚠️ 같은 주소에 다른 관리업체 승강기가 섞여 나올 수 있어요. 관리업체명을 확인해서 우리 회사가 관리하는 호기만 체크해주세요.
+                    <p className="lf-tsm-reswarn">
+                      <span aria-hidden="true">⚠️</span>
+                      <span>같은 주소에 다른 관리업체 승강기가 섞여 있을 수 있어요. 관리업체명을 확인해서 우리 회사가 관리하는 호기만 체크해 주세요.</span>
                     </p>
 
-                    <div className="max-h-60 overflow-y-auto space-y-1 bg-white rounded-lg border border-blue-100 p-1.5">
+                    <div className="lf-tsm-reslist">
                       {cacheResults.map((r, idx) => {
                         const key = cacheRowKey(r, idx);
                         const registered = isRegistered(r);
                         const checked = registered || selectedCacheKeys.has(key);
                         return (
-                          <label key={key}
-                            className={`flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer text-xs ${
-                              registered ? 'bg-gray-50 opacity-60 cursor-default' : checked ? 'bg-green-50' : 'hover:bg-gray-50'
-                            }`}
+                          <label
+                            key={key}
+                            className={`lf-tsm-row${checked ? ' on' : ''}${registered ? ' reg' : ''}`}
                           >
                             <input
                               type="checkbox"
+                              className="lf-tsm-cbin"
                               checked={checked}
                               onChange={() => { if (!registered) toggleCacheRow(key); }}
                               disabled={registered}
-                              className="shrink-0"
                             />
-                            <span className="w-14 shrink-0 font-medium text-gray-700">
-                              {r.dong ? dongLabel(r.dong) : '동 없음'}
-                            </span>
-                            <span className="w-14 shrink-0 text-gray-600">{r.hogi_no || '-'}호기</span>
-                            <span className="w-20 shrink-0 text-gray-400 font-mono">{r.elevator_no || '-'}</span>
-                            <span className="flex-1 truncate text-gray-500">{r.mnt_cpny_nm || '관리업체 정보 없음'}</span>
-                            {registered && <span className="shrink-0 text-[10px] font-bold text-gray-500 bg-white border px-1.5 py-0.5 rounded">등록됨</span>}
+                            <span className="lf-tsm-cb" aria-hidden="true">{checked ? TsMIcon.checkSm : null}</span>
+                            <span className="lf-tsm-c1">{r.dong ? dongLabel(r.dong) : '동 없음'}</span>
+                            <span className="lf-tsm-c2">{r.hogi_no || '-'}호기</span>
+                            <span className="lf-tsm-c3">{r.elevator_no || '-'}</span>
+                            <span className="lf-tsm-c4">{r.mnt_cpny_nm || '관리업체 정보 없음'}</span>
+                            {registered && <span className="lf-tsm-tag">등록됨</span>}
                           </label>
                         );
                       })}
                     </div>
 
                     {cacheGrouped.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2">
+                      <div className="lf-tsm-dchips">
                         {cacheGrouped.map(g => (
-                          <span key={g.dong} className="text-xs bg-white border border-blue-200 px-2 py-0.5 rounded-full text-blue-600">
-                            {g.dong} {g.count}대
-                          </span>
+                          <span key={g.dong} className="lf-tsm-dchip">{g.dong} {g.count}대</span>
                         ))}
                       </div>
                     )}
                   </div>
                 )}
-              </div>
+              </section>
 
-              {[
-                { label: '담당자', field: 'managerName', type: 'text' },
-                { label: '비밀번호', field: 'password', type: 'text' },
-                { label: '보수료(원)', field: 'maintenanceFee', type: 'number' },
-                { label: '메모', field: 'memo', type: 'text' },
-              ].map(({ label, field, type }) => (
-                <div key={field}>
-                  <label className="text-sm text-gray-600 mb-0.5 block">{label}</label>
-                  <input
-                    type={type === 'number' ? 'text' : type} inputMode={type === 'number' ? 'numeric' : undefined}
-                    value={field === 'maintenanceFee' ? (addForm.maintenanceFee ? Number(addForm.maintenanceFee).toLocaleString() : '') : (addForm as Record<string, unknown>)[field] as string || ''}
-                    onChange={e => setAddForm(prev => ({
-                      ...prev,
-                      [field]: type === 'number' ? Number(e.target.value.replace(/[^0-9]/g, '')) : e.target.value,
-                    }))}
-                    className="w-full border rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-              ))}
-
-              {/* 전화번호 */}
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">전화번호</label>
-                <PhoneListEditor
-                  phones={addForm.phones || []}
-                  onChange={(phones) => setAddForm(prev => ({ ...prev, phones }))}
-                />
-              </div>
-
-              {/* 비통번호 */}
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">비통번호</label>
-                <PhoneListEditor
-                  phones={addForm.emergencyPhones || []}
-                  onChange={(phones) => setAddForm(prev => ({ ...prev, emergencyPhones: phones }))}
-                />
-              </div>
-
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">계약종류</label>
-                <select
-                  value={addForm.contractType || ''}
-                  onChange={e => setAddForm(prev => ({ ...prev, contractType: e.target.value }))}
-                  className="w-full border rounded-xl px-3 py-2 text-sm"
-                >
-                  <option value="">선택 안 함</option>
-                  {CONTRACT_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">계약 기간</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
-                    value={addForm.contractStart || ''}
-                    onChange={e => setAddForm(prev => ({ ...prev, contractStart: e.target.value }))}
-                    className="flex-1 border rounded-xl px-3 py-2 text-sm"
-                  />
-                  <span className="text-gray-400 text-sm">~</span>
-                  <input
-                    type="date"
-                    value={addForm.contractEnd || ''}
-                    onChange={e => setAddForm(prev => ({ ...prev, contractEnd: e.target.value }))}
-                    className="flex-1 border rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-sm text-gray-600 mb-0.5 block">팀 배정</label>
-                {canEdit ? (
-                  <select
-                    value={addForm.teamName || ''}
-                    onChange={e => setAddForm(prev => ({ ...prev, teamName: e.target.value }))}
-                    className="w-full border rounded-xl px-3 py-2 text-sm"
-                  >
-                    <option value="">팀 미배정</option>
-                    {teams.map(t => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    value={userInfo?.team || ''}
-                    disabled
-                    className="w-full border rounded-xl px-3 py-2 text-sm bg-gray-100 text-gray-500"
-                  />
-                )}
-              </div>
-            </div>
-            <div className={`mt-4 rounded-xl px-3 py-2 text-xs font-medium ${
-              editingSiteId ? 'bg-gray-50 text-gray-500'
-              : selectedCacheKeys.size > 0 ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'
-            }`}>
-              {editingSiteId
-                ? `등록된 호기 ${existingElevs.length}대${selectedCacheKeys.size ? ` + 추가 ${cacheResults.filter((r, i) => selectedCacheKeys.has(cacheRowKey(r, i)) && !isRegistered(r)).length}대` : ''}`
-                : selectedCacheKeys.size > 0
-                  ? `승강기 ${selectedCacheKeys.size}대가 함께 등록돼요`
-                  : '승강기를 조회해서 1대 이상 체크해야 저장할 수 있어요'}
-            </div>
-            <div className="flex gap-2 mt-2">
-              <button
-                onClick={closeAddModal}
-                className="flex-1 py-2 border rounded-xl text-sm text-gray-600"
-              >
-                취소
-              </button>
-              <button onClick={handleAddSite} disabled={addLoading || (!editingSiteId && selectedCacheKeys.size === 0)}
-                title={!editingSiteId && selectedCacheKeys.size === 0 ? '승강기를 조회해서 1대 이상 체크해 주세요' : undefined}
-                className="flex-1 py-2 bg-blue-500 text-white rounded-xl text-sm font-medium disabled:opacity-50">
-                {addLoading ? '저장 중...' : editingSiteId ? '수정 저장' : '저장'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── 현장 상세 모달 ─── */}
-      {selectedSite && (() => {
-        const isOwnTeamSite = hasTeam && selectedSite.teamName === userInfo?.team;
-        const canManageThisSite = canEdit || isOwnTeamSite;
-        return (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-bold text-lg">{selectedSite.name}</h2>
-              <button onClick={() => { setSelectedSite(null); setExpandedElevatorId(null); }} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
-            </div>
-
-            {!editMode ? (
-              <>
-                <div className="space-y-1.5 text-sm">
-                  {[
-                    { label: '배정 팀', value: selectedSite.teamName },
-                    { label: '담당자', value: selectedSite.managerName },
-                    { label: '계약종류', value: selectedSite.contractType },
-                    {
-                      label: '계약 기간',
-                      value: (selectedSite.contractStart || selectedSite.contractEnd)
-                        ? `${selectedSite.contractStart || '?'} ~ ${selectedSite.contractEnd || '?'}`
-                        : undefined,
-                    },
-                    { label: '승강기 대수', value: selectedSite.elevatorCount ? `${selectedSite.elevatorCount}대` : undefined },
-                    { label: '메모', value: selectedSite.memo },
-                    { label: '보수료', value: selectedSite.maintenanceFee ? `${selectedSite.maintenanceFee.toLocaleString()}원` : undefined },
-                  ].filter(i => i.value).map(({ label, value }) => (
-                    <div key={label} className="flex justify-between py-1.5 border-b last:border-0">
-                      <span className="text-gray-500">{label}</span>
-                      <span className="font-medium text-gray-800">{value}</span>
-                    </div>
-                  ))}
-
-                  {selectedSite.address && (
-                    <div
-                      onClick={() => openNavigation(selectedSite)}
-                      className="flex justify-between items-start py-1.5 border-b last:border-0 cursor-pointer"
-                    >
-                      <span className="text-gray-500 shrink-0">주소</span>
-                      <span className="font-medium text-blue-600 text-right ml-2">
-                        📍 {selectedSite.address}
-                      </span>
-                    </div>
-                  )}
-
-                  {selectedSite.phones && selectedSite.phones.length > 0 && (
-                    <div className="py-1.5 border-b last:border-0">
-                      <span className="text-gray-500 block mb-1">전화번호</span>
-                      <div className="flex flex-col gap-1">
-                        {selectedSite.phones.map((phone, i) => (
-                          <a
-                            key={i}
-                            href={`tel:${phone}`}
-                            className="flex items-center justify-between text-blue-600 font-medium py-0.5"
-                          >
-                            <span>{phone}</span>
-                            <PhoneIcon color="#2563eb" />
-                          </a>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedSite.emergencyPhones && selectedSite.emergencyPhones.length > 0 && (
-                    <div className="py-1.5 border-b last:border-0">
-                      <span className="text-gray-500 block mb-1">비통번호</span>
-                      <div className="flex flex-col gap-1">
-                        {selectedSite.emergencyPhones.map((phone, i) => (
-                          <a
-                            key={i}
-                            href={`tel:${phone}`}
-                            className="flex items-center justify-between text-red-600 font-medium py-0.5"
-                          >
-                            <span>{phone}</span>
-                            <PhoneIcon color="#dc2626" />
-                          </a>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedSite.password && (
-                    <div className="flex justify-between items-center py-1.5 border-b last:border-0">
-                      <span className="text-gray-500">비밀번호</span>
-                      <span className="flex items-center gap-2">
-                        <span className="font-medium text-gray-800">
-                          {showSitePassword ? selectedSite.password : '•'.repeat(selectedSite.password.length)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowSitePassword(prev => !prev)}
-                          className="text-xs text-blue-500 hover:underline"
-                        >
-                          {showSitePassword ? '숨기기' : '표시'}
-                        </button>
-                      </span>
-                    </div>
-                  )}
-
-                  {!selectedSite.lat && selectedSite.address && (
-                    <p className="text-xs text-orange-500 pt-1">⚠️ 좌표가 없어 지도에 표시되지 않아요. 수정 후 저장하면 다시 시도돼요.</p>
-                  )}
-                </div>
-
-                <div className="mt-4">
-                  <h3 className="font-semibold text-sm text-gray-700 mb-2">
-                    🔧 호기 목록 ({siteElevators.length}대)
-                  </h3>
-                  {elevatorsLoading ? (
-                    <p className="text-sm text-gray-400 text-center py-3">로딩 중...</p>
-                  ) : siteElevators.length === 0 ? (
-                    <p className="text-sm text-gray-400 text-center py-3">등록된 호기가 없어요</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {groupedSiteElevators.map(([dong, list]) => (
-                        <div key={dong} className="space-y-1.5">
-                          {dong !== '동 미지정' && (
-                            <p className="text-[11px] font-bold text-indigo-500 px-1">📍 {dong}</p>
-                          )}
-                          {list.map(elev => {
-                            const isOpen = expandedElevatorId === elev.id;
-                            const hogiDisplay = elev.installationPlace
-                              ? `(${elev.installationPlace})`
-                              : (elev.hogiNo || elev.id);
-                            return (
-                              <div key={elev.id} className="bg-gray-50 rounded-xl overflow-hidden">
-                                <button
-                                  type="button"
-                                  onClick={() => setExpandedElevatorId(isOpen ? null : elev.id)}
-                                  className="w-full px-3 py-2 text-sm flex justify-between items-center"
-                                >
-                                  <span className="font-medium text-left">
-                                    {hogiDisplay}
-                                  </span>
-                                  <span className="flex items-center gap-2">
-                                    <span className="text-gray-500 text-xs">{elev.type || '-'}</span>
-                                    <span className={`text-xs px-2 py-0.5 rounded-full ${
-                                      elev.status === '정상' ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'
-                                    }`}>
-                                      {elev.status || '-'}
-                                    </span>
-                                    <span className="text-gray-400">{isOpen ? '▲' : '▼'}</span>
-                                  </span>
-                                </button>
-
-                                {isOpen && (
-                                  <div className="px-3 pb-3 pt-1 text-xs text-gray-600 space-y-1 border-t border-gray-200">
-                                    {[
-                                      { label: '호기', value: elev.hogiNo },
-                                      { label: '모델', value: elev.model },
-                                      { label: '제조사', value: elev.manufacturer },
-                                      { label: '관리업체', value: elev.mntCompany },
-                                      { label: '하도급업체', value: elev.subCompany },
-                                      { label: '정원/적재하중', value: elev.liveLoad },
-                                      { label: '정격속도', value: elev.ratedSpeed },
-                                      { label: '운행구간', value: elev.shuttleSection },
-                                      { label: '설치장소', value: elev.installationPlace },
-                                      { label: '설치일', value: elev.installDate },
-                                      { label: '최근 검사일', value: elev.inspectionDate },
-                                      { label: '최근 검사결과', value: elev.lastResult },
-                                    ].filter(i => i.value).map(({ label, value }) => (
-                                      <div key={label} className="flex justify-between py-0.5">
-                                        <span className="text-gray-400">{label}</span>
-                                        <span className="font-medium text-gray-700">{value}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {canManageThisSite && (
-                  <div className="flex gap-2 mt-4">
-                    {canEdit && (
-                      <button onClick={() => handleDeleteSite(selectedSite.id)}
-                        className="flex-1 py-2 border border-red-300 text-red-500 rounded-xl text-sm">삭제</button>
-                    )}
-                    <button onClick={() => openEditInAddModal(selectedSite)}
-                      className="flex-1 py-2 bg-blue-500 text-white rounded-xl text-sm font-medium">수정</button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="space-y-3">
-                  {[
-                    { label: '현장명', field: 'name', type: 'text' },
-                    { label: '주소', field: 'address', type: 'text' },
-                    { label: '담당자', field: 'managerName', type: 'text' },
-                    { label: '승강기 대수', field: 'elevatorCount', type: 'number' },
-                    { label: '비밀번호', field: 'password', type: 'text' },
-                    { label: '보수료(원)', field: 'maintenanceFee', type: 'number' },
-                    { label: '메모', field: 'memo', type: 'text' },
-                  ].map(({ label, field, type }) => (
-                    <div key={field}>
-                      <label className="text-sm text-gray-600 mb-0.5 block">{label}</label>
-                      <input
-                        type={type === 'number' ? 'text' : type} inputMode={type === 'number' ? 'numeric' : undefined}
-                        value={field === 'maintenanceFee' ? (editForm.maintenanceFee ? Number(editForm.maintenanceFee).toLocaleString() : '') : (editForm as Record<string, unknown>)[field] as string || ''}
-                        onChange={e => setEditForm(prev => ({
-                          ...prev,
-                          [field]: type === 'number' ? Number(e.target.value.replace(/[^0-9]/g, '')) : e.target.value,
-                        }))}
-                        className="w-full border rounded-xl px-3 py-2 text-sm"
-                      />
-                    </div>
-                  ))}
-
-                  <div>
-                    <label className="text-sm text-gray-600 mb-0.5 block">전화번호</label>
-                    <PhoneListEditor
-                      phones={editForm.phones || []}
-                      onChange={(phones) => setEditForm(prev => ({ ...prev, phones }))}
+              {/* 02 기본 정보 */}
+              <section className="lf-tsm-card">
+                <h3 className="lf-tsm-cardh">
+                  <span className="lf-tsm-cardt">{TsMIcon.note}02 기본 정보</span>
+                </h3>
+                <div className="lf-tsm-grid2 keep2">
+                  <div className="lf-tsm-fld span2">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-name">현장명<span className="lf-tsm-req">*</span></label>
+                    <input
+                      id="lf-tsm-name"
+                      type="text"
+                      value={addForm.name || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, name: e.target.value }))}
+                      className="lf-tsm-inp"
                     />
                   </div>
-
-                  <div>
-                    <label className="text-sm text-gray-600 mb-0.5 block">비통번호</label>
-                    <PhoneListEditor
-                      phones={editForm.emergencyPhones || []}
-                      onChange={(phones) => setEditForm(prev => ({ ...prev, emergencyPhones: phones }))}
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-mgr">담당자</label>
+                    <input
+                      id="lf-tsm-mgr"
+                      type="text"
+                      value={addForm.managerName || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, managerName: e.target.value }))}
+                      className="lf-tsm-inp"
                     />
                   </div>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-pw">비밀번호</label>
+                    <input
+                      id="lf-tsm-pw"
+                      type="text"
+                      value={addForm.password || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, password: e.target.value }))}
+                      className="lf-tsm-inp"
+                    />
+                  </div>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-fee">보수료(원)</label>
+                    <input
+                      id="lf-tsm-fee"
+                      type="text"
+                      inputMode="numeric"
+                      value={addForm.maintenanceFee ? Number(addForm.maintenanceFee).toLocaleString() : ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, maintenanceFee: Number(e.target.value.replace(/[^0-9]/g, '')) }))}
+                      className="lf-tsm-inp lf-tsm-mono"
+                    />
+                  </div>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-memo">메모</label>
+                    <input
+                      id="lf-tsm-memo"
+                      type="text"
+                      value={addForm.memo || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, memo: e.target.value }))}
+                      className="lf-tsm-inp"
+                    />
+                  </div>
+                </div>
+              </section>
 
-                  <div>
-                    <label className="text-sm text-gray-600 mb-0.5 block">계약종류</label>
+              {/* 03 연락처 */}
+              <section className="lf-tsm-card">
+                <h3 className="lf-tsm-cardh">
+                  <span className="lf-tsm-cardt">{TsMIcon.phone}03 연락처</span>
+                </h3>
+                <div className="lf-tsm-grid2">
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-phone-0">전화번호</label>
+                    <PhoneListEditor
+                      phones={addForm.phones || []}
+                      onChange={(phones) => setAddForm(prev => ({ ...prev, phones }))}
+                      addLabel="번호 추가"
+                      inputIdPrefix="lf-tsm-phone"
+                    />
+                  </div>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-emer-0">비통번호</label>
+                    <PhoneListEditor
+                      phones={addForm.emergencyPhones || []}
+                      onChange={(phones) => setAddForm(prev => ({ ...prev, emergencyPhones: phones }))}
+                      addLabel="번호 추가"
+                      inputIdPrefix="lf-tsm-emer"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* 04 계약 · 팀 */}
+              <section className="lf-tsm-card">
+                <h3 className="lf-tsm-cardh">
+                  <span className="lf-tsm-cardt">{TsMIcon.cal}04 계약 · 팀</span>
+                </h3>
+                <div className="lf-tsm-grid2 keep2">
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-ctype">계약종류</label>
                     <select
-                      value={editForm.contractType || ''}
-                      onChange={e => setEditForm(prev => ({ ...prev, contractType: e.target.value }))}
-                      className="w-full border rounded-xl px-3 py-2 text-sm"
+                      id="lf-tsm-ctype"
+                      value={addForm.contractType || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, contractType: e.target.value }))}
+                      className="lf-tsm-inp"
                     >
                       <option value="">선택 안 함</option>
                       {CONTRACT_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
-
-                  <div>
-                    <label className="text-sm text-gray-600 mb-0.5 block">계약 기간</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="date"
-                        value={editForm.contractStart || ''}
-                        onChange={e => setEditForm(prev => ({ ...prev, contractStart: e.target.value }))}
-                        className="flex-1 border rounded-xl px-3 py-2 text-sm"
-                      />
-                      <span className="text-gray-400 text-sm">~</span>
-                      <input
-                        type="date"
-                        value={editForm.contractEnd || ''}
-                        onChange={e => setEditForm(prev => ({ ...prev, contractEnd: e.target.value }))}
-                        className="flex-1 border rounded-xl px-3 py-2 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-sm text-gray-600 mb-0.5 block">팀 배정</label>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-team">팀 배정</label>
                     {canEdit ? (
                       <select
-                        value={editForm.teamName || ''}
-                        onChange={e => setEditForm(prev => ({ ...prev, teamName: e.target.value }))}
-                        className="w-full border rounded-xl px-3 py-2 text-sm"
+                        id="lf-tsm-team"
+                        value={addForm.teamName || ''}
+                        onChange={e => setAddForm(prev => ({ ...prev, teamName: e.target.value }))}
+                        className="lf-tsm-inp"
                       >
                         <option value="">팀 미배정</option>
                         {teams.map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
                     ) : (
                       <input
+                        id="lf-tsm-team"
                         type="text"
-                        value={editForm.teamName || ''}
+                        value={userInfo?.team || ''}
                         disabled
-                        className="w-full border rounded-xl px-3 py-2 text-sm bg-gray-100 text-gray-500"
+                        className="lf-tsm-inp"
                       />
                     )}
                   </div>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-start">계약 시작일</label>
+                    <input
+                      id="lf-tsm-start"
+                      type="date"
+                      value={addForm.contractStart || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, contractStart: e.target.value }))}
+                      className="lf-tsm-inp lf-tsm-mono"
+                    />
+                  </div>
+                  <div className="lf-tsm-fld">
+                    <label className="lf-tsm-lbl" htmlFor="lf-tsm-end">계약 종료일</label>
+                    <input
+                      id="lf-tsm-end"
+                      type="date"
+                      value={addForm.contractEnd || ''}
+                      onChange={e => setAddForm(prev => ({ ...prev, contractEnd: e.target.value }))}
+                      className="lf-tsm-inp lf-tsm-mono"
+                    />
+                  </div>
                 </div>
-                <div className="flex gap-2 mt-4">
-                  <button onClick={() => setEditMode(false)} className="flex-1 py-2 border rounded-xl text-sm text-gray-600">취소</button>
-                  <button onClick={handleEditSave} className="flex-1 py-2 bg-blue-500 text-white rounded-xl text-sm font-medium">저장</button>
+              </section>
+            </div>
+
+            {/* sticky 하단 바: 상태 배너 + 취소 · 저장 (모두 44px) */}
+            <footer className="lf-tsm-foot">
+              <span className={`lf-tsm-footnote ${footTone}`}>{footText}</span>
+              <span className="lf-tsm-spacer" />
+              <div className="lf-tsm-footbtns">
+                <button type="button" onClick={closeAddModal} disabled={addLoading} className="lf-tsm-btn sec">취소</button>
+                <button
+                  type="button"
+                  onClick={handleAddSite}
+                  disabled={addLoading || (!editingSiteId && selectedCacheKeys.size === 0)}
+                  title={!editingSiteId && selectedCacheKeys.size === 0 ? '승강기를 조회해서 1대 이상 체크해 주세요' : undefined}
+                  className="lf-tsm-btn pri"
+                >
+                  {addLoading ? '저장 중...' : <>{TsMIcon.check}<span>{editingSiteId ? '수정 저장' : '저장'}</span></>}
+                </button>
+              </div>
+            </footer>
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* ─── 현장 상세 모달 ─── */}
+      {selectedSite && (() => {
+        const isOwnTeamSite = hasTeam && selectedSite.teamName === userInfo?.team;
+        const canManageThisSite = canEdit || isOwnTeamSite;
+        const dd = contractDday(selectedSite.contractEnd);
+        const subParts: string[] = [];
+        if (selectedSite.contractStart || selectedSite.contractEnd) {
+          subParts.push(`계약 ${selectedSite.contractStart || '?'} ~ ${selectedSite.contractEnd || '?'}`);
+        }
+        if (selectedSite.maintenanceFee) subParts.push(`월 보수료 ${selectedSite.maintenanceFee.toLocaleString()}원`);
+        // 표시 전용: 한 칸에 '----------'·공백으로 이어 붙은 번호를 번호별 tel: 칩으로 나눔 (DB 저장값 무변경)
+        const phoneNums = splitPhoneList(selectedSite.phones);
+        const emergencyNums = splitPhoneList(selectedSite.emergencyPhones);
+        const canCall = phoneNums.length > 0;
+        const canMap = !!(selectedSite.address || (selectedSite.lat && selectedSite.lng));
+        const closeDetail = () => { setSelectedSite(null); setExpandedElevatorId(null); };
+        return (
+        <div
+          className="lf-tsm-ov"
+          onClick={e => { if (e.target === e.currentTarget) closeDetail(); }}
+        >
+          <div
+            className="lf-tsm-sheet lf-tsm-sheet--detail"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lf-tsm-detail-title"
+          >
+            <div className="lf-tsm-grab" aria-hidden="true" />
+
+            {/* sticky 헤더: 팀·계약·D-day 배지 + 현장명 + 닫기 44px */}
+            <header className="lf-tsm-head">
+              <div className="lf-tsm-headtop">
+                {selectedSite.teamName && <span className="lf-tsm-badge team">{selectedSite.teamName}</span>}
+                {selectedSite.contractType && <span className="lf-tsm-badge ctype">{selectedSite.contractType}</span>}
+                {dd && <span className={`lf-tsm-badge dd ${dd.tone}`}>{dd.label}</span>}
+                <button type="button" onClick={closeDetail} className="lf-tsm-x" aria-label="닫기(ESC)">
+                  {TsMIcon.x}
+                </button>
+              </div>
+              <h2 className="lf-tsm-headname" id="lf-tsm-detail-title">{selectedSite.name}</h2>
+              {subParts.length > 0 && <p className="lf-tsm-headsub">{subParts.join(' · ')}</p>}
+            </header>
+
+            <div className="lf-tsm-body">
+              <div className="lf-tsm-grid">
+                <div className="lf-tsm-col">
+
+                  {/* ① 기본 정보 — 2×2 타일 (비밀번호 표시 44px) */}
+                  <section className="lf-tsm-card">
+                    <h3 className="lf-tsm-cardh">
+                      <span className="lf-tsm-cardt">{TsMIcon.user}기본 정보</span>
+                    </h3>
+                    <div className="lf-tsm-tiles">
+                      <div className="lf-tsm-tile">
+                        <div className="lf-tsm-tilel">배정 팀</div>
+                        <div className="lf-tsm-tilev">{selectedSite.teamName || '-'}</div>
+                      </div>
+                      <div className="lf-tsm-tile">
+                        <div className="lf-tsm-tilel">담당자</div>
+                        <div className="lf-tsm-tilev">{selectedSite.managerName || '-'}</div>
+                      </div>
+                      <div className="lf-tsm-tile">
+                        <div className="lf-tsm-tilel">승강기 대수</div>
+                        <div className="lf-tsm-tilev">{selectedSite.elevatorCount ? `${selectedSite.elevatorCount}대` : '-'}</div>
+                      </div>
+                      <div className="lf-tsm-tile">
+                        <div className="lf-tsm-tilel">비밀번호</div>
+                        <div className="lf-tsm-tilev">
+                          {selectedSite.password ? (
+                            <>
+                              <span className="lf-tsm-pw">{showSitePassword ? selectedSite.password : '•'.repeat(selectedSite.password.length)}</span>
+                              <button
+                                type="button"
+                                onClick={() => setShowSitePassword(prev => !prev)}
+                                className="lf-tsm-eye"
+                                aria-label={showSitePassword ? '비밀번호 숨기기' : '비밀번호 표시'}
+                                aria-pressed={showSitePassword}
+                              >
+                                {showSitePassword ? TsMIcon.eyeOff : TsMIcon.eye}
+                              </button>
+                            </>
+                          ) : <span className="lf-tsm-muted">-</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* ② 연락처 — 번호별 44px tel: 칩 */}
+                  <section className="lf-tsm-card">
+                    <h3 className="lf-tsm-cardh">
+                      <span className="lf-tsm-cardt">{TsMIcon.phone}연락처</span>
+                    </h3>
+                    {phoneNums.length === 0 && emergencyNums.length === 0 ? (
+                      <p className="lf-tsm-nophone">등록된 전화번호 없음</p>
+                    ) : (
+                      <>
+                        {phoneNums.length > 0 && (
+                          <>
+                            <p className="lf-tsm-subl">전화번호{phoneNums.length > 1 ? ` · ${phoneNums.length}개` : ''}</p>
+                            <div className="lf-tsm-chips">
+                              {phoneNums.map((num, i) => (
+                                <a key={`p${i}`} className="lf-tsm-chip" href={`tel:${num}`}>
+                                  {TsMIcon.phone}
+                                  <span className="lf-tsm-num">{num}</span>
+                                </a>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                        {emergencyNums.length > 0 && (
+                          <>
+                            <p className="lf-tsm-subl">비통번호{emergencyNums.length > 1 ? ` · ${emergencyNums.length}개` : ''}</p>
+                            <div className="lf-tsm-chips">
+                              {emergencyNums.map((num, i) => (
+                                <a key={`e${i}`} className="lf-tsm-chip em" href={`tel:${num}`}>
+                                  {TsMIcon.siren}
+                                  <span className="lf-tsm-num">{num}</span>
+                                </a>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </section>
+
+                  {/* ③ 주소 · 위치 — 지도 버튼 44px */}
+                  {selectedSite.address && (
+                    <section className="lf-tsm-card">
+                      <h3 className="lf-tsm-cardh">
+                        <span className="lf-tsm-cardt">{TsMIcon.pin}주소 · 위치</span>
+                      </h3>
+                      <div className="lf-tsm-addr">
+                        <span className="lf-tsm-addric" aria-hidden="true">{TsMIcon.pinLg}</span>
+                        <span className="lf-tsm-addrt">{selectedSite.address}</span>
+                        <button type="button" className="lf-tsm-btn sec" onClick={() => openNavigation(selectedSite)}>
+                          {TsMIcon.route}지도
+                        </button>
+                      </div>
+                      {!selectedSite.lat && (
+                        <p className="lf-tsm-warn">⚠️ 좌표가 없어 지도에 표시되지 않아요. 수정 후 저장하면 다시 시도돼요.</p>
+                      )}
+                    </section>
+                  )}
+
+                  {/* ④ 메모 */}
+                  {selectedSite.memo && (
+                    <section className="lf-tsm-card">
+                      <h3 className="lf-tsm-cardh">
+                        <span className="lf-tsm-cardt">{TsMIcon.note}메모</span>
+                      </h3>
+                      <p className="lf-tsm-memo">{selectedSite.memo}</p>
+                    </section>
+                  )}
                 </div>
-              </>
-            )}
+
+                <div className="lf-tsm-col">
+                  {/* ⑤ 호기 목록 — 동별 그룹 + 46px 아코디언 + 펼침 2열 kv */}
+                  <section className="lf-tsm-card">
+                    <h3 className="lf-tsm-cardh">
+                      <span className="lf-tsm-cardt">{TsIcon.elev}호기 목록</span>
+                      {!elevatorsLoading && siteElevators.length > 0 && (
+                        <span className="lf-tsm-cardcnt">{siteElevators.length}대</span>
+                      )}
+                    </h3>
+                    {elevatorsLoading ? (
+                      <p className="lf-tsm-empty">로딩 중...</p>
+                    ) : siteElevators.length === 0 ? (
+                      <p className="lf-tsm-empty">등록된 호기가 없어요</p>
+                    ) : (
+                      <div className="lf-tsm-elevs">
+                        {groupedSiteElevators.map(([dong, list]) => (
+                          <div key={dong}>
+                            {dong !== '동 미지정' && (
+                              <div className="lf-tsm-dong"><span className="lf-tsm-dot" aria-hidden="true" />{dong}</div>
+                            )}
+                            {list.map(elev => {
+                              const isOpen = expandedElevatorId === elev.id;
+                              const hogiDisplay = elev.installationPlace
+                                ? `(${elev.installationPlace})`
+                                : (elev.hogiNo || elev.id);
+                              return (
+                                <div key={elev.id} className={`lf-tsm-acc${isOpen ? ' open' : ''}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedElevatorId(isOpen ? null : elev.id)}
+                                    className="lf-tsm-accb"
+                                    aria-expanded={isOpen}
+                                  >
+                                    <span className="lf-tsm-accname">{hogiDisplay}</span>
+                                    {elev.type && <span className="lf-tsm-acctype">{elev.type}</span>}
+                                    <span className={`lf-tsm-st ${elev.status === '정상' ? 'ok' : 'bad'}`}>{elev.status || '-'}</span>
+                                    <span className={`lf-tsm-accar${isOpen ? ' open' : ''}`} aria-hidden="true">{TsMIcon.chevron}</span>
+                                  </button>
+                                  {isOpen && (
+                                    <div className="lf-tsm-accd">
+                                      <div className="lf-tsm-kv2">
+                                        {[
+                                          { label: '호기', value: elev.hogiNo },
+                                          { label: '모델', value: elev.model },
+                                          { label: '제조사', value: elev.manufacturer },
+                                          { label: '관리업체', value: elev.mntCompany },
+                                          { label: '하도급업체', value: elev.subCompany },
+                                          { label: '정원/적재하중', value: elev.liveLoad },
+                                          { label: '정격속도', value: elev.ratedSpeed },
+                                          { label: '운행구간', value: elev.shuttleSection },
+                                          { label: '설치장소', value: elev.installationPlace },
+                                          { label: '설치일', value: elev.installDate },
+                                          { label: '최근 검사일', value: elev.inspectionDate },
+                                          { label: '최근 검사결과', value: elev.lastResult },
+                                        ].filter(i => i.value).map(({ label, value }) => (
+                                          <div key={label} className="lf-tsm-kv">
+                                            <span className="lf-tsm-kvl">{label}</span>
+                                            <span className="lf-tsm-kvv">{value}</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              </div>
+            </div>
+
+            {/* sticky 하단 액션바: 전화 · 지도 · (관리자) 삭제 · 수정 — 모두 44px */}
+            <footer className="lf-tsm-foot">
+              {canCall ? (
+                <a className="lf-tsm-btn tonal" href={`tel:${phoneNums[0]}`}>{TsMIcon.phone}전화</a>
+              ) : (
+                <button type="button" className="lf-tsm-btn tonal off" aria-disabled="true">{TsMIcon.phone}전화</button>
+              )}
+              <button
+                type="button"
+                className={`lf-tsm-btn sec${canMap ? '' : ' off'}`}
+                aria-disabled={!canMap}
+                onClick={() => { if (canMap) openNavigation(selectedSite); }}
+              >
+                {TsMIcon.route}지도
+              </button>
+              <span className="lf-tsm-spacer" />
+              {canManageThisSite && canEdit && (
+                <button type="button" className="lf-tsm-btn del" onClick={() => handleDeleteSite(selectedSite.id)}>삭제</button>
+              )}
+              {canManageThisSite && (
+                <button type="button" className="lf-tsm-btn pri" onClick={() => openEditInAddModal(selectedSite)}>
+                  수정 {TsMIcon.arrow}
+                </button>
+              )}
+            </footer>
           </div>
         </div>
         );
@@ -1750,21 +1824,14 @@ export default function TeamSitesPage() {
   );
 }
 
-// ─── 색상 지정 가능한 전화 아이콘 ───
-function PhoneIcon({ color }: { color: string }) {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill={color} xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-      <path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z"/>
-    </svg>
-  );
-}
-
 // ─── 전화번호 여러 개 입력 컴포넌트 ───
 function PhoneListEditor({
-  phones, onChange,
+  phones, onChange, addLabel = '+ 전화번호 추가', inputIdPrefix,
 }: {
   phones: string[];
   onChange: (phones: string[]) => void;
+  addLabel?: string;
+  inputIdPrefix?: string;
 }) {
   const list = phones.length > 0 ? phones : [''];
 
@@ -1777,23 +1844,25 @@ function PhoneListEditor({
   const remove = (idx: number) => onChange(list.filter((_, i) => i !== idx));
 
   return (
-    <div>
+    <div className="lf-tsm-pl">
       {list.map((phone, idx) => (
-        <div key={idx} className="flex gap-2 mb-1.5">
+        <div key={idx} className="lf-tsm-plrow">
           <input
+            id={inputIdPrefix ? `${inputIdPrefix}-${idx}` : undefined}
             type="text"
             value={phone}
             onChange={e => update(idx, e.target.value)}
             placeholder="010-0000-0000"
-            className="flex-1 border rounded-xl px-3 py-2 text-sm"
+            className="lf-tsm-inp lf-tsm-mono"
           />
           {list.length > 1 && (
             <button
               type="button"
               onClick={() => remove(idx)}
-              className="px-2 text-red-400 hover:text-red-600 text-sm"
+              className="lf-tsm-pldel"
+              aria-label="번호 삭제"
             >
-              삭제
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
           )}
         </div>
@@ -1801,9 +1870,10 @@ function PhoneListEditor({
       <button
         type="button"
         onClick={add}
-        className="text-xs text-blue-500 hover:underline"
+        className="lf-tsm-pladd"
       >
-        + 전화번호 추가
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        {addLabel}
       </button>
     </div>
   );
@@ -1834,6 +1904,63 @@ const TsIcon = {
   ),
 };
 
+// ─── 모달 아이콘 (현장 상세 · 등록/수정 모달 시안과 동일) ───
+const TsMIcon = {
+  user: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.6" /><path d="M4.5 20c.9-3.7 3.9-5.8 7.5-5.8s6.6 2.1 7.5 5.8" /></svg>
+  ),
+  note: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 4h14v16H5z" /><path d="M8 9h8M8 13h8M8 17h5" /></svg>
+  ),
+  pin: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s7-5.6 7-11a7 7 0 10-14 0c0 5.4 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>
+  ),
+  pinLg: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s7-5.6 7-11a7 7 0 10-14 0c0 5.4 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>
+  ),
+  route: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l18-7-7 18-2.5-7.5L3 11z" /></svg>
+  ),
+  phone: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" /></svg>
+  ),
+  siren: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 18v-5a5 5 0 0110 0v5" /><path d="M4 18h16v2.5H4z" /><path d="M12 3v2M4.9 5.9l1.4 1.4M19.1 5.9l-1.4 1.4" /></svg>
+  ),
+  search: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
+  ),
+  searchSm: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
+  ),
+  building: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V5l8-2 8 2v16" /><path d="M9 21v-5h6v5M8 8h2M14 8h2M8 12h2M14 12h2" /></svg>
+  ),
+  cal: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M8 3v4M16 3v4" /></svg>
+  ),
+  x: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+  ),
+  eye: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+  ),
+  eyeOff: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /><path d="M4 4l16 16" /></svg>
+  ),
+  arrow: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+  ),
+  check: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+  ),
+  checkSm: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+  ),
+  chevron: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+  ),
+};
 // ─── 계약만료 D-day: 이미 로딩된 contract_end 값만으로 계산 (추가 DB 조회 0) ───
 type DdayTone = 'expired' | 'urgent' | 'soon' | 'normal';
 function contractDday(end?: string): { label: string; tone: DdayTone } | null {
