@@ -2,6 +2,26 @@
 // 점검 캘린더 공용 날짜 유틸 (로컬 시간대 기준)
 // ─────────────────────────────────────────────
 
+// ── 점검 탭 전용 색 (슬레이트 네이비 #2B4257) ──
+//    .lf-insp 스코프의 --lf-* 토큰과 같은 값. 기능색(완료/공사/경고)은 유지한다.
+export const NV = {
+  accent: '#2B4257',
+  deep: '#1F3245',
+  soft: '#EEF2F6',
+  line: '#99A4AE',
+  ink: '#1F3245',
+  inkSoft: '#334155',
+  muted: '#64748B',
+  faint: '#94A3B8',
+  border: '#E2E8F0',
+  bg: '#F3F5F9',
+  surface: '#FFFFFF',
+  surface2: '#FAFBFC',
+  ok: '#059669',
+  warn: '#D97706',
+  danger: '#DC2626',
+} as const;
+
 export const WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'];
 
 export const pad = (n: number) => String(n).padStart(2, '0');
@@ -90,6 +110,58 @@ export const fmtRange = (s: string, e: string) => {
 };
 
 export const dowOf = (s: string) => toDate(s).getDay();
+
+// ── 시간(선택) — 'HH:MM' (input[type=time] 값) ──
+export const fmtTime = (t?: string | null) => (t ? String(t).slice(0, 5) : '');
+
+/** 종일이 아니고 시작/종료 시간이 있을 때만 표시 */
+export const hasTime = (ev: any) => !!ev && ev.all_day === false && !!(ev.start_time || ev.end_time);
+
+export const timeLabel = (ev: any): string => {
+  if (!hasTime(ev)) return '';
+  const a = fmtTime(ev.start_time);
+  const b = fmtTime(ev.end_time);
+  if (a && b) return a === b ? a : `${a} ~ ${b}`;
+  return a || b;
+};
+
+/**
+ * 자동 배분 — 몫 + 나머지 균등 배분.
+ *  · 예전 Math.ceil 방식은 4대/3일 → 2·2·0, 9대/4일 → 3·3·3·0 처럼 마지막 날이 빈칸이 됐다.
+ *  · 지금은 몫(floor)을 깔고 앞 날짜부터 나머지를 1대씩 더한다.
+ *    4대/3일 → 2·1·1 · 9대/4일 → 3·2·2·2 · 9대/3일 → 3·3·3 · 2대/3일 → 1·1·0(대수<일수일 때만 비는 날이 생김)
+ */
+export function splitEvenly<T>(items: T[], days: number): T[][] {
+  const n = Math.max(0, Math.floor(days));
+  const out: T[][] = Array.from({ length: n }, () => []);
+  if (n === 0 || items.length === 0) return out;
+  const base = Math.floor(items.length / n);
+  const rem = items.length % n;
+  let k = 0;
+  for (let d = 0; d < n; d++) {
+    const take = base + (d < rem ? 1 : 0);
+    out[d] = items.slice(k, k + take);
+    k += take;
+  }
+  return out;
+}
+
+/**
+ * 반복 전개된 occurrence 의 특정 날짜에 해당하는 날짜별 배정(plan) 찾기.
+ *  · 반복이 없으면 plan.date === day
+ *  · 매주/매월 반복이면 occurrence 시작일(occStart)에서 며칠째인지로 원래 배정을 찾는다.
+ */
+export function planForDay(ev: any, occStart: string, day: string): any | null {
+  const plans = Array.isArray(ev?.plans) ? ev.plans : [];
+  if (!plans.length) return null;
+  const idx = daysBetween(occStart, day);
+  if (idx >= 0) {
+    const key = ev.start_date ? addDays(ev.start_date, idx) : day;
+    const hit = plans.find((p: any) => p.date === key);
+    if (hit) return hit;
+  }
+  return plans.find((p: any) => p.date === day) || null;
+}
 
 export const isWeekend = (s: string) => [0, 6].includes(dowOf(s));
 

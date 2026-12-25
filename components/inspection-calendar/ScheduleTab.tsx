@@ -1,35 +1,37 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { C } from '@/lib/theme';
 import { Tabs, Panel, useToast } from './ui';
-import MonthGrid, { kindStyle } from './MonthGrid';
+import MonthGrid, { KIND, kindStyle } from './MonthGrid';
 import AgendaList from './AgendaList';
 import EventSheet from './EventSheet';
 import { holidaysInMonth } from './holidays';
-import { expandOccurrences, monthRange, monthWeeks, todayStr, toDate } from './util';
+import { NV, expandOccurrences, monthRange, monthWeeks, todayStr, toDate } from './util';
 
 // ─────────────────────────────────────────────
-// 점검 탭 · 일정(캘린더)
+// 점검 탭 · 일정(캘린더) — 슬레이트 네이비(#2B4257)
 //
 // 파일 구성
 //   components/inspection-calendar/ScheduleTab.tsx   ← 이 화면
 //     ├ ui.tsx            공용 UI (세그먼트 탭 · 카드 · 모달 · 토스트)
-//     ├ MonthGrid.tsx     월간 그리드 (기간 일정 바 + 날짜별 목록)
-//     ├ AgendaList.tsx    목록 보기
-//     ├ EventSheet.tsx    일정 등록/수정 시트
-//     ├ util.ts           날짜 · 반복 계산
+//     ├ MonthGrid.tsx     월간 그리드 (기간 일정 바 + 날짜별 목록 + '+N' 팝오버)
+//     ├ AgendaList.tsx    목록 보기 ('다음 달' 구분선)
+//     ├ EventSheet.tsx    일정 등록/수정 시트 (유형 4종 · 시간 · 균등 배분)
+//     ├ util.ts           날짜 · 반복 계산 · 색(NV) · 균등 배분
 //     └ holidays.ts       공휴일 · 국경일 · 기념일
 //   supabase/schedule_events.sql
-//   release/inspection-calendar/  적용 스크립트
+//   work/ui-audit/inspection/migration_inspection_schedule.sql  ← '검사' 유형 · 시간 칸 SQL
 // ─────────────────────────────────────────────
 
 // 팀 색 (연차 화면과 동일 팔레트)
 const TEAM_COLORS = ['#3b5bdb', '#0ca678', '#f08c00', '#ae3ec9', '#1098ad', '#e8590c', '#5c7cfa', '#2b8a3e'];
 const makeTeamColor = (teams: string[]) => (name: string) =>
-  name ? TEAM_COLORS[Math.max(0, teams.indexOf(name)) % TEAM_COLORS.length] : C.inkFaint;
+  name ? TEAM_COLORS[Math.max(0, teams.indexOf(name)) % TEAM_COLORS.length] : NV.faint;
 
 // ── 날짜별로 나뉘어 저장된 일정(group_key)을 하나의 기간 일정으로 합치기 ──
 //   11/2 1·2호기 + 11/3 3호기 + 11/4 4호기  →  '11/2~11/4 한 막대' + 날짜별 호기
+//   · 반복(repeat_rule/repeat_until)은 첫 행 값을 그대로 보존한다 (예전엔 'none'으로 덮어써서
+//     날짜별 배정 + 반복 일정이 달력에서 반복되지 않았다)
+//   · 호기가 없는 날(빈 날짜 행)도 plans 에 남겨 기간(start~end)이 그대로 유지된다
 function mergeGroups(rows: any[]): any[] {
   const plain: any[] = [];
   const groups: Record<string, any[]> = {};
@@ -56,8 +58,8 @@ function mergeGroups(rows: any[]): any[] {
       id: key,
       start_date: dates[0],
       end_date: dates[dates.length - 1],
-      repeat_rule: 'none',
-      repeat_until: null,
+      repeat_rule: first.repeat_rule || 'none',
+      repeat_until: first.repeat_until ?? null,
       elevator_id: allCount ? String(allCount) : null, // 대수 표시용
       plans,
       _grouped: true,
@@ -78,20 +80,59 @@ function explainSaveError(err: any): string {
     return '저장 권한이 막혀 있어요(RLS). Supabase에서 schedule_events.sql을 다시 실행해 정책을 만들어 주세요.';
   if (code === '42703' || code === 'PGRST204')
     return `테이블에 빠진 칸이 있어요 (${msg.slice(0, 80)}). Supabase에서 schedule_events.sql의 alter 문까지 실행해 주세요.`;
+  if (code === '23514') return `허용되지 않는 값이에요 (${msg.slice(0, 80)}). migration_inspection_schedule.sql을 실행해 주세요.`;
   if (code === '23505') return '같은 일정이 이미 있어요.';
   return `저장 실패: ${msg}`;
 }
 
+// ── 새 스키마(시간 칸 · '검사' 유형)가 아직 DB에 없을 때의 안전 fallback ──
+//   · 시간 칸 없음(42703/PGRST204 + start_time/end_time) → 시간을 빼고 다시 저장(종일)
+//   · kind CHECK 거부(23514) → '검사'를 '점검'으로 바꿔 다시 저장
+const errStripTime = (err: any) =>
+  ['42703', 'PGRST204'].includes(String(err?.code || '')) && /start_time|end_time/i.test(String(err?.message || ''));
+const errKindCheck = (err: any) =>
+  String(err?.code || '') === '23514' && /kind/i.test(String(err?.message || ''));
+
+type FallbackState = { noTime: boolean; examAsInspection: boolean };
+
+async function writeWithFallback(
+  rows: any[],
+  perform: (prepared: any[]) => Promise<{ error: any }>,
+): Promise<{ error: any; fb: FallbackState }> {
+  const fb: FallbackState = { noTime: false, examAsInspection: false };
+  const prep = () => rows.map((r) => {
+    const o: any = { ...r };
+    if (fb.noTime) { delete o.start_time; delete o.end_time; }
+    if (fb.examAsInspection && o.kind === 'exam') o.kind = 'inspection';
+    return o;
+  });
+  for (let i = 0; i < 4; i++) {
+    const { error } = await perform(prep());
+    if (!error) return { error: null, fb };
+    if (errStripTime(error) && !fb.noTime) { fb.noTime = true; continue; }
+    if (errKindCheck(error) && !fb.examAsInspection && rows.some((r) => r.kind === 'exam')) { fb.examAsInspection = true; continue; }
+    return { error, fb };
+  }
+  return { error: new Error('저장 재시도 초과'), fb };
+}
+
+const fallbackNote = (fb: FallbackState) => [
+  fb.noTime ? ' · 시간 칸은 저장소 반영 전이라 종일로 저장했어요' : '',
+  fb.examAsInspection ? ' · "검사" 유형은 저장소 반영 전이라 점검으로 저장했어요' : '',
+].join('');
+
 const navBtn: React.CSSProperties = {
-  width: 32, height: 32, borderRadius: 8, border: 'none', background: 'transparent',
-  color: C.inkDim, fontSize: 20, lineHeight: 1, cursor: 'pointer',
+  width: 44, height: 44, borderRadius: 10, border: 'none', background: 'transparent',
+  color: NV.inkSoft, fontSize: 22, lineHeight: 1, cursor: 'pointer',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
 };
 
 export default function ScheduleTab(props: {
   userInfo: any; elevators: any[]; sites: any[];
   initYear?: number; initMonth?: number;
+  onCalChange?: (y: number, m: number) => void;
 }) {
-  const { userInfo, elevators, sites, initYear, initMonth } = props;
+  const { userInfo, elevators, sites, initYear, initMonth, onCalChange } = props;
   const { toast, node: toastNode } = useToast();
 
   const now = new Date();
@@ -99,6 +140,8 @@ export default function ScheduleTab(props: {
     y: initYear || now.getFullYear(),
     m: initMonth || now.getMonth() + 1,
   });
+  useEffect(() => { onCalChange?.(cal.y, cal.m); }, [cal.y, cal.m]);
+
   const [view, setView] = useState<'month' | 'list'>('month');
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -152,6 +195,9 @@ export default function ScheduleTab(props: {
   useEffect(() => { load(); }, [load]);
 
   const { start: mStart, end: mEnd } = monthRange(cal.y, cal.m);
+  const nextY = cal.m === 12 ? cal.y + 1 : cal.y;
+  const nextM = cal.m === 12 ? 1 : cal.m + 1;
+  const nextRange = monthRange(nextY, nextM);
   const weeks = useMemo(() => monthWeeks(cal.y, cal.m), [cal.y, cal.m]);
   const gridFrom = weeks[0][0];
   const gridTo = weeks[weeks.length - 1][6];
@@ -167,6 +213,15 @@ export default function ScheduleTab(props: {
   const monthOcc = occurrences.filter((o) => o.end >= mStart && o.start <= mEnd);
   const today = todayStr();
   const todayOcc = occurrences.filter((o) => o.start <= today && o.end >= today);
+  // 목록 보기: 이번 달 + 다음 달 전체를 따로 펼쳐서 '다음 달' 구분선으로 나눈다
+  // (occurrences 는 달력 그리드 범위 안에서만 펼쳐져 있어 다음 달 앞부분만 잡히므로 여기서 다시 펼침)
+  const listOcc = useMemo(
+    () => events
+      .flatMap((ev: any) => expandOccurrences(ev, mStart, nextRange.end))
+      .filter((o: any) => o.end >= mStart && o.start <= nextRange.end)
+      .sort((a: any, b: any) => (a.start === b.start ? a.end.localeCompare(b.end) : a.start.localeCompare(b.start))),
+    [events, mStart, nextRange.end]
+  );
 
   const openNew = (dates?: string[]) => {
     setEditing(dates ? { start_date: dates[0], end_date: dates[dates.length - 1] } : null);
@@ -191,11 +246,18 @@ export default function ScheduleTab(props: {
     if (!form.title?.trim()) { toast('일정 이름을 입력해 주세요'); return; }
     if (form.end_date && form.end_date < form.start_date) { toast('종료일이 시작일보다 빨라요'); return; }
 
+    const allDay = form.all_day !== false;
+    const startTime = allDay ? null : (form.start_time || null);
+    const endTime = allDay ? null : (form.end_time || null);
+    if (!allDay && startTime && endTime && endTime < startTime) { toast('종료 시간이 시작 시간보다 빨라요'); return; }
+
     const base: any = {
       company_id: userInfo.companyId,
-      kind: form.kind,
+      kind: KIND[form.kind] ? form.kind : 'inspection',
       title: form.title.trim(),
-      all_day: true,
+      all_day: allDay,
+      start_time: startTime,
+      end_time: endTime,
       site_id: form.site_id || null,
       site_name: form.site_name || '',
       team: form.team || myTeam,
@@ -206,11 +268,19 @@ export default function ScheduleTab(props: {
       updated_at: new Date().toISOString(),
     };
 
-    const plans: { date: string; elevator_ids: string[]; labels?: string[] }[] = Array.isArray(form.day_plans)
-      ? form.day_plans.filter((x: any) => x.elevator_ids?.length)
+    // 날짜별 배정: 호기가 있는 날이 하나라도 있으면 기간의 모든 날짜를 행으로 저장한다.
+    // (호기가 없는 빈 날짜 행도 남겨서 기간이 줄어들지 않게 — 예전엔 필터로 빠져 12/1~4 가 12/1~3 이 됐다)
+    const allDayPlans: { date: string; elevator_ids: string[]; labels?: string[] }[] = Array.isArray(form.day_plans)
+      ? form.day_plans.map((x: any) => ({
+        date: x.date,
+        elevator_ids: Array.isArray(x.elevator_ids) ? x.elevator_ids : [],
+        labels: Array.isArray(x.labels) ? x.labels : [],
+      }))
       : [];
+    const plans = allDayPlans.filter((x) => x.elevator_ids.length > 0);
 
     let error: any = null;
+    const fb: FallbackState = { noTime: false, examAsInspection: false };
 
     if (plans.length > 0) {
       // ── 날짜별 동·호기: 날짜마다 한 행씩 (group_key 로 묶어서 달력에서 한 막대로 보임) ──
@@ -219,7 +289,7 @@ export default function ScheduleTab(props: {
         // 수정: 이 묶음의 기존 행을 모두 지우고 다시 넣는다
         await supabase.from('schedule_events').delete().eq('group_key', form.id);
       }
-      const rows = plans.map((pl) => ({
+      const rows = allDayPlans.map((pl) => ({
         ...base,
         group_key: groupKey,
         start_date: pl.date,
@@ -229,49 +299,51 @@ export default function ScheduleTab(props: {
         created_by: userInfo.uid,
         created_by_name: userInfo.name,
       }));
-      const { error: insErr } = await supabase.from('schedule_events').insert(rows);
-      error = insErr;
+      const res = await writeWithFallback(rows, (prepared) =>
+        supabase.from('schedule_events').insert(prepared) as any);
+      error = res.error; Object.assign(fb, res.fb);
     } else if (form.id) {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(form.id));
       if (!isUuid) {
-        // 날짜별 묶음 → 날짜별 배정이 모두 지워졌으면 그룹 전체 삭제
+        // 날짜별 묶음 → 날짜별 배정이 모두 지워졌으면 그룹 전체 삭제 후 일반 일정으로
         const { error: delErr } = await supabase.from('schedule_events').delete().eq('group_key', form.id);
         error = delErr;
         if (!error) {
-          const { error: insErr } = await supabase.from('schedule_events').insert({
+          const res = await writeWithFallback([{
             ...base,
             start_date: form.start_date,
             end_date: form.end_date || form.start_date,
             created_by: userInfo.uid,
             created_by_name: userInfo.name,
-          });
-          error = insErr;
+          }], (prepared) => supabase.from('schedule_events').insert(prepared[0]) as any);
+          error = res.error; Object.assign(fb, res.fb);
         }
       } else {
-        const { error: upErr } = await supabase
-          .from('schedule_events')
-          .update({ ...base, start_date: form.start_date, end_date: form.end_date || form.start_date, elevator_id: null })
-          .eq('id', form.id);
-        error = upErr;
+        const res = await writeWithFallback([{
+          ...base, start_date: form.start_date, end_date: form.end_date || form.start_date, elevator_id: null,
+        }], (prepared) =>
+          supabase.from('schedule_events').update(prepared[0]).eq('id', form.id) as any);
+        error = res.error; Object.assign(fb, res.fb);
       }
     } else {
-      const { error: insErr } = await supabase.from('schedule_events').insert({
+      const res = await writeWithFallback([{
         ...base,
         start_date: form.start_date,
         end_date: form.end_date || form.start_date,
         elevator_id: null,
         created_by: userInfo.uid,
         created_by_name: userInfo.name,
-      });
-      error = insErr;
+      }], (prepared) => supabase.from('schedule_events').insert(prepared[0]) as any);
+      error = res.error; Object.assign(fb, res.fb);
     }
 
     if (error) { toast(explainSaveError(error), 6000); return; }
     setSheetOpen(false); setEditing(null); setPicked([]);
     toast(
-      plans.length > 1
-        ? `${plans.length}일치를 날짜별로 등록했어요`
-        : form.id ? '일정을 수정했어요' : '일정을 등록했어요'
+      (plans.length > 1
+        ? `${allDayPlans.length}일치를 날짜별로 등록했어요`
+        : form.id ? '일정을 수정했어요' : '일정을 등록했어요') + fallbackNote(fb),
+      fallbackNote(fb) ? 5200 : 2200,
     );
     await load();
   };
@@ -335,20 +407,21 @@ export default function ScheduleTab(props: {
 
       {/* 툴바 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap', rowGap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <button onClick={() => moveCal(-1)} style={navBtn} aria-label="이전 달">‹</button>
-          <div style={{ minWidth: 112, textAlign: 'center', fontSize: 17, fontWeight: 800, letterSpacing: -0.3 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
+          <button type="button" onClick={() => moveCal(-1)} style={navBtn} aria-label="이전 달">‹</button>
+          <div style={{ minWidth: 104, textAlign: 'center', fontSize: 17, fontWeight: 800, letterSpacing: -0.3, color: NV.ink }}>
             {cal.y}년 {cal.m}월
           </div>
-          <button onClick={() => moveCal(1)} style={navBtn} aria-label="다음 달">›</button>
+          <button type="button" onClick={() => moveCal(1)} style={navBtn} aria-label="다음 달">›</button>
           <button
+            type="button"
             onClick={() => { setCal({ y: now.getFullYear(), m: now.getMonth() + 1 }); setPicked([]); }}
-            style={{ marginLeft: 4, height: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${C.line}`, background: '#fff', color: C.inkDim, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}
+            style={{ marginLeft: 2, minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1px solid ${NV.border}`, background: '#fff', color: NV.inkSoft, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}
           >오늘</button>
         </div>
 
         {picked.length > 0 && (
-          <span style={{ fontSize: 11.5, color: C.primary, fontWeight: 700, background: `${C.primary}12`, padding: '3px 8px', borderRadius: 6 }}>
+          <span style={{ fontSize: 11.5, color: NV.accent, fontWeight: 700, background: NV.soft, border: `1px solid ${NV.line}`, padding: '3px 8px', borderRadius: 6 }}>
             {picked.length === 1 ? `${Number(picked[0].slice(8, 10))}일 선택` : `${Number(picked[0].slice(8, 10))}~${Number(picked[1].slice(8, 10))}일 선택`}
           </span>
         )}
@@ -358,8 +431,13 @@ export default function ScheduleTab(props: {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
           <Tabs items={[['month', '월간'], ['list', '목록']]} value={view} onChange={(v) => setView(v as any)} />
           <button
+            type="button"
             onClick={() => openNew(picked.length ? picked : undefined)}
-            style={{ height: 36, padding: '0 14px', borderRadius: 10, border: 'none', background: C.ink, color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}
+            style={{
+              minHeight: 44, height: 44, padding: '0 14px', borderRadius: 10, border: 'none',
+              background: NV.accent, color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0,
+            }}
           >
             <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1, marginTop: -1 }}>+</span> 일정
           </button>
@@ -367,7 +445,7 @@ export default function ScheduleTab(props: {
       </div>
 
       {loading ? (
-        <Panel><div style={{ padding: 48, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>일정을 불러오는 중...</div></Panel>
+        <Panel><div style={{ padding: 48, textAlign: 'center', color: NV.faint, fontSize: 13 }}>일정을 불러오는 중...</div></Panel>
       ) : view === 'month' ? (
         <div style={{
           display: 'grid', gap: 14, alignItems: 'start',
@@ -390,7 +468,8 @@ export default function ScheduleTab(props: {
           )}
         </div>
       ) : (
-        <AgendaList occ={occurrences.filter((o) => o.end >= mStart)} onOpenEvent={openEdit} teamColor={teamColor} elevators={elevators} />
+        <AgendaList occ={listOcc} onOpenEvent={openEdit} teamColor={teamColor} elevators={elevators}
+          mEnd={mEnd} nextLabel={`${nextY}년 ${nextM}월`} />
       )}
 
       {sheetOpen && (
@@ -417,24 +496,25 @@ export default function ScheduleTab(props: {
 // ── 오늘 일정 알림 (앱 안에서만) ──
 function TodayBar({ occ, onOpen }: { occ: any[]; onOpen: (ev: any) => void }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: '#fff8ed', border: '1px solid #fde3be' }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: '#FFF9F0', border: '1px solid #FDE3BE' }}>
       <span style={{
-        width: 22, height: 22, borderRadius: 7, background: '#f59f00', color: '#fff', flexShrink: 0,
+        width: 22, height: 22, borderRadius: 7, background: NV.warn, color: '#fff', flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 900, marginTop: 1,
       }}>오</span>
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 800, color: '#b45309', marginBottom: 6 }}>오늘 일정 {occ.length}건</div>
+        <div style={{ fontSize: 12.5, fontWeight: 800, color: '#B45309', marginBottom: 6 }}>오늘 일정 {occ.length}건</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {occ.map((o) => {
             const k = kindStyle(o.ev.kind);
             return (
-              <button key={o.key} onClick={() => onOpen(o.ev)} style={{
-                display: 'inline-flex', alignItems: 'center', gap: 5, height: 27, padding: '0 9px', borderRadius: 7,
-                border: `1px solid ${k.color}33`, background: '#fff', color: C.ink, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+              <button key={o.key} type="button" onClick={() => onOpen(o.ev)} style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 44, maxWidth: '100%', padding: '0 10px', borderRadius: 9,
+                border: `1px solid ${NV.border}`, background: '#fff', color: NV.ink, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                whiteSpace: 'nowrap', overflow: 'hidden',
               }}>
                 <span style={{ width: 6, height: 6, borderRadius: 2, background: k.color, flexShrink: 0 }} />
-                {o.ev.title}
-                {o.ev.site_name && <span style={{ color: C.inkFaint, fontWeight: 500 }}>· {o.ev.site_name}</span>}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{o.ev.title}</span>
+                {o.ev.site_name && <span style={{ color: NV.faint, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>· {o.ev.site_name}</span>}
               </button>
             );
           })}
@@ -448,60 +528,66 @@ function TodayBar({ occ, onOpen }: { occ: any[]; onOpen: (ev: any) => void }) {
 function MonthSide({ y, m, occ, onOpenEvent }: { y: number; m: number; occ: any[]; onOpenEvent: (ev: any) => void }) {
   const hol = holidaysInMonth(y, m);
   const today = todayStr();
-  const upcoming = occ.filter((o) => o.end >= today).slice(0, 6);
-  const insp = occ.filter((o) => o.ev.kind === 'inspection').length;
-  const work = occ.filter((o) => o.ev.kind === 'work').length;
-  const etc = occ.length - insp - work;
+  // 6건 제한 없이 남은 일정 전체를 페이지 높이에 맞춰 표시
+  const upcoming = occ.filter((o) => o.end >= today);
+  const cnt = (k: string) => occ.filter((o) => (KIND[o.ev.kind] ? o.ev.kind : 'inspection') === k).length;
 
-  const stats: [string, number, string][] = [['점검', insp, '#3b5bdb'], ['공사', work, '#d9630b'], ['기타', etc, '#0ca678']];
+  const stats: [string, number, string][] = [
+    ['점검', cnt('inspection'), NV.accent],
+    ['검사', cnt('exam'), NV.deep],
+    ['공사', cnt('work'), NV.warn],
+    ['기타', cnt('etc'), NV.muted],
+  ];
 
   return (
     <Panel>
-      <div style={{ padding: '13px 16px', borderBottom: `1px solid ${C.line}`, display: 'flex', gap: 16 }}>
+      <div style={{ padding: '13px 16px', borderBottom: `1px solid ${NV.border}`, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
         {stats.map(([k, v, c]) => (
-          <div key={k}>
-            <div style={{ fontSize: 11.5, color: C.inkFaint, fontWeight: 600 }}>{k}</div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: v ? c : C.inkFaint, letterSpacing: -0.4 }}>{v}</div>
+          <div key={k} style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11.5, color: NV.faint, fontWeight: 600 }}>{k}</div>
+            <div style={{ fontSize: 19, fontWeight: 800, color: v ? c : NV.faint, letterSpacing: -0.4 }}>{v}</div>
           </div>
         ))}
       </div>
 
       {hol.length > 0 && (
-        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${C.line}` }}>
-          <div style={{ fontSize: 12, fontWeight: 800, color: C.ink, marginBottom: 8 }}>{m}월 공휴일 · 기념일</div>
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${NV.border}` }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: NV.ink, marginBottom: 8 }}>{m}월 공휴일 · 기념일</div>
           {hol.map((h) => (
             <div key={h.date} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', minWidth: 0 }}>
-              <span style={{ fontSize: 11.5, fontWeight: 800, width: 30, flexShrink: 0, color: h.kind === 'public' ? '#e03131' : C.inkFaint }}>
+              <span style={{ fontSize: 11.5, fontWeight: 800, width: 30, flexShrink: 0, color: h.kind === 'public' ? NV.danger : NV.faint }}>
                 {Number(h.date.slice(8))}일
               </span>
               <span style={{
                 fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 fontWeight: h.kind === 'public' ? 700 : 500,
-                color: h.kind === 'public' ? '#e03131' : h.kind === 'national' ? C.inkSoft : C.inkFaint,
+                color: h.kind === 'public' ? NV.danger : h.kind === 'national' ? NV.inkSoft : NV.faint,
               }}>{h.name}</span>
             </div>
           ))}
         </div>
       )}
 
-      <div style={{ padding: '12px 16px 4px', fontSize: 12, fontWeight: 800, color: C.ink }}>다가오는 일정</div>
+      <div style={{ padding: '12px 16px 4px', fontSize: 12, fontWeight: 800, color: NV.ink }}>
+        다가오는 일정 <span style={{ color: NV.faint, fontWeight: 600 }}>{upcoming.length}건</span>
+      </div>
       <div style={{ padding: '0 8px 8px' }}>
-        {upcoming.length === 0 && <div style={{ padding: '10px 8px 14px', fontSize: 12.5, color: C.inkFaint }}>이번 달 남은 일정이 없어요</div>}
+        {upcoming.length === 0 && <div style={{ padding: '10px 8px 14px', fontSize: 12.5, color: NV.faint }}>이번 달 남은 일정이 없어요</div>}
         {upcoming.map((o) => {
           const k = kindStyle(o.ev.kind);
           const d = o.start < today ? today : o.start;
           return (
-            <button key={o.key} onClick={() => onOpenEvent(o.ev)} style={{
-              width: '100%', display: 'flex', alignItems: 'center', gap: 9, padding: 8, borderRadius: 9,
+            <button key={o.key} type="button" onClick={() => onOpenEvent(o.ev)} style={{
+              width: '100%', minHeight: 44, display: 'flex', alignItems: 'center', gap: 9, padding: 8, borderRadius: 9,
               border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left',
             }}>
               <div style={{ width: 34, flexShrink: 0, textAlign: 'center' }}>
-                <div style={{ fontSize: 10.5, color: C.inkFaint, lineHeight: 1.5 }}>{Number(d.slice(5, 7))}월</div>
-                <div style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.1 }}>{Number(d.slice(8, 10))}</div>
+                <div style={{ fontSize: 10.5, color: NV.faint, lineHeight: 1.5 }}>{Number(d.slice(5, 7))}월</div>
+                <div style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.1, color: NV.ink }}>{Number(d.slice(8, 10))}</div>
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.ev.title}</div>
-                <div style={{ fontSize: 11, color: C.inkFaint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: NV.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.ev.title}</div>
+                <div style={{ fontSize: 11, color: NV.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {k.label}{o.ev.site_name ? ` · ${o.ev.site_name}` : ''}
                 </div>
               </div>
