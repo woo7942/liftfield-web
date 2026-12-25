@@ -1917,3 +1917,128 @@ select.lf-tsm-inp {
   .lf-tsm-footbtns .lf-tsm-btn { padding: 0 12px; min-width: 52px; }
   .lf-tsm-sheet--detail .lf-tsm-foot .lf-tsm-btn { padding: 0 11px; }
 }
+
+/* ============================================================
+   점검 탭 (/inspection · /inspection/schedule) · 슬레이트 네이비
+   .lf-insp 스코프 안에서만 적용 — 다른 메뉴 규칙(.lf-ts / .lf-tsm / .lf-qm / TabBar 등)은 건드리지 않음
+   토큰: accent #2B4257 · deep #1F3245 · soft #EEF2F6 · line #99A4AE
+   유지 기능색: 완료 #059669 · 일부/공사 #D97706 · 경고/일요일 #DC2626
+   ============================================================ */
+.lf-insp {
+  --lf-accent: #2B4257;
+  --lf-accent-deep: #1F3245;
+  --lf-accent-soft: #EEF2F6;
+  --lf-accent-line: #99A4AE;
+  --lf-tonal-text: #2B4257;
+  min-height: 100vh;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
+.lf-insp button { font-family: inherit; }
+.lf-insp button:focus-visible,
+.lf-insp input:focus-visible,
+.lf-insp select:focus-visible,
+.lf-insp textarea:focus-visible { outline: 2px solid #2B4257; outline-offset: 1px; }
+
+/* ── 공용 부품(.lf-btn / .lf-chip / 검색바)을 .lf-insp 안에서만 네이비 · 44px 로 ── */
+.lf-insp .lf-btn { height: 44px !important; min-height: 44px !important; border-radius: 12px !important; }
+.lf-insp .lf-btn[data-variant="primary"] {
+  background: #2B4257 !important;
+  border-color: #2B4257 !important;
+  box-shadow: 0 4px 12px rgba(43,66,87,.22) !important;
+}
+.lf-insp .lf-btn[data-variant="primary"]:hover:not(:disabled) { background: #1F3245 !important; }
+.lf-insp .lf-btn[data-variant="secondary"] { color: #1F3245 !important; border-color: #E2E8F0 !important; }
+.lf-insp .lf-chip {
+  height: 44px !important; min-height: 44px !important;
+  padding: 0 14px !important; border-radius: 10px !important; font-size: 13.5px !important;
+}
+.lf-insp .lf-chip[data-active="true"] {
+  background: #EEF2F6 !important; color: #1F3245 !important; font-weight: 800 !important;
+  box-shadow: inset 0 0 0 1px #99A4AE !important;
+}
+.lf-insp .lf-chip[data-active="true"] span { color: #2B4257 !important; }
+.lf-insp .lf-chip[data-active="false"] { color: #64748B !important; }
+.lf-insp .lf-search-input:focus { border-color: #2B4257 !important; box-shadow: 0 0 0 3px #EEF2F6 !important; }
+
+/* ── 오버레이 · 시트(모달) 공통 ── */
+.lf-insp-ov {
+  position: fixed; inset: 0; background: rgba(16,19,25,.48);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.lf-insp-sheet {
+  width: 100%; max-width: 448px; max-height: 86vh;
+  background: #fff; border-radius: 16px; overflow: hidden;
+  display: flex; flex-direction: column;
+  box-shadow: 0 24px 64px -16px rgba(16,19,25,.32);
+}
+.lf-insp-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  padding: 14px 8px 12px 18px; border-bottom: 1px solid #E2E8F0; background: #fff;
+  flex: 0 0 auto; min-width: 0;
+}
+.lf-insp-head > :first-child { min-width: 0; flex: 1 1 auto; }
+.lf-insp-x {
+  width: 44px; height: 44px; flex: 0 0 auto; border: none; background: transparent;
+  color: #64748B; font-size: 18px; line-height: 1; cursor: pointer; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.lf-insp-x:hover { background: #F3F5F9; }
+.lf-insp-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px;
+}
+.lf-insp-foot {
+  flex: 0 0 auto; position: sticky; bottom: 0; z-index: 2;
+  display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid #E2E8F0; background: #fff;
+}
+.lf-insp-btn {
+  flex: 1 1 0; min-height: 44px; height: 44px; padding: 0 16px; border-radius: 12px;
+  font-size: 14px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.lf-insp-btn.ghost { background: #fff; border: 1px solid #E2E8F0; color: #334155; }
+.lf-insp-btn.ghost:hover { background: #F8FAFC; }
+.lf-insp-btn.primary { background: #2B4257; border: 1px solid #2B4257; color: #fff; box-shadow: 0 4px 12px rgba(43,66,87,.22); }
+.lf-insp-btn.primary:hover:not(:disabled) { background: #1F3245; }
+.lf-insp-btn.primary:disabled { opacity: .6; cursor: default; }
+
+/* ── 입력 · 호기 버튼 · 미니 버튼 ── */
+.lf-insp-inp {
+  width: 100%; min-height: 44px; border: 1px solid #E2E8F0; border-radius: 10px;
+  padding: 0 12px; font-size: 14px; color: #1F3245; background: #fff;
+  outline: none; box-sizing: border-box; font-family: inherit;
+}
+.lf-insp-inp:focus { border-color: #2B4257; box-shadow: 0 0 0 3px #EEF2F6; }
+.lf-insp-ta { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.55; }
+.lf-insp-unit {
+  width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer;
+  background: #fff; color: #64748B; border: 2px dashed #CBD5E1; text-align: left;
+}
+.lf-insp-unit.on { background: #059669; border-color: #059669; border-style: solid; color: #fff; }
+.lf-insp-mini {
+  min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid #E2E8F0; background: #fff; color: #334155;
+  font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.lf-insp-mini.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.lf-insp-row {
+  width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 10px 12px; border-radius: 12px; border: none; background: none;
+  cursor: pointer; text-align: left; font-family: inherit;
+}
+.lf-insp-row:hover { background: #F3F5F9; }
+
+/* ── 모바일(≤719px): 바텀시트 ── */
+@media (max-width: 719px) {
+  .lf-insp-ov { align-items: flex-end; padding: 0; }
+  .lf-insp-sheet { max-width: none; max-height: 92vh; max-height: 92dvh; border-radius: 18px 18px 0 0; }
+  .lf-insp-head { padding: 12px 6px 10px 16px; }
+  .lf-insp-body { padding: 14px 16px 16px; }
+  .lf-insp-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+}
