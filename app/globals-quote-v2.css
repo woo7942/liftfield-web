@@ -5,17 +5,17 @@
    ============================================================ */
 
 .qv2-doc {
-  /* V2 Corporate Cobalt tokens */
-  --qv2-ink: #0a0a0a;
+  /* V2 Quote tokens · A안(차분한 슬레이트 네이비) */
+  --qv2-ink: #1E293B;
   --qv2-ink-soft: #2a2a2a;
   --qv2-ink-dim: #666666;
   --qv2-ink-faint: #999999;
-  --qv2-line: #d8d8d8;
-  --qv2-line-strong: #003D82;
+  --qv2-line: #D8DEE5;
+  --qv2-line-strong: #99A4AE;
   --qv2-paper: #ffffff;
-  --qv2-paper-dim: #f5f7fa;
-  --qv2-primary: #003D82;
-  --qv2-accent: #003D82;
+  --qv2-paper-dim: #EEF2F6;
+  --qv2-primary: #2B4257;
+  --qv2-accent: #2B4257;
   --qv2-stamp: #b91c1c;
 
   --qv2-font: 'Noto Sans KR', -apple-system, system-ui, sans-serif;
@@ -98,7 +98,7 @@
   font-family: var(--qv2-font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: .02em;
-  flex: 1;
+  flex: 0 0 auto;
 }
 .qv2-hl-amount-unit { font-size: 10pt; font-weight: 700; color: var(--qv2-ink); }
 .qv2-hl-note { font-size: 8pt; color: var(--qv2-ink-dim); padding-left: 2mm; }
@@ -109,6 +109,7 @@
   display: flex; align-items: center; gap: 3mm;
   margin-bottom: 3mm;
   padding-bottom: 2mm;
+  padding-right: 24mm; /* 긴 회사명이 직인과 겹치지 않게 */
   border-bottom: 1.5px solid var(--qv2-ink);
 }
 .qv2-hr-logo {
@@ -122,7 +123,10 @@
   font-weight: 900;
   color: var(--qv2-ink);
   letter-spacing: 2px;
-  line-height: 1;
+  line-height: 1.15;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  min-width: 0;
 }
 
 .qv2-hr-info { padding-left: 1mm; }
@@ -323,16 +327,242 @@
   letter-spacing: 2px;
 }
 
-/* ── Print rules (A4 정확히 1페이지) ── */
+/* ── Print rules (A4 · 1페이지 기준 유지, 내용이 많으면 자연 분할) ── */
 @media print {
   @page { size: A4 portrait; margin: 0; }
   html, body { background: #fff !important; }
   .qv2-doc {
     margin: 0 !important;
     box-shadow: none !important;
-    page-break-after: always;
     width: 210mm !important;
-    height: 297mm !important;
+    height: auto !important;
+    min-height: 297mm;
+    overflow: visible !important;
+    /* height:auto로 늘어날 때 10품목 정도는 1페이지에 들어가도록 하단 여백을 5mm로 (min-height 297mm라 짧은 문서는 종전 그대로) */
+    padding-bottom: 5mm !important;
+  }
+  .qv2-table thead { display: table-header-group; }
+  .qv2-table tr, .qv2-remarks, .qv2-footer { break-inside: avoid; page-break-inside: avoid; }
+}
+
+/* ============================================================
+   상세/인쇄 모달 셸 (화면 전용 — 인쇄되는 #quote-document·A4에는 적용 안 됨)
+   .lf-qm 작성 모달에는 적용되지 않도록 .qv2-modal 스코프만 사용
+   ============================================================ */
+@media screen {
+  /* 알림 종(AdminAlerts 79)·토스트(80)·FaultAlerts(81)·AnnouncementBar(90) 위로 */
+  .theme-e .modal-overlay.qv2-modal {
+    z-index: 95;
+    padding: 20px;
+    align-items: center;
+  }
+  .theme-e .qv2-modal .modal-box.qv2-modal-box {
+    max-width: 850px; /* 794px 문서 + 좌우 28px */
+    width: 100%;
+    padding: 0;
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-radius: 14px;
+    background: var(--ivory, #FAF7F0);
+    box-shadow: 0 24px 60px -20px rgba(15, 23, 42, .45);
+  }
+
+  /* 상단 고정 바: 상태·액션·닫기 */
+  .theme-e .qv2-modal .qv2-modal-bar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 28px;
+    background: rgba(250, 247, 240, .96);
+    border-bottom: 1px solid var(--hairline, #E2E8F0);
+    backdrop-filter: blur(6px);
+  }
+  .theme-e .qv2-modal .qv2-modal-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .theme-e .qv2-modal .qv2-modal-status .status-badge { flex-shrink: 0; white-space: nowrap; }
+  .theme-e .qv2-modal .qv2-modal-meta {
+    font-family: var(--sans);
+    font-size: 11.5px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .theme-e .qv2-modal .qv2-modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .theme-e .qv2-modal .btn-secondary.qv2-modal-btn {
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0;
+    flex-shrink: 0;
+  }
+  .theme-e .qv2-modal .modal-close.qv2-modal-close {
+    position: static;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    margin: 0 0 0 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    font-size: 20px;
+    line-height: 1;
+    z-index: auto;
+  }
+  .theme-e .qv2-modal .modal-close.qv2-modal-close:hover {
+    background: var(--ivory-dim, #F3F5F9);
+  }
+
+  /* 반려 사유 */
+  .theme-e .qv2-modal .qv2-modal-reject {
+    margin: 12px 28px 0;
+    background: var(--rej-bg);
+    color: var(--rej);
+    font-family: var(--sans);
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 12px 14px;
+    border: 1px solid var(--rej);
+    border-radius: 10px;
+  }
+
+  /* 문서 미리보기: 화면 전용 축소 래퍼 */
+  .theme-e .qv2-modal .qv2-modal-body { padding: 0 28px; }
+  .qv2-viewport {
+    width: 100%;
+    overflow: hidden;
+    padding: 16px 0 8px;
+  }
+  .qv2-scale {
+    position: relative;
+    margin: 0 auto;
+  }
+  .qv2-scale > .qv2-scale-inner {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 794px;
+    transform-origin: top left;
+  }
+  /* 화면에서만: 문서 자체 여백·그림자 제거(인쇄 문서 CSS에는 영향 없음) */
+  .qv2-viewport .qv2-doc {
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* 하단 액션 패널: sticky bottom */
+  .theme-e .qv2-modal .action-panel.qv2-modal-actions-panel {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 12px 28px;
+    gap: 8px;
+    background: rgba(250, 247, 240, .96);
+    backdrop-filter: blur(6px);
+  }
+  .theme-e .qv2-modal .action-panel.qv2-modal-actions-panel button {
+    flex: 1;
+    min-height: 44px;
+    white-space: nowrap;
+    border-radius: 10px;
+    font-size: 13px;
+    letter-spacing: 0;
+    padding: 0 12px;
+  }
+
+  /* 반려 사유 입력(관리자) */
+  .theme-e .qv2-modal .qv2-modal-rejectform {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 12px 28px 16px;
+    background: rgba(250, 247, 240, .96);
+    border-top: 1px solid var(--hairline, #E2E8F0);
+    backdrop-filter: blur(6px);
+  }
+  .theme-e .qv2-modal .qv2-modal-rejectform textarea { margin-bottom: 10px; }
+  .theme-e .qv2-modal .qv2-modal-rejectform .btn-primary {
+    width: 100%;
+    min-height: 44px;
+    white-space: nowrap;
+    border-radius: 10px;
+  }
+
+  /* 모바일: 풀스크린 · 상단 버튼 1줄 · 버튼 터치 영역 44px */
+  @media (max-width: 760px) {
+    .theme-e .modal-overlay.qv2-modal { padding: 0; align-items: stretch; }
+    .theme-e .qv2-modal .modal-box.qv2-modal-box {
+      max-width: none;
+      width: 100%;
+      max-height: none;
+      height: 100%;
+      height: 100dvh;
+      border-radius: 0;
+      border: 0;
+    }
+    .theme-e .qv2-modal .qv2-modal-bar {
+      gap: 4px;
+      padding: 8px 12px; /* 본문·문서와 같은 12px — 좌우 정렬 유지 */
+    }
+    .theme-e .qv2-modal .qv2-modal-status { gap: 6px; }
+    .theme-e .qv2-modal .qv2-modal-status .status-badge {
+      padding: 4px 8px;
+      font-size: 10px;
+      letter-spacing: .5px;
+    }
+    .theme-e .qv2-modal .qv2-modal-meta { display: none; }
+    .theme-e .qv2-modal .btn-secondary.qv2-modal-btn {
+      padding: 0 10px;
+      font-size: 12.5px;
+      letter-spacing: 0;
+    }
+    .theme-e .qv2-modal .qv2-modal-btn,
+    .theme-e .qv2-modal .qv2-modal-rejectform .btn-primary {
+      white-space: nowrap;
+      min-height: 44px;
+    }
+    .theme-e .qv2-modal .qv2-modal-reject { margin: 10px 12px 0; }
+    .theme-e .qv2-modal .qv2-modal-body { padding: 0 12px; }
+    .theme-e .qv2-modal .action-panel.qv2-modal-actions-panel { padding: 10px 12px; }
+    .theme-e .qv2-modal .qv2-modal-rejectform { padding: 10px 12px 14px; }
+  }
+}
+
+@media print {
+  /* 화면 전용 래퍼는 인쇄에서 레이아웃에서 빠지도록 (Ctrl+P 경로에서도 원형 유지) */
+  .qv2-viewport, .qv2-modal-body {
+    display: contents !important;
+  }
+  .qv2-scale {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .qv2-scale > .qv2-scale-inner {
+    position: static !important;
+    width: auto !important;
+    transform: none !important;
   }
 }
 
