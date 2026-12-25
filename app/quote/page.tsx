@@ -829,12 +829,14 @@ ${docHTML}
 
       {/* ===== 새 견적서 작성 모달 ===== */}
       {showCreate && (
-        <div className="modal-overlay">
+        <div className="modal-overlay lf-qm">
           <div className="modal-box">
-            <button className="modal-close" onClick={() => { setShowCreate(false); resetCreateForm(); }}>✕</button>
-            <div className="panel-title" style={{ paddingRight: 60 }}>
-              {editingQuoteId ? '견적서 수정' : '새 견적서 작성'}
-              <span className="en">{editingQuoteId ? 'Edit' : 'New Estimate'}</span>
+            <div className="qm-head">
+              <div className="panel-title">
+                {editingQuoteId ? '견적서 수정' : '새 견적서 작성'}
+                <span className="en">{editingQuoteId ? 'Edit' : 'New Estimate'}</span>
+              </div>
+              <button className="modal-close" aria-label="닫기" onClick={() => { setShowCreate(false); resetCreateForm(); }}>✕</button>
             </div>
 
             <div className="form-section">
@@ -888,22 +890,25 @@ ${docHTML}
                       placeholder="예: 승강기 노후 부품 교체공사" />
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '28px 0 12px' }}>
-                    <span className="section-label"><i>i.</i><b>자재비</b></span>
+                  <div className="qm-sec">
+                    <span className="section-label"><i>01</i><b>자재비</b></span>
                     <button className="btn-secondary" onClick={addMaterialRow}>+ 품목추가</button>
                   </div>
 
-                  <table className="edit-table">
+                  <table className="edit-table qm-materials">
+                    <colgroup>
+                      <col className="c-name" /><col className="c-unit" /><col className="c-qty" /><col className="c-price" /><col className="c-amt" /><col className="c-note" /><col className="c-del" />
+                    </colgroup>
                     <thead>
                       <tr>
-                        <th style={{ textAlign: 'left' }}>품명</th><th>단위</th><th>수량</th><th>단가</th><th>금액</th><th>비고</th><th></th>
+                        <th className="th-l">품명</th><th>단위</th><th className="th-r">수량</th><th className="th-r">단가</th><th className="th-r">금액</th><th className="th-l">비고</th><th></th>
                       </tr>
                     </thead>
                     <tbody>
                       {materials.map((m, i) => (
                         <tr key={i}>
-                          <td><input value={m.name} onChange={e => updateMaterial(i, 'name', e.target.value)} /></td>
-                          <td>
+                          <td className="c-name" data-label="품명"><input value={m.name} onChange={e => updateMaterial(i, 'name', e.target.value)} /></td>
+                          <td className="c-unit" data-label="단위">
                             <select value={m.unit} onChange={e => updateMaterial(i, 'unit', e.target.value)}>
                               <option value="">선택</option>
                               <option value="EA">EA</option>
@@ -911,24 +916,29 @@ ${docHTML}
                               <option value="M">M</option>
                             </select>
                           </td>
-                          <td><input type="number" value={m.qty === 0 ? '' : m.qty} onFocus={e => e.target.select()}
+                          <td className="c-qty" data-label="수량"><input type="number" value={m.qty === 0 ? '' : m.qty} onFocus={e => e.target.select()}
                             onChange={e => updateMaterial(i, 'qty', e.target.value === '' ? 0 : Number(e.target.value))} /></td>
-                          <td><input type="number" value={m.unit_price === 0 ? '' : m.unit_price} onFocus={e => e.target.select()}
+                          <td className="c-price" data-label="단가"><input type="number" value={m.unit_price === 0 ? '' : m.unit_price} onFocus={e => e.target.select()}
                             onChange={e => updateMaterial(i, 'unit_price', e.target.value === '' ? 0 : Number(e.target.value))} /></td>
-                          <td className="amount">{won(m.qty * m.unit_price)}</td>
-                          <td><input value={m.note} onChange={e => updateMaterial(i, 'note', e.target.value)} placeholder="비고" /></td>
-                          <td><button className="del-btn" onClick={() => removeMaterialRow(i)}>✕</button></td>
+                          <td className="amount c-amt" data-label="금액"><span className="amt-val">{won(m.qty * m.unit_price)}</span></td>
+                          <td className="c-note" data-label="비고"><input value={m.note} onChange={e => updateMaterial(i, 'note', e.target.value)} placeholder="비고" /></td>
+                          <td className="c-del" data-label=""><button className="del-btn" onClick={() => removeMaterialRow(i)}>✕</button></td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <div style={{ textAlign: 'right', fontFamily: 'var(--sans)', fontSize: 12, color: 'var(--text-dim)', margin: '10px 0 28px' }}>
-                    자재비 소계: <strong style={{ fontFamily: 'var(--serif)', color: 'var(--ink)' }}>{won(calc.materialsSubtotal)}원</strong>
+                  <div className="qm-subtotal">
+                    자재비 소계 <strong>{won(calc.materialsSubtotal)}원</strong>
                   </div>
 
-                  <div className="section-label" style={{ marginBottom: 12 }}><i>ii.</i><b>직접인건비</b></div>
-                  <table className="edit-table" style={{ marginBottom: 28 }}>
-                    <thead><tr><th>구분</th><th>수량</th><th>단가</th><th>금액</th></tr></thead>
+                  <div className="qm-sec" style={{ marginTop: 0 }}>
+                    <span className="section-label"><i>02</i><b>직접인건비</b></span>
+                  </div>
+                  <table className="edit-table labor">
+                    <colgroup>
+                      <col className="c-ltype" /><col className="c-lqty" /><col className="c-lprice" /><col className="c-lamt" />
+                    </colgroup>
+                    <thead><tr><th className="th-l">구분</th><th className="th-r">수량</th><th className="th-r">단가</th><th className="th-r">금액</th></tr></thead>
                     <tbody>
                       <tr>
                         <td>
@@ -940,7 +950,7 @@ ${docHTML}
                           onChange={e => setLaborQty(e.target.value === '' ? 0 : Number(e.target.value))} /></td>
                         <td><input type="number" value={laborUnitPrice === 0 ? '' : laborUnitPrice} onFocus={e => e.target.select()}
                           onChange={e => setLaborUnitPrice(e.target.value === '' ? 0 : Number(e.target.value))} /></td>
-                        <td className="amount">{won(calc.laborDirect)}</td>
+                        <td className="amount"><span className="amt-val">{won(calc.laborDirect)}</span></td>
                       </tr>
                     </tbody>
                   </table>
@@ -950,7 +960,7 @@ ${docHTML}
                     <textarea className="form-textarea" rows={2} value={remarks} onChange={e => setRemarks(e.target.value)} />
                   </div>
 
-                  <div className="calc-summary" style={{ marginTop: 28 }}>
+                  <div className="calc-summary">
                     <div className="calc-row"><span>자재비 소계</span><span className="val">{won(calc.materialsSubtotal)}</span></div>
                     <div className="calc-row"><span>직접인건비</span><span className="val">{won(calc.laborDirect)}</span></div>
                     <div className="calc-row">
@@ -1033,15 +1043,17 @@ ${docHTML}
                       )}
                     </div>
                   </div>
-                  <p style={{ fontFamily: 'var(--sans)', fontSize: 10.5, color: 'var(--text-dim)', marginTop: 10 }}>
+                  <p className="qm-note">
                     ※ 체크 해제 시 해당 항목이 견적서에서 완전히 제외되고 합계금액에서도 차감됩니다.<br />
                     ※ 공급가액·합계금액의 "직접입력" 체크 시 자동 계산 대신 입력한 금액이 그대로 저장·표시됩니다.
                   </p>
 
-                  <button className="btn-primary" style={{ width: '100%', marginTop: 24, padding: '16px' }}
-                    onClick={handleSaveQuote} disabled={saving}>
-                    {saving ? '저장 중...' : editingQuoteId ? '수정 저장 (재승인 요청)' : '견적서 저장 (승인요청)'}
-                  </button>
+                  <div className="qm-foot">
+                    <button className="btn-primary" style={{ width: '100%' }}
+                      onClick={handleSaveQuote} disabled={saving}>
+                      {saving ? '저장 중...' : editingQuoteId ? '수정 저장 (재승인 요청)' : '견적서 저장 (승인요청)'}
+                    </button>
+                  </div>
                 </>
               )}
             </div>
