@@ -23,7 +23,8 @@ interface MaterialItem {
 
 type LaborType = '공' | '식';
 
-const truncateThousand = (n: number) => Math.floor(n / 1000) * 1000;
+// 합계금액 백원 미만 절사 (10원·1원 자리 버림 — 라벨 '합 계 (백단위 절사)'와 일치)
+const truncateThousand = (n: number) => Math.floor(n / 100) * 100;
 
 // ── E안 SVG 컴포넌트 ──
 function ElevatorLogo({ size = 40, color = '#1B1B1B', accent = '#8A6E4B' }) {
@@ -98,6 +99,11 @@ export default function QuotePage() {
   const [pdfLoading, setPdfLoading] = useState(false);
   const printDocRef = useRef<HTMLDivElement>(null);
 
+  // 상세 모달: 화면 전용 축소 배율 — 인쇄되는 #quote-document는 래퍼 안쪽에서 원형 그대로 유지
+  const docViewportRef = useRef<HTMLDivElement>(null);
+  const [docScale, setDocScale] = useState(1);
+  const [docHeight, setDocHeight] = useState(1123);
+
   useEffect(() => {
     const init = async () => {
       const { data: { session } } = await supabase.auth.getSession();
@@ -147,6 +153,42 @@ export default function QuotePage() {
 
   useEffect(() => { loadQuotes(); }, [userInfo, isAdmin, filterTeam, filterMonth]);
 
+  // 상세 모달: 모달 폭에 맞춘 화면 전용 축소 배율 (docScale = min(1, el.clientWidth / 794))
+  useEffect(() => {
+    if (!selectedQuote) return;
+    const vp = docViewportRef.current;
+    if (!vp) return;
+    const measure = () => {
+      const el = docViewportRef.current;
+      if (!el) return;
+      setDocScale(Math.min(1, el.clientWidth / 794));
+      const doc = printDocRef.current;
+      if (doc) setDocHeight(doc.offsetHeight || 1123);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(vp);
+    if (printDocRef.current) ro.observe(printDocRef.current);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [selectedQuote]);
+
+  // 상세 모달: Escape 키로 닫기
+  useEffect(() => {
+    if (!selectedQuote) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedQuote(null);
+        setShowRejectInput(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedQuote]);
+
   useEffect(() => {
     if (!showCreate || !siteSearch.trim() || !userInfo) { setSiteResults([]); return; }
     if (isAdmin && !createTeam) { setSiteResults([]); return; }
@@ -185,7 +227,8 @@ export default function QuotePage() {
     const laborIndirect = includeIndirectLabor ? laborDirect * rates.labor_indirect : 0;
     const laborSubtotal = laborDirect + laborIndirect;
     const overhead = includeOverhead ? (materialsSubtotal + laborSubtotal) * rates.overhead : 0;
-    const profit = includeProfit ? (materialsSubtotal + overhead) * rates.profit : 0;
+    // 기업이윤 = (2. 인건비 소계 + 3. 경비·일반관리비) × 이윤율 (원본 엑셀 기준)
+    const profit = includeProfit ? (laborSubtotal + overhead) * rates.profit : 0;
 
     // 자동 계산된 공급가액
     const autoSupplyAmount = materialsSubtotal + laborSubtotal + overhead + profit;
@@ -267,10 +310,11 @@ const handlePrint = async () => {
     // 2) 견적서 HTML만 추출
     const docHTML = el.outerHTML;
 
-    // 3) 오늘 회사명 (인쇄 창 title)
+    // 3) 오늘 회사명 (인쇄 창 title — 파일명은 doc_no 우선, 없으면 created_at 날짜, 그것도 없으면 오늘)
     const today = new Date();
-    const dateStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
-    const title = `견적서_${selectedQuote?.doc_no || selectedQuote?.id || dateStr}`;
+    const todayStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
+    const createdStr = (selectedQuote?.created_at || '').slice(0, 10).replaceAll('-', '');
+    const title = `견적서_${selectedQuote?.doc_no || createdStr || todayStr}`;
 
     // 4) 인쇄 전용 iframe 생성
     const iframe = document.createElement('iframe');
@@ -312,9 +356,13 @@ ${styleNodes.join('\n')}
       margin: 0 !important;
       box-shadow: none !important;
       width: 210mm !important;
-      height: 297mm !important;
-      page-break-after: always;
+      height: auto !important;
+      min-height: 297mm;
+      overflow: visible !important;
+      padding-bottom: 5mm !important;
     }
+    .qv2-table thead { display: table-header-group; }
+    .qv2-table tr, .qv2-remarks, .qv2-footer { break-inside: avoid; page-break-inside: avoid; }
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   }
 </style>
@@ -549,6 +597,7 @@ ${docHTML}
   const inclIndirect = selectedQuote?.items?.includeIndirectLabor !== false;
   const inclOverhead = selectedQuote?.items?.includeOverhead !== false;
   const inclProfit = selectedQuote?.items?.includeProfit !== false;
+  const closeDetailModal = () => { setSelectedQuote(null); setShowRejectInput(false); };
 
     return (
     <>
@@ -1063,61 +1112,72 @@ ${docHTML}
 
       {/* ===== 상세 / 인쇄 모달 ===== */}
       {selectedQuote && (
-        <div className="modal-overlay">
-          <div className="modal-box" style={{ maxWidth: 900 }}>
-            <button className="modal-close" onClick={() => { setSelectedQuote(null); setShowRejectInput(false); }}>✕</button>
+        <div className="modal-overlay qv2-modal" onClick={(e) => { if (e.target === e.currentTarget) closeDetailModal(); }}>
+          <div className="modal-box qv2-modal-box" role="dialog" aria-modal="true" aria-label="견적서 상세" onClick={(e) => e.stopPropagation()}>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '24px 40px 0' }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            {/* 상단 고정 바: 상태 · 액션 · 닫기 (스크롤해도 유지) */}
+            <div className="qv2-modal-bar">
+              <div className="qv2-modal-status">
                 <span className={`status-badge ${selectedQuote.status === '승인' ? 'status-ok' : selectedQuote.status === '반려' ? 'status-rej' : 'status-pend'}`}>
                   {selectedQuote.status}
                 </span>
                 {selectedQuote.status !== '승인대기' && (
-                  <span style={{ fontFamily: 'var(--sans)', fontSize: 11, color: 'var(--text-dim)' }}>
+                  <span className="qv2-modal-meta">
                     {selectedQuote.approved_by} · {(selectedQuote.approved_at || '').slice(0, 16).replace('T', ' ')}
                   </span>
                 )}
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="qv2-modal-actions">
                 {selectedQuote.status === '승인' && (
-                  <button className="btn-secondary" onClick={handlePrint} disabled={pdfLoading}>
+                  <button className="btn-secondary qv2-modal-btn" onClick={handlePrint} disabled={pdfLoading}>
                     {pdfLoading ? 'PDF 생성 중...' : '🖨 인쇄'}
                   </button>
                 )}
                 {canEdit(selectedQuote) && (
-                  <button className="btn-secondary" onClick={() => openEdit(selectedQuote)}>✏ 수정</button>
+                  <button className="btn-secondary qv2-modal-btn" onClick={() => openEdit(selectedQuote)}>✏ 수정</button>
                 )}
               </div>
+              <button className="modal-close qv2-modal-close" aria-label="닫기" onClick={closeDetailModal}>✕</button>
             </div>
 
             {selectedQuote.status === '반려' && selectedQuote.rejected_reason && (
-              <div style={{ margin: '16px 40px 0', background: 'var(--rej-bg)', color: 'var(--rej)', fontFamily: 'var(--sans)', fontSize: 12, padding: 14, border: '1px solid var(--rej)' }}>
+              <div className="qv2-modal-reject">
                 반려 사유: {selectedQuote.rejected_reason}
               </div>
             )}
 
-            {/* ══ 견적서 문서 (V2 Corporate Cobalt) ══ */}
-<QuoteDocV2
-  quote={selectedQuote}
-  company={company}
-  rates={rates}
-  includeIndirectLabor={inclIndirect}
-  includeOverhead={inclOverhead}
-  includeProfit={inclProfit}
-  printDocRef={printDocRef}
-/>
-{/* ══ 문서 끝 ══ */}
+            {/* ══ 견적서 문서 (V2 Corporate Cobalt) ══
+                화면 전용 축소 래퍼: 모바일에서만 transform:scale 미리보기.
+                인쇄(handlePrint)는 안쪽 #quote-document(.qv2-doc) outerHTML만 그대로 복제한다. */}
+            <div className="qv2-modal-body">
+              <div className="qv2-viewport" ref={docViewportRef}>
+                <div className="qv2-scale" style={{ width: 794 * docScale, height: docHeight * docScale }}>
+                  <div className="qv2-scale-inner" style={{ transform: `scale(${docScale})` }}>
+                    <QuoteDocV2
+                      quote={selectedQuote}
+                      company={company}
+                      rates={rates}
+                      includeIndirectLabor={inclIndirect}
+                      includeOverhead={inclOverhead}
+                      includeProfit={inclProfit}
+                      printDocRef={printDocRef}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+            {/* ══ 문서 끝 ══ */}
 
 
             {isAdmin && selectedQuote.status === '승인대기' && !showRejectInput && (
-              <div className="action-panel">
+              <div className="action-panel qv2-modal-actions-panel">
                 <button className="btn-primary accent" style={{ background: 'var(--ok)', borderColor: 'var(--ok)' }} onClick={() => handleApprove(selectedQuote)}>승인</button>
                 <button className="btn-primary" style={{ background: 'var(--rej)', borderColor: 'var(--rej)' }} onClick={() => setShowRejectInput(true)}>반려</button>
               </div>
             )}
 
             {isAdmin && showRejectInput && (
-              <div style={{ padding: '0 40px 24px' }}>
+              <div className="qv2-modal-rejectform">
                 <textarea className="form-textarea" rows={2} value={rejectReasonInput}
                   onChange={e => setRejectReasonInput(e.target.value)} placeholder="반려 사유를 입력하세요"
                   style={{ marginBottom: 10 }} />
@@ -1127,7 +1187,7 @@ ${docHTML}
             )}
 
             {isAdmin && selectedQuote.status === '승인' && (
-              <div className="action-panel">
+              <div className="action-panel qv2-modal-actions-panel">
                 <button className="btn-secondary" onClick={() => toggleInvoice(selectedQuote)}>
                   {selectedQuote.invoice_issued ? '계산서 발급 취소' : '계산서 발급'}
                 </button>
