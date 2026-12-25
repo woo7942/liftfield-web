@@ -31,7 +31,11 @@ interface QuoteDocV2Props {
   printDocRef: RefObject<HTMLDivElement | null>;
 }
 
+// 금액 표시: 원 단위 반올림 (계산식·저장값은 그대로, 표시만 정수로)
 const won = (n?: number | null) =>
+  n == null || isNaN(Number(n)) ? '' : Math.round(Number(n || 0)).toLocaleString('ko-KR');
+// 수량 등 금액 외 숫자 표시용 (소수 그대로)
+const num = (n?: number | null) =>
   n == null || isNaN(Number(n)) ? '' : Number(n).toLocaleString('ko-KR');
 const fmtDate = (s?: string | null) => (s ? s.slice(0, 10).replaceAll('-', '.') : '');
 
@@ -94,10 +98,18 @@ export default function QuoteDocV2({
   const materials: AnyObj[] = items.materials || [];
   const labor = items.labor || {};
 
-  // 화면 표시용 오늘 날짜
+  // 문서 날짜: 견적 생성일(created_at) 우선, 없을 때만 오늘 날짜
+  const createdFmt = fmtDate(quote?.created_at); // 'YYYY.MM.DD'
   const today = new Date();
-  const dateStr = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`;
-  const footerDateStr = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
+  const pad2 = (v: number) => String(v).padStart(2, '0');
+  const todayFmt = `${today.getFullYear()}.${pad2(today.getMonth() + 1)}.${pad2(today.getDate())}`;
+  const dateStr = createdFmt || todayFmt;
+  const footerDateStr = createdFmt
+    ? (() => { const [y, m, d] = createdFmt.split('.'); return `${y}년 ${m}월 ${d}일`; })()
+    : `${today.getFullYear()}년 ${pad2(today.getMonth() + 1)}월 ${pad2(today.getDate())}일`;
+
+  // 직렬번호: doc_no 우선, 없으면 UUID 36자 전체 대신 앞 8자만 짧게 표기
+  const serialNo = quote?.doc_no || (quote?.id ? `Q-${String(quote.id).replace(/-/g, '').slice(0, 8).toUpperCase()}` : '');
 
   // 견적서 총액 (기존 스키마와 동일하게 quote.amount 우선, 없으면 breakdown.total)
   const totalAmount = quote?.amount ?? breakdown.total ?? 0;
@@ -116,7 +128,7 @@ export default function QuoteDocV2({
       style={{ boxShadow: '0 6px 20px rgba(0,0,0,.08)' }}
     >
       {/* Serial */}
-      <div className="qv2-serial">{quote?.doc_no || quote?.id || ''}</div>
+      <div className="qv2-serial">{serialNo}</div>
 
       {/* Title */}
       <div className="qv2-title-wrap">
@@ -138,7 +150,7 @@ export default function QuoteDocV2({
           </div>
           <div className="qv2-hl-row qv2-hl-amount">
             <span className="qv2-hl-amount-lbl">견적금액 :</span>
-            <span className="qv2-hl-amount-val">₩{won(totalAmount)}</span>
+            <span className="qv2-hl-amount-val">{won(totalAmount)}</span>
             <span className="qv2-hl-amount-unit">원</span>
           </div>
           <div className="qv2-hl-note">※ 상기금액은 부가세 합계금액임.</div>
@@ -234,7 +246,7 @@ export default function QuoteDocV2({
             <tr key={`mat-${i}`}>
               <td style={{ paddingLeft: '4mm' }}>{m.name}</td>
               <td className="qv2-center">{m.unit}</td>
-              <td className="qv2-num">{won(m.qty)}</td>
+              <td className="qv2-num">{num(m.qty)}</td>
               <td className="qv2-num">{won(m.unit_price)}</td>
               <td className="qv2-num">{won((m.qty || 0) * (m.unit_price || 0))}</td>
               <td className="qv2-note">{m.note || ''}</td>
@@ -253,7 +265,7 @@ export default function QuoteDocV2({
           <tr>
             <td style={{ paddingLeft: '4mm' }}>직접 인건비 ({labor.type || ''})</td>
             <td className="qv2-center">인</td>
-            <td className="qv2-num">{won(labor.qty)}</td>
+            <td className="qv2-num">{num(labor.qty)}</td>
             <td className="qv2-num">{won(labor.unit_price)}</td>
             <td className="qv2-num">{won(breakdown.laborDirect)}</td>
             <td className="qv2-note"></td>
@@ -302,7 +314,8 @@ export default function QuoteDocV2({
                 <td className="qv2-center">%</td>
                 <td className="qv2-num">{(itemRates.profit * 100).toFixed(0)}</td>
                 <td className="qv2-num">
-                  {won((breakdown.materialsSubtotal || 0) + (breakdown.laborSubtotal || 0) + (breakdown.overhead || 0))}
+                  {/* 실제 계산 기준: (인건비 소계 + 경비) × 이윤율 — 엑셀 원본 (2+3항) 기준 */}
+                  {won((breakdown.laborSubtotal || 0) + (breakdown.overhead || 0))}
                 </td>
                 <td className="qv2-num">{won(breakdown.profit)}</td>
                 <td className="qv2-note"></td>
