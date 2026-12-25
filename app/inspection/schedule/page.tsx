@@ -4,14 +4,14 @@
  * app/inspection/schedule/page.tsx — 점검 탭 안의 '일정(캘린더)'
  *
  * · 점검 화면(app/inspection/page.tsx) 상단의 서브탭(점검 | 일정)에서 '일정'을 누르면 옵니다.
- * · 데이터: schedule_events  (supabase/schedule_events.sql 로 생성)
+ * · 데이터: schedule_events  (supabase/schedule_events.sql + work/ui-audit/inspection/migration_inspection_schedule.sql)
  * · 공휴일/국경일/기념일: components/inspection-calendar/holidays.ts
+ * · 보고 있던 달(?y=&m=)은 뒤로가기 · 서브탭(점검)으로 돌아갈 때도 그대로 유지됩니다.
  */
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import ScheduleTab from '@/components/inspection-calendar/ScheduleTab';
 import InspectionSubtabs from '@/components/inspection-calendar/InspectionSubtabs';
@@ -33,6 +33,13 @@ export default function InspectionSchedulePage() {
   });
   const initYear = initYM.y;
   const initMonth = initYM.m;
+
+  // 캘린더가 보고 있는 달 — 뒤로가기(점검) · 서브탭 링크에 그대로 넘긴다
+  const [calYM] = useState(() => {
+    const n = new Date();
+    return { y: initYear || n.getFullYear(), m: initMonth || n.getMonth() + 1 };
+  });
+  const [curYM, setCurYM] = useState(calYM);
 
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -103,26 +110,35 @@ export default function InspectionSchedulePage() {
   }, [router]);
 
   return (
-    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
-      {/* 상단 헤더 (통일 PageHeader) */}
+    <div className="lf-insp" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      {/* 상단 헤더 (통일 PageHeader) — 뒤로가기는 보고 있던 달의 점검 지도로 */}
       <PageHeader
         maxWidth={960}
-        backHref="/inspection"
+        backHref={`/inspection?y=${curYM.y}&m=${curYM.m}`}
         backLabel="점검"
         eyebrow={userInfo?.companyDisplayName || '점검 일정'}
         title="점검 일정"
       />
 
-      {/* 점검 | 일정 서브탭 */}
+      {/* 점검 | 일정 서브탭 (보고 있던 달 유지) */}
       <div style={{ maxWidth: 960, margin: '0 auto', padding: '14px 16px 0' }}>
-        <InspectionSubtabs active="schedule" />
+        <InspectionSubtabs active="schedule" year={curYM.y} month={curYM.m} />
       </div>
 
       <div style={{ maxWidth: 960, margin: '0 auto', padding: '0 16px' }}>
         {loading ? (
           <div style={{ padding: 60, textAlign: 'center', color: LF.faint, fontSize: 13 }}>로딩 중...</div>
         ) : (
-          <ScheduleTab userInfo={userInfo} elevators={elevators} sites={sites} initYear={initYear} initMonth={initMonth} />
+          <ScheduleTab
+            userInfo={userInfo}
+            elevators={elevators}
+            sites={sites}
+            initYear={initYear}
+            initMonth={initMonth}
+            onCalChange={(y, m) => {
+              setCurYM((p) => (p.y === y && p.m === m ? p : { y, m }));
+            }}
+          />
         )}
       </div>
 
