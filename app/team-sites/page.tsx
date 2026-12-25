@@ -9,7 +9,7 @@ import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
-import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
+import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -90,6 +90,13 @@ interface CacheRow {
 type SortKey = 'name' | 'teamName' | 'elevatorCount' | 'contractType';
 
 const CONTRACT_TYPES = ['종합계약', '일반계약', '분담종합계약', '분담일반계약', '종합SMART계약'];
+
+const SORT_CHIPS: [SortKey, string][] = [
+  ['name', '현장명'],
+  ['teamName', '팀'],
+  ['elevatorCount', '호기수'],
+  ['contractType', '계약종류'],
+];
 
 const SIDO_PREFIXES = [
   '서울특별시', '서울',
@@ -729,11 +736,6 @@ export default function TeamSitesPage() {
     else { setSortKey(key); setSortAsc(true); }
   }
 
-  function SortIcon({ k }: { k: SortKey }) {
-    if (sortKey !== k) return <span className="text-gray-300 ml-1">↕</span>;
-    return <span style={{ color: C.primary }} className="ml-1">{sortAsc ? '↑' : '↓'}</span>;
-  }
-
   // ─── 캐시 행 → elevators insert 행 (추가·수정 공용) ───
   function buildElevatorRows(rows: (CacheRow & { dong: string; hogi_no: string })[], siteId: string) {
     if (!userInfo) return [];
@@ -1022,10 +1024,8 @@ export default function TeamSitesPage() {
     </div>
   );
 
-  const emptyColSpan = canEdit ? 8 : 7;
-
   return (
-    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+    <div className="lf-ts" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
       {/* 상단 헤더 */}
       <PageHeader
         maxWidth={1180}
@@ -1055,11 +1055,10 @@ export default function TeamSitesPage() {
         }
       />
 
-      <div style={{ maxWidth: 1180, margin: '0 auto', padding: '14px 16px 0' }}>
-
+      <div className="lf-ts-main" style={{ maxWidth: 1180, margin: '0 auto', padding: '14px 16px 0' }}>
 
         {/* 검색 + 필터 */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+        <div className="lf-ts-filters" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}>
           <SearchBar
             value={searchText}
             onChange={setSearchText}
@@ -1068,7 +1067,7 @@ export default function TeamSitesPage() {
           />
 
           <select
-            className="lf-select"
+            className="lf-select lf-ts-select"
             value={selectedTeam}
             onChange={e => setSelectedTeam(e.target.value)}
             aria-label="팀 필터"
@@ -1081,7 +1080,7 @@ export default function TeamSitesPage() {
           {canEdit && (
             <>
               <select
-                className="lf-select"
+                className="lf-select lf-ts-select"
                 value={selectedContractType}
                 onChange={e => setSelectedContractType(e.target.value)}
                 aria-label="계약종류 필터"
@@ -1092,6 +1091,7 @@ export default function TeamSitesPage() {
               </select>
 
               <UiButton
+                className="lf-ts-groupbtn"
                 size="md"
                 height={48}
                 variant={groupByContract ? 'primary' : 'secondary'}
@@ -1104,93 +1104,72 @@ export default function TeamSitesPage() {
           )}
         </div>
 
-        {/* 테이블 */}
-        <div style={{ background: LF.surface, borderRadius: 14, border: `1px solid ${LF.border}`, overflow: 'hidden' }}>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] text-sm table-fixed">
+        {/* 요약 + 정렬 칩 */}
+        <div className="lf-ts-sumrow">
+          <div className="lf-ts-sumline">
+            총 <b>{filteredSites.length}</b>개 현장<span className="lf-ts-sep">·</span>승강기 <b>{filteredElevatorCount}</b>대<span className="lf-ts-sep">·</span>월 보수료 <b>{filteredFeeSum.toLocaleString()}</b>원
+          </div>
+          <div className="lf-ts-sorts" role="group" aria-label="정렬">
+            <span className="lf-ts-slabel">정렬</span>
+            {SORT_CHIPS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`lf-ts-chip${sortKey === key ? ' on' : ''}`}
+                aria-pressed={sortKey === key}
+                onClick={() => handleSort(key)}
+              >
+                {label}
+                {sortKey === key && <span className="lf-ts-chip-ar" aria-hidden>{sortAsc ? '↑' : '↓'}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
 
-              <thead>
-                <tr style={{ background: LF.surface2, borderBottom: `1px solid ${LF.border}` }}>
-                  <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap w-56" style={{ color: C.inkDim }}>
-                    <button onClick={() => handleSort('name')} className="flex items-center">
-                      현장명 <SortIcon k="name" />
-                    </button>
-                  </th>
-                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-20" style={{ color: C.inkDim }}>
-                    <button onClick={() => handleSort('teamName')} className="flex items-center justify-center">
-                      팀 <SortIcon k="teamName" />
-                    </button>
-                  </th>
-                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-16" style={{ color: C.inkDim }}>
-                    <button onClick={() => handleSort('elevatorCount')} className="flex items-center justify-center">
-                      대수 <SortIcon k="elevatorCount" />
-                    </button>
-                  </th>
-                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-20" style={{ color: C.inkDim }}>담당자</th>
-                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-32" style={{ color: C.inkDim }}>전화번호</th>
-                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-32" style={{ color: C.inkDim }}>비통번호</th>
-                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-28" style={{ color: C.inkDim }}>
-                    <button onClick={() => handleSort('contractType')} className="flex items-center justify-center">
-                      계약종류 <SortIcon k="contractType" />
-                    </button>
-                  </th>
-                  {canEdit && <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap w-16" style={{ color: C.inkDim }}>관리</th>}
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredSites.length === 0 ? (
-                  <tr>
-                    <td colSpan={emptyColSpan} className="text-center py-16" style={{ color: C.inkFaint }}>
-                      <p className="text-3xl mb-2">🏢</p>
-                      {selectedTeam !== '전체' ? (
-                        <>
-                          <p style={{ color: C.inkDim }}>{selectedTeam}에 배정된 현장이 없어요</p>
-                          {canEdit && (
-                            <p className="text-xs mt-1">+ 추가 버튼으로 배정하거나, 기존 현장을 수정해 팀을 바꿀 수 있어요</p>
-                          )}
-                        </>
-                      ) : (
-                        <p>팀별 현장이 없어요</p>
-                      )}
-                    </td>
-                  </tr>
-                ) : groupByContract ? (
-                  groupKeys.map(key => (
-                    <React.Fragment key={key}>
-                      <tr style={{ background: `${C.primary}10`, borderBottom: `1px solid ${C.line}` }}>
-                        <td colSpan={emptyColSpan} className="px-3 py-2 font-semibold text-sm" style={{ color: C.primary }}>
-                          📂 {key} — {groupedByContract[key].length}개 현장 /{' '}
-                          {groupedByContract[key].reduce((sum, s) => sum + (s.elevatorCount || 0), 0)}대 / 보수료{' '}
-                          {groupedByContract[key].reduce((sum, s) => sum + (s.maintenanceFee || 0), 0).toLocaleString()}원
-                        </td>
-                      </tr>
-                      {groupedByContract[key].map((site, idx) => (
-                        <SiteRow key={site.id} site={site} idx={idx} canEdit={canEdit}
-                          onClick={() => handleSiteClick(site)}
-                          onDelete={() => handleDeleteSite(site.id)} />
-                      ))}
-                    </React.Fragment>
-                  ))
-                ) : (
-                  filteredSites.map((site, idx) => (
-                    <SiteRow key={site.id} site={site} idx={idx} canEdit={canEdit}
+        {/* 카드 그리드 */}
+        {filteredSites.length === 0 ? (
+          <div className="lf-ts-empty">
+            <p className="lf-ts-empty-ic">🏢</p>
+            {selectedTeam !== '전체' ? (
+              <>
+                <p className="lf-ts-empty-t">{selectedTeam}에 배정된 현장이 없어요</p>
+                {canEdit && (
+                  <p className="lf-ts-empty-sub">+ 추가 버튼으로 배정하거나, 기존 현장을 수정해 팀을 바꿀 수 있어요</p>
+                )}
+              </>
+            ) : (
+              <p className="lf-ts-empty-t">팀별 현장이 없어요</p>
+            )}
+          </div>
+        ) : groupByContract ? (
+          <div className="lf-ts-groups">
+            {groupKeys.map(key => (
+              <section key={key} className="lf-ts-group">
+                <div className="lf-ts-grouphead">
+                  <span className="lf-ts-groupname">📂 {key}</span>
+                  <span className="lf-ts-groupmeta">
+                    {groupedByContract[key].length}개 현장 · {groupedByContract[key].reduce((sum, s) => sum + (s.elevatorCount || 0), 0)}대 · 보수료 {groupedByContract[key].reduce((sum, s) => sum + (s.maintenanceFee || 0), 0).toLocaleString()}원
+                  </span>
+                </div>
+                <div className="lf-ts-grid">
+                  {groupedByContract[key].map(site => (
+                    <SiteCard key={site.id} site={site} canEdit={canEdit}
                       onClick={() => handleSiteClick(site)}
                       onDelete={() => handleDeleteSite(site.id)} />
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ))}
+                </div>
+              </section>
+            ))}
           </div>
-
-          {filteredSites.length > 0 && (
-            <div style={{ background: LF.surface2, borderTop: `1px solid ${LF.border}`, padding: '10px 12px', display: 'flex', gap: 16, fontSize: 12, color: LF.muted }}>
-              <span>총 <strong style={{ color: C.ink }}>{filteredSites.length}</strong>개 현장</span>
-              <span>승강기 <strong style={{ color: C.ink }}>{filteredElevatorCount}</strong>대</span>
-              <span>보수료 <strong style={{ color: C.ink }}>{filteredFeeSum.toLocaleString()}</strong>원</span>
-            </div>
-          )}
-        </div>
+        ) : (
+          <div className="lf-ts-grid">
+            {filteredSites.map(site => (
+              <SiteCard key={site.id} site={site} canEdit={canEdit}
+                onClick={() => handleSiteClick(site)}
+                onDelete={() => handleDeleteSite(site.id)} />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ─── 현장 추가 모달 ─── */}
@@ -1830,74 +1809,133 @@ function PhoneListEditor({
   );
 }
 
-// ─── 현장 행 컴포넌트 ───
-function SiteRow({
-  site, idx, canEdit, onClick, onDelete,
+// ─── 카드 아이콘 (시안 after.html과 동일, 13~14px) ───
+const TsIcon = {
+  pin: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s7-5.6 7-11a7 7 0 10-14 0c0 5.4 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>
+  ),
+  phone: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.25 1.01l-2.2 2.2z" /></svg>
+  ),
+  siren: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 18v-5a5 5 0 0110 0v5" /><path d="M4 18h16v2.5H4z" /><path d="M12 3v2M4.9 5.9l1.4 1.4M19.1 5.9l-1.4 1.4" /></svg>
+  ),
+  elev: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M12 3v18" /><path d="M8.5 9.5l1.5-1.8 1.5 1.8M8.5 14.5l1.5 1.8 1.5-1.8M15.4 8.2v7.6M13.9 10l1.5-1.8L16.9 10M13.9 14l1.5 1.8L16.9 14" /></svg>
+  ),
+  user: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.6" /><path d="M4.5 20c.9-3.7 3.9-5.8 7.5-5.8s6.6 2.1 7.5 5.8" /></svg>
+  ),
+  route: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l18-7-7 18-2.5-7.5L3 11z" /></svg>
+  ),
+  arrow: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+  ),
+};
+
+// ─── 계약만료 D-day: 이미 로딩된 contract_end 값만으로 계산 (추가 DB 조회 0) ───
+type DdayTone = 'expired' | 'urgent' | 'soon' | 'normal';
+function contractDday(end?: string): { label: string; tone: DdayTone } | null {
+  const m = String(end || '').trim().slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const endDate = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((endDate.getTime() - today.getTime()) / 86400000);
+  if (days <= 0) return { label: '계약만료', tone: 'expired' };
+  if (days <= 30) return { label: `D-${days}`, tone: 'urgent' };
+  if (days <= 60) return { label: `D-${days}`, tone: 'soon' };
+  return { label: `D-${days}`, tone: 'normal' };
+}
+
+// ─── 현장 카드 (PC 3열 · 태블릿 2열 · 모바일 1열) ───
+function SiteCard({
+  site, canEdit, onClick, onDelete,
 }: {
   site: SiteItem;
-  idx: number;
   canEdit: boolean;
   onClick: () => void;
   onDelete: () => void;
 }) {
-  const rowBg = idx % 2 === 0 ? 'transparent' : LF.surface2;
+  const dd = contractDday(site.contractEnd);
+  const phones = (site.phones || []).filter(p => p && p.trim());
+  const emergencyPhones = (site.emergencyPhones || []).filter(p => p && p.trim());
+  const callHref = phones.length > 0 ? `tel:${phones[0]}` : null;
+  const hasMeta = !!(site.elevatorCount || site.managerName || site.maintenanceFee);
+
   return (
-    <tr
+    <article
+      className="lf-ts-card"
+      role="button"
+      tabIndex={0}
+      aria-label={`${site.name || '현장'} 상세 보기`}
       onClick={onClick}
-      className="cursor-pointer"
-      style={{ borderBottom: `1px solid ${LF.border}`, background: rowBg, transition: 'background .15s' }}
-      onMouseEnter={e => (e.currentTarget.style.background = LF.accentSoft)}
-      onMouseLeave={e => (e.currentTarget.style.background = rowBg)}
+      onKeyDown={e => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); }
+      }}
     >
-      <td className="px-3 py-2.5 whitespace-normal break-words leading-snug" style={{ fontWeight: 600, color: LF.text }}>{site.name}</td>
+      <div className="lf-ts-top">
+        {site.teamName && <span className="lf-ts-team">{site.teamName}</span>}
+        {site.contractType && <span className="lf-ts-ctype">{site.contractType}</span>}
+        {dd && <span className={`lf-ts-dd ${dd.tone}`}>{dd.label}</span>}
+      </div>
 
-      <td className="px-3 py-2.5 text-center whitespace-nowrap">
-        {site.teamName ? (
-          <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 6, background: LF.accentSoft, color: LFH.tonalText, fontSize: 11.5, fontWeight: 700 }}>{site.teamName}</span>
-        ) : '-'}
-      </td>
-      <td className="px-3 py-2.5 text-center whitespace-nowrap" style={{ color: LF.textSoft }}>
-        {site.elevatorCount ? `${site.elevatorCount}대` : '-'}
-      </td>
-      <td className="px-3 py-2.5 text-center whitespace-normal break-words" style={{ color: LF.textSoft }}>{site.managerName || '-'}</td>
+      <div className="lf-ts-name" title={site.name}>{site.name}</div>
 
-      <td className="px-3 py-2.5 text-center">
-        {site.phones && site.phones.length > 0 ? (
-          <div className="flex flex-col items-center gap-0.5">
-            {site.phones.map((p, i) => (
-              <span key={i} className="flex items-center gap-1 text-xs whitespace-normal break-words" style={{ color: LFH.accent }}>
-                <PhoneIcon color={LFH.accent} />
-                {p}
-              </span>
-            ))}
-          </div>
-        ) : '-'}
-      </td>
+      <div className="lf-ts-addr">
+        <span className="lf-ts-addr-ic" aria-hidden>{TsIcon.pin}</span>
+        <span className="lf-ts-addr-t" title={site.address || ''}>{site.address || '주소 정보 없음'}</span>
+      </div>
 
-      <td className="px-3 py-2.5 text-center">
-        {site.emergencyPhones && site.emergencyPhones.length > 0 ? (
-          <div className="flex flex-col items-center gap-0.5">
-            {site.emergencyPhones.map((p, i) => (
-              <span key={i} className="flex items-center gap-1 text-xs whitespace-normal break-words" style={{ color: LFH.danger }}>
-                <PhoneIcon color={LFH.danger} />
-                {p}
-              </span>
-            ))}
-          </div>
-        ) : '-'}
-      </td>
-
-      <td className="px-3 py-2.5 text-center whitespace-nowrap">
-        {site.contractType ? (
-          <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 6, background: '#f3e8ff', color: '#6d28d9', fontSize: 11.5, fontWeight: 700 }}>{site.contractType}</span>
-        ) : '-'}
-      </td>
-
-      {canEdit && (
-        <td className="px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
-          <UiButton size="sm" variant="danger" onClick={onDelete}>삭제</UiButton>
-        </td>
+      {hasMeta && (
+        <div className="lf-ts-meta">
+          {!!site.elevatorCount && (
+            <span className="lf-ts-m"><span className="lf-ts-mic" aria-hidden>{TsIcon.elev}</span><span className="lf-ts-ml">승강기</span> <b>{site.elevatorCount}대</b></span>
+          )}
+          {site.managerName && (
+            <span className="lf-ts-m"><span className="lf-ts-mic" aria-hidden>{TsIcon.user}</span><span className="lf-ts-ml">담당</span> <b>{site.managerName}</b></span>
+          )}
+          {!!site.maintenanceFee && (
+            <span className="lf-ts-m"><span className="lf-ts-ml">월 보수료</span> <b>{site.maintenanceFee.toLocaleString()}원</b></span>
+          )}
+        </div>
       )}
-    </tr>
+
+      <div className="lf-ts-contact">
+        {phones.length === 0 && emergencyPhones.length === 0 ? (
+          <span className="lf-ts-nophone">등록된 전화번호 없음</span>
+        ) : (
+          <>
+            {phones.map((p, i) => (
+              <React.Fragment key={`p${i}`}>
+                {i > 0 && <span className="lf-ts-phsep">·</span>}
+                <a className="lf-ts-ph" href={`tel:${p}`} onClick={e => e.stopPropagation()}><span className="lf-ts-pico" aria-hidden>{TsIcon.phone}</span>{p}</a>
+              </React.Fragment>
+            ))}
+            {emergencyPhones.map((p, i) => (
+              <React.Fragment key={`e${i}`}>
+                {i > 0 && <span className="lf-ts-phsep">·</span>}
+                <a className="lf-ts-ph em" href={`tel:${p}`} onClick={e => e.stopPropagation()}><span className="lf-ts-pico" aria-hidden>{TsIcon.siren}</span>{p}</a>
+              </React.Fragment>
+            ))}
+          </>
+        )}
+      </div>
+
+      <div className="lf-ts-actions">
+        {callHref ? (
+          <a className="lf-ts-act tonal" href={callHref} onClick={e => e.stopPropagation()}>{TsIcon.phone}전화</a>
+        ) : (
+          <button type="button" className="lf-ts-act tonal off" aria-disabled="true" onClick={e => e.stopPropagation()}>{TsIcon.phone}전화</button>
+        )}
+        <button type="button" className="lf-ts-act sec" onClick={e => { e.stopPropagation(); openNavigation(site); }}>{TsIcon.route}지도</button>
+        <button type="button" className="lf-ts-act pri" onClick={e => { e.stopPropagation(); onClick(); }}>상세 {TsIcon.arrow}</button>
+        {canEdit && (
+          <button type="button" className="lf-ts-act del" onClick={e => { e.stopPropagation(); onDelete(); }}>삭제</button>
+        )}
+      </div>
+    </article>
   );
 }
