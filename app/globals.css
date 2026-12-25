@@ -1132,3 +1132,302 @@ details[open] .chev { transform: rotate(180deg); }
   .lfw-tool-arrow { display: none; }
   .lfw-empty-s { display: none; }
 }
+
+
+/* ================================================================
+   견적서 작성 모달(.lf-qm) 리뉴얼 — showCreate 전용 스코프
+   ================================================================ */
+/* ================================================================
+   AFTER — LF 디자인 시스템 토큰 브리지 + 견적서 모달 리뉴얼 (제안)
+   .lf-qm 스코프 안에서만 theme-e 변수를 LF 토큰으로 재정의 → 기존 클래스 그대로 사용
+   ================================================================ */
+.theme-e .lf-qm {
+  --ivory: var(--lf-surface);
+  --ivory-dim: var(--lf-surface-2);
+  --ink: var(--lf-text);
+  --text-dim: var(--lf-muted);
+  --champagne: var(--lf-accent);
+  --hairline: var(--lf-border);
+  --ok: var(--lf-ok);
+  --ok-bg: #ECFDF5;
+  --rej: var(--lf-danger);
+  --rej-bg: #FEF2F2;
+  --pend: var(--lf-warn);
+  --pend-bg: #FFFBEB;
+  --serif: var(--lf-font);
+  --sans: var(--lf-font);
+}
+
+.lf-qm.modal-overlay { padding: 24px; background: rgba(15,23,42,.48); backdrop-filter: blur(2px); }
+.lf-qm .modal-box {
+  max-width: 860px; width: 100%; max-height: 92vh; overflow-y: auto;
+  border: 1px solid var(--lf-border); border-radius: 18px; padding: 0;
+  box-shadow: 0 24px 60px -18px rgba(15,23,42,.35), 0 2px 6px rgba(15,23,42,.06);
+  background: var(--lf-surface);
+}
+.lf-qm .qm-head {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+  padding: 20px 24px 16px; background: rgba(255,255,255,.94); backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--lf-border);
+}
+.lf-qm .qm-head .panel-title {
+  margin: 0; padding: 0; border: 0; font-size: 18px; font-weight: 800; letter-spacing: -.3px;
+  font-family: var(--lf-font); color: var(--lf-text); display: flex; align-items: baseline; gap: 8px;
+}
+.lf-qm .qm-head .panel-title .en {
+  font-family: var(--lf-font); font-style: normal; font-size: 12px; font-weight: 600;
+  color: var(--lf-faint); letter-spacing: .4px; margin-left: 2px;
+}
+.lf-qm .qm-step {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px;
+  background: var(--lf-accent-soft); color: var(--lf-accent-deep); font-size: 11.5px; font-weight: 700;
+}
+.lf-qm .modal-close {
+  position: static; margin-left: auto; width: 34px; height: 34px; border-radius: 10px;
+  display: grid; place-items: center; font-size: 15px; color: var(--lf-muted);
+  border: 1px solid var(--lf-border); background: var(--lf-surface); flex: none;
+}
+.lf-qm .modal-close:hover { background: var(--lf-surface-2); color: var(--lf-text); }
+.lf-qm .form-section { padding: 20px 24px 24px; }
+
+/* 현장 박스 */
+.lf-qm .selected-site-box {
+  border: 1px solid var(--lf-border); border-left: 3px solid var(--lf-accent);
+  border-radius: 12px; padding: 12px 14px; margin-bottom: 18px; background: var(--lf-surface-2);
+  gap: 12px;
+}
+.lf-qm .selected-site-box .name { font-family: var(--lf-font); font-size: 14px; font-weight: 700; color: var(--lf-text); }
+.lf-qm .selected-site-box .addr { font-family: var(--lf-font); font-size: 12px; color: var(--lf-muted); margin-top: 2px; }
+.lf-qm .selected-site-box button {
+  font-family: var(--lf-font) !important; font-size: 12px !important; font-weight: 700 !important;
+  letter-spacing: 0 !important; text-transform: none !important; color: var(--lf-accent) !important;
+  height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--lf-accent-line); background: var(--lf-accent-soft);
+  flex: none; cursor: pointer;
+}
+
+/* 폼 라벨/입력 */
+.lf-qm .form-label {
+  font-family: var(--lf-font); font-size: 12px; font-weight: 700; letter-spacing: 0;
+  text-transform: none; color: var(--lf-text-soft); margin-bottom: 6px;
+}
+.lf-qm .form-item { margin-bottom: 16px; }
+.lf-qm .form-input, .lf-qm .form-select, .lf-qm .form-textarea {
+  font-family: var(--lf-font); font-size: 15px; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--lf-border-strong); border-radius: 10px; background: var(--lf-surface); color: var(--lf-text);
+}
+.lf-qm .form-input:focus, .lf-qm .form-select:focus, .lf-qm .form-textarea:focus {
+  outline: none; border-color: var(--lf-accent); box-shadow: 0 0 0 3px rgba(37,99,235,.14);
+}
+.lf-qm .form-textarea { min-height: 72px; line-height: 1.5; }
+
+/* 섹션 헤더 */
+.lf-qm .qm-sec { display: flex; justify-content: space-between; align-items: center; margin: 22px 0 10px; gap: 10px; }
+.lf-qm .section-label {
+  font-family: var(--lf-font); font-style: normal; color: var(--lf-accent); font-size: 14px; font-weight: 800;
+  display: inline-flex; align-items: center; gap: 6px; letter-spacing: -.2px;
+}
+.lf-qm .section-label i {
+  margin: 0; font-style: normal; display: inline-grid; place-items: center; width: 22px; height: 22px;
+  border-radius: 7px; background: var(--lf-accent-soft); color: var(--lf-accent-deep); font-size: 11.5px; font-weight: 800;
+}
+.lf-qm .section-label b { font-style: normal; color: var(--lf-text); font-weight: 800; margin-left: 0; letter-spacing: -.2px; }
+.lf-qm .btn-secondary {
+  font-family: var(--lf-font); font-size: 12.5px; font-weight: 700; letter-spacing: 0;
+  height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--lf-accent-line);
+  background: var(--lf-accent-soft); color: var(--lf-accent-deep);
+}
+.lf-qm .btn-secondary:hover { background: var(--lf-accent); color: #fff; }
+
+/* ── 자재비 테이블: 고정 레이아웃 + 절대 줄바꿈 금지 ── */
+.lf-qm .edit-table {
+  width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;
+  font-family: var(--lf-font); font-size: 13.5px; margin-bottom: 0;
+  border: 1px solid var(--lf-border); border-radius: 12px; overflow: hidden; background: var(--lf-surface);
+}
+.lf-qm .edit-table th {
+  font-family: var(--lf-font); font-size: 11.5px; font-weight: 700; letter-spacing: 0; text-transform: none;
+  color: var(--lf-muted); padding: 9px 8px; border-bottom: 1px solid var(--lf-border); background: var(--lf-surface-2);
+  white-space: nowrap; text-align: center;
+}
+.lf-qm .edit-table td {
+  padding: 7px 5px; border-bottom: 1px solid var(--lf-border); text-align: center; vertical-align: middle;
+  background: var(--lf-surface);
+}
+.lf-qm .edit-table tbody tr:last-child td { border-bottom: 0; }
+.lf-qm .edit-table col.c-name { width: 25%; }
+.lf-qm .edit-table col.c-unit { width: 10%; }
+.lf-qm .edit-table col.c-qty  { width: 9%; }
+.lf-qm .edit-table col.c-price{ width: 15%; }
+.lf-qm .edit-table col.c-amt  { width: 16%; }
+.lf-qm .edit-table col.c-note { width: 18%; }
+.lf-qm .edit-table col.c-del  { width: 7%; }
+.lf-qm .edit-table input, .lf-qm .edit-table select {
+  width: 100%; min-width: 0; font-family: var(--lf-font); font-size: 14px; height: 40px; padding: 0 8px;
+  border: 1px solid var(--lf-border); border-radius: 8px; background: var(--lf-surface); text-align: center;
+  color: var(--lf-text); font-variant-numeric: tabular-nums;
+}
+.lf-qm .edit-table td.c-name input, .lf-qm .edit-table td.c-note input { text-align: left; }
+.lf-qm .edit-table td.c-qty input, .lf-qm .edit-table td.c-price input { text-align: right; padding-right: 10px; }
+.lf-qm .edit-table th.th-r { text-align: right; }
+.lf-qm .edit-table th.th-l { text-align: left; }
+.lf-qm .edit-table input:focus, .lf-qm .edit-table select:focus {
+  outline: none; border-color: var(--lf-accent); box-shadow: 0 0 0 3px rgba(37,99,235,.14);
+}
+.lf-qm .edit-table .amount {
+  font-family: var(--lf-font); font-weight: 700; font-size: 14px; color: var(--lf-text);
+  white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; padding-right: 10px; letter-spacing: -.2px;
+}
+.lf-qm .edit-table .del-btn {
+  width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; background: transparent;
+  color: var(--lf-faint); font-size: 14px; cursor: pointer; display: inline-grid; place-items: center;
+}
+.lf-qm .edit-table .del-btn:hover { color: var(--lf-danger); background: #FEF2F2; border-color: #FECACA; }
+.lf-qm .qm-subtotal {
+  display: flex; justify-content: flex-end; align-items: baseline; gap: 6px;
+  font-family: var(--lf-font); font-size: 12.5px; color: var(--lf-muted); margin: 10px 0 22px;
+}
+.lf-qm .qm-subtotal strong { font-family: var(--lf-font); font-size: 15px; font-weight: 800; color: var(--lf-text); font-variant-numeric: tabular-nums; }
+
+/* 직접인건비 표도 같은 토큰 (구분/수량/단가/금액) */
+.lf-qm .edit-table.labor col.c-ltype { width: 22%; }
+.lf-qm .edit-table.labor col.c-lqty  { width: 18%; }
+.lf-qm .edit-table.labor col.c-lprice{ width: 30%; }
+.lf-qm .edit-table.labor col.c-lamt  { width: 30%; }
+.lf-qm .edit-table.labor { margin-bottom: 22px; }
+.lf-qm .edit-table.labor td:nth-child(2) input, .lf-qm .edit-table.labor td:nth-child(3) input { text-align: right; padding-right: 10px; }
+.lf-qm .edit-table.labor td:nth-child(4) { padding-right: 10px; }
+
+/* ── 계산 요약 ── */
+.lf-qm .calc-summary {
+  border: 1px solid var(--lf-border); border-radius: 14px; padding: 6px 16px 6px; background: var(--lf-surface-2);
+  font-family: var(--lf-font); margin-top: 22px !important;
+}
+.lf-qm .calc-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 9px 0; font-size: 13.5px; color: var(--lf-text-soft); border-bottom: 1px solid var(--lf-border);
+}
+.lf-qm .calc-row:last-child { border-bottom: 0; }
+.lf-qm .calc-row label { display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
+.lf-qm .calc-row input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--lf-accent); flex: none; }
+.lf-qm .calc-row .val {
+  font-family: var(--lf-font); color: var(--lf-text); font-size: 14px; font-weight: 600;
+  white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right;
+}
+.lf-qm .calc-row.subtotal { font-weight: 700; color: var(--lf-text); }
+.lf-qm .calc-row.subtotal .val { font-weight: 800; }
+.lf-qm .calc-row.total {
+  background: linear-gradient(135deg, var(--lf-accent-deep) 0%, var(--lf-accent) 100%);
+  color: #fff; padding: 14px 16px; margin: 10px -10px 6px; border: 0; border-radius: 12px;
+  font-family: var(--lf-font); font-size: 15px; font-weight: 700;
+}
+.lf-qm .calc-row.total .val { color: #fff; font-size: 21px; font-weight: 800; letter-spacing: -.3px; }
+.lf-qm .qm-note { font-family: var(--lf-font); font-size: 11.5px; line-height: 1.6; color: var(--lf-muted); margin: 12px 2px 0; }
+.lf-qm .qm-foot {
+  position: sticky; bottom: 0; padding: 14px 24px 18px; background: rgba(255,255,255,.95);
+  backdrop-filter: blur(6px); border-top: 1px solid var(--lf-border); margin: 22px -24px -24px;
+}
+.lf-qm .btn-primary {
+  font-family: var(--lf-font); font-size: 15px; font-weight: 800; letter-spacing: -.2px;
+  height: 52px; padding: 0 20px; border-radius: 12px; border: 1px solid var(--lf-accent);
+  background: var(--lf-accent); color: #fff; box-shadow: 0 8px 20px -10px rgba(37,99,235,.7);
+}
+.lf-qm .btn-primary:hover { background: var(--lf-accent-deep); opacity: 1; }
+
+/* ── 태블릿 폭(761~900px): 단위 셀렉트가 'SET'을 온전히 보여줄 수 있게 열 비율 보정 ── */
+@media (min-width: 761px) and (max-width: 900px) {
+  .lf-qm .edit-table col.c-name { width: 23%; }
+  .lf-qm .edit-table col.c-unit { width: 12%; }
+  .lf-qm .edit-table col.c-qty  { width: 9%; }
+  .lf-qm .edit-table col.c-price{ width: 14%; }
+  .lf-qm .edit-table col.c-amt  { width: 16%; }
+  .lf-qm .edit-table col.c-note { width: 17%; }
+  .lf-qm .edit-table col.c-del  { width: 9%; }
+}
+
+/* ── 모바일(≤760px): 모달 풀스크린 + 품목 카드형 ── */
+@media (max-width: 760px) {
+  .lf-qm.modal-overlay { padding: 0; align-items: stretch; }
+  .lf-qm .modal-box { max-width: none; max-height: none; height: 100%; border-radius: 0; border: 0; }
+  .lf-qm .qm-head { padding: 14px 16px 12px; }
+  .lf-qm .form-section { padding: 14px 16px 24px; }
+  .lf-qm .qm-foot { margin: 18px -16px -24px; padding: 12px 16px 16px; }
+  .lf-qm .form-input, .lf-qm .form-select, .lf-qm .form-textarea { font-size: 16px; }
+
+  /* 자재비 테이블 → 카드형: 헤더 숨기고 행을 카드로 */
+  .lf-qm table.edit-table.qm-materials { border: 0; border-radius: 0; overflow: visible; background: transparent; }
+  .lf-qm table.edit-table.qm-materials colgroup,
+  .lf-qm table.edit-table.qm-materials thead { display: none; }
+  .lf-qm table.edit-table.qm-materials,
+  .lf-qm table.edit-table.qm-materials tbody,
+  .lf-qm table.edit-table.qm-materials tr,
+  .lf-qm table.edit-table.qm-materials td { display: block; width: auto; }
+  .lf-qm table.edit-table.qm-materials tr {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px 8px;
+    grid-template-areas: "name name del" "unit qty price" "amt note note";
+    background: var(--lf-surface); border: 1px solid var(--lf-border); border-radius: 14px;
+    padding: 12px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  .lf-qm table.edit-table.qm-materials td { border: 0 !important; padding: 0 !important; background: transparent !important; text-align: left; min-width: 0; }
+  .lf-qm table.edit-table.qm-materials td::before {
+    content: attr(data-label); display: block; font-size: 11px; font-weight: 700; color: var(--lf-muted);
+    margin-bottom: 3px; letter-spacing: .1px;
+  }
+  .lf-qm table.edit-table.qm-materials td.c-name { grid-area: name; }
+  .lf-qm table.edit-table.qm-materials td.c-name::before { content: "품명"; }
+  .lf-qm table.edit-table.qm-materials td.c-unit { grid-area: unit; }
+  .lf-qm table.edit-table.qm-materials td.c-unit::before { content: "단위"; }
+  .lf-qm table.edit-table.qm-materials td.c-qty { grid-area: qty; }
+  .lf-qm table.edit-table.qm-materials td.c-qty::before { content: "수량"; }
+  .lf-qm table.edit-table.qm-materials td.c-price { grid-area: price; }
+  .lf-qm table.edit-table.qm-materials td.c-price::before { content: "단가"; }
+  .lf-qm table.edit-table.qm-materials td.c-note { grid-area: note; }
+  .lf-qm table.edit-table.qm-materials td.c-note::before { content: "비고"; }
+  .lf-qm table.edit-table.qm-materials td.c-del { grid-area: del; display: flex; justify-content: flex-end; align-items: flex-start; }
+  .lf-qm table.edit-table.qm-materials td.c-del::before { display: none; }
+  .lf-qm table.edit-table.qm-materials td.amount {
+    grid-area: amt; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end;
+    text-align: left; padding: 0 !important; white-space: nowrap;
+  }
+  .lf-qm table.edit-table.qm-materials td.amount::before { content: "금액"; display: block; font-size: 11px; font-weight: 700; color: var(--lf-muted); margin-bottom: 3px; }
+  .lf-qm table.edit-table.qm-materials td.amount .amt-val {
+    display: inline-flex; align-items: center; height: 40px; font-size: 15px; font-weight: 800;
+    color: var(--lf-accent-deep); white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .lf-qm table.edit-table.qm-materials td input, .lf-qm table.edit-table.qm-materials td select {
+    font-size: 16px; height: 42px; width: 100%; text-align: left;
+  }
+  .lf-qm table.edit-table.qm-materials td.c-qty input,
+  .lf-qm table.edit-table.qm-materials td.c-price input { text-align: right; padding-right: 8px; }
+  .lf-qm table.edit-table.qm-materials td .del-btn {
+    width: 34px; height: 34px; border: 1px solid var(--lf-border); background: var(--lf-surface-2); color: var(--lf-muted); border-radius: 9px;
+  }
+
+  /* 직접인건비: 4칸 유지 가능하지만 좁으므로 2×2 그리드 */
+  .lf-qm table.edit-table.labor { display: block; border: 0; background: transparent; border-radius: 0; }
+  .lf-qm table.edit-table.labor colgroup, .lf-qm table.edit-table.labor thead { display: none; }
+  .lf-qm table.edit-table.labor tbody, .lf-qm table.edit-table.labor tr, .lf-qm table.edit-table.labor td { display: block; width: auto; }
+  .lf-qm table.edit-table.labor tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px;
+    background: var(--lf-surface); border: 1px solid var(--lf-border); border-radius: 14px; padding: 12px;
+  }
+  .lf-qm table.edit-table.labor td { border: 0 !important; padding: 0 !important; background: transparent !important; text-align: left; }
+  .lf-qm table.edit-table.labor td::before { display: block; font-size: 11px; font-weight: 700; color: var(--lf-muted); margin-bottom: 3px; }
+  .lf-qm table.edit-table.labor td:nth-child(1)::before { content: "구분"; }
+  .lf-qm table.edit-table.labor td:nth-child(2)::before { content: "수량"; }
+  .lf-qm table.edit-table.labor td:nth-child(3)::before { content: "단가"; }
+  .lf-qm table.edit-table.labor td:nth-child(4)::before { content: "금액"; }
+  .lf-qm table.edit-table.labor td input, .lf-qm table.edit-table.labor td select { font-size: 16px; height: 42px; width: 100%; text-align: left; }
+  .lf-qm table.edit-table.labor td:nth-child(2) input, .lf-qm table.edit-table.labor td:nth-child(3) input { text-align: right; padding-right: 10px; }
+  .lf-qm table.edit-table.labor td.amount {
+    text-align: left; white-space: nowrap; font-size: 16px; font-weight: 800; color: var(--lf-accent-deep);
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding: 0 !important;
+  }
+  .lf-qm table.edit-table.labor td.amount .amt-val { display: inline-flex; align-items: center; height: 42px; white-space: nowrap; }
+
+  .lf-qm .calc-summary { padding: 4px 12px; }
+  .lf-qm .calc-row { font-size: 13px; padding: 9px 0; gap: 8px; }
+  .lf-qm .calc-row label { font-size: 13px; }
+  .lf-qm .calc-row.total { margin: 10px -6px 6px; padding: 13px 14px; }
+  .lf-qm .calc-row.total .val { font-size: 20px; }
+  .lf-qm .qm-subtotal { margin: 10px 0 18px; }
+}
