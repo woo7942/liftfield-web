@@ -11,6 +11,7 @@ import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, LFH } from '@/lib/ui-tokens';
+import { NV, todayStr } from '@/components/inspection-calendar/util';
 
 interface UserInfo {
   uid: string;
@@ -57,7 +58,15 @@ interface UnitInspection {
 
 interface NoteRow {
   note: string;
+  inspectionDate?: string;
 }
+
+// 헤더 월 이동 버튼 — 터치 타깃 44px
+const monthNavBtn: React.CSSProperties = {
+  width: 44, height: 44, borderRadius: 10, border: 'none', background: 'transparent',
+  color: NV.inkSoft, fontSize: 22, fontWeight: 800, cursor: 'pointer',
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+};
 
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
 
@@ -72,12 +81,32 @@ export default function InspectionPage() {
   const [elevators, setElevators] = useState<ElevatorRow[]>([]);
   const [filterTeam, setFilterTeam] = useState('전체');
 
-  // ✅ "완료" KPI 박스를 눌렀을 때 전체완료 현장을 지도에서 숨기기 위한 플래그
-  const [showOnlyIncomplete, setShowOnlyIncomplete] = useState(false);
+  // ✅ 현장 상태 필터 — 'all' 전체 · 'done' 전체완료 현장만 · 'todo' 미완료 현장만
+  const [statusFilter, setStatusFilter] = useState<'all' | 'done' | 'todo'>('all');
 
-  const today = new Date();
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  // 점검 ↔ 일정 화면을 오갈 때 ?y=&m= 으로 보던 달을 유지한다
+  const [initYM] = useState(() => {
+    const d = new Date();
+    if (typeof window === 'undefined') return { y: d.getFullYear(), m: d.getMonth() + 1 };
+    const q = new URLSearchParams(window.location.search);
+    const y = Number(q.get('y') || 0), m = Number(q.get('m') || 0);
+    return {
+      y: y >= 2000 && y <= 2100 ? y : d.getFullYear(),
+      m: m >= 1 && m <= 12 ? m : d.getMonth() + 1,
+    };
+  });
+  const [year, setYear] = useState(initYM.y);
+  const [month, setMonth] = useState(initYM.m);
+
+  // 바뀐 달을 주소창 ?y=&m= 에도 반영 (새로고침·서브탭 링크가 같은 달을 보도록)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('y') === String(year) && q.get('m') === String(month)) return;
+    q.set('y', String(year));
+    q.set('m', String(month));
+    window.history.replaceState(null, '', `${window.location.pathname}?${q.toString()}`);
+  }, [year, month]);
 
   // elevator_id -> UnitInspection
   const [rawUnits, setRawUnits] = useState<Record<string, UnitInspection>>({});
@@ -232,12 +261,6 @@ export default function InspectionPage() {
     ? sites.filter(s => s.team === filterTeam)
     : sites;
 
-  // ── 지도에 좌표가 없어 마커가 안 찍히는 현장 ──
-  const noCoordSites = useMemo(
-    () => filteredSites.filter(s => s.lat == null || s.lng == null),
-    [filteredSites]
-  );
-
   // ── 현장별 승강기 그룹 (동 -> 호기 배열), 정렬 포함 ──
   const elevatorsBySite = useMemo(() => {
     const map: Record<string, ElevatorRow[]> = {};
@@ -299,7 +322,8 @@ export default function InspectionPage() {
       fetchAll(() => supabase.from('site_inspection_units').select('*')
         .eq('company_id', userInfo.companyId).eq('year', year).eq('month', month)
         .order('site_id').order('unit_no', { ascending: true, nullsFirst: true })),
-      fetchAll(() => supabase.from('site_inspections').select('site_id, note')
+      // ✅ inspection_date 도 같이 읽어 둔다 — 비고만 저장할 때 기존 점검일을 덮어쓰지 않기 위해
+      fetchAll(() => supabase.from('site_inspections').select('site_id, note, inspection_date')
         .eq('company_id', userInfo.companyId).eq('year', year).eq('month', month)
         .order('site_id')),
     ]);
@@ -326,7 +350,7 @@ export default function InspectionPage() {
     setLegacyUnits(legacy);
 
     const notes: Record<string, NoteRow> = {};
-    notesAll.rows.forEach((r: any) => { notes[r.site_id] = { note: r.note || '' }; });
+    notesAll.rows.forEach((r: any) => { notes[r.site_id] = { note: r.note || '', inspectionDate: r.inspection_date || '' }; });
     setNoteMap(notes);
   }, [userInfo, year, month]);
 
@@ -348,16 +372,35 @@ export default function InspectionPage() {
     return map;
   }, [sites, siteUnitsBase, rawUnits, legacyUnits]);
 
-  // ✅ "완료" 박스를 눌렀을 때는 이미 전체완료된 현장을 지도에서 숨김
+  // 현장 상태별 통계 — 칩 라벨·카운트와 실제 표시가 일치하도록 '현장 수' 기준으로 센다
+  const siteStats = useMemo(() => {
+    let doneSites = 0, todoSites = 0;
+    filteredSites.forEach(site => {
+      const units = inspectionUnitsMap[site.id] || [];
+      const total = units.length;
+      const done = units.filter(u => u.completed).length;
+      if (total > 0 && done === total) doneSites += 1; else todoSites += 1;
+    });
+    return { doneSites, todoSites };
+  }, [filteredSites, inspectionUnitsMap]);
+
+  // ✅ '완료' 칩 = 전체완료된 현장만 · '미완료' 칩 = 아직 덜 끝난 현장만
   const mapSites = useMemo(() => {
-    if (!showOnlyIncomplete) return filteredSites;
+    if (statusFilter === 'all') return filteredSites;
     return filteredSites.filter(site => {
       const units = inspectionUnitsMap[site.id] || [];
       const total = units.length;
       const done = units.filter(u => u.completed).length;
-      return !(total > 0 && done === total); // 전체완료가 아닌 현장만 남김
+      const complete = total > 0 && done === total;
+      return statusFilter === 'done' ? complete : !complete;
     });
-  }, [filteredSites, inspectionUnitsMap, showOnlyIncomplete]);
+  }, [filteredSites, inspectionUnitsMap, statusFilter]);
+
+  // ── 지도에 좌표가 없어 마커가 안 찍히는 현장 (상태 필터 반영) ──
+  const noCoordSites = useMemo(
+    () => mapSites.filter(s => s.lat == null || s.lng == null),
+    [mapSites]
+  );
 
   // ── 현장 검색 결과 (이름/주소 매칭, 최대 8개) ──
   const searchResults = useMemo(() => {
@@ -421,6 +464,9 @@ export default function InspectionPage() {
       const points = valid.map(site => {
         const latlng = new w.kakao.maps.LatLng(site.lat, site.lng);
         const point = projection.containerPointFromCoords(latlng);
+        // ✅ 지도 범위는 클러스터 대표점이 아니라 '모든 현장 좌표'로 잡는다
+        //    (대표점만 넣으면 클러스터에 묶인 나머지 현장이 화면 밖으로 밀려났다)
+        bounds.extend(latlng);
         return { site, point, latlng };
       });
 
@@ -446,7 +492,6 @@ export default function InspectionPage() {
         const group = cluster.map(c => c.site);
         const first = group[0];
         const position = cluster[0].latlng;
-        bounds.extend(position);
 
         let total = 0, doneCount = 0;
         group.forEach(site => {
@@ -455,13 +500,13 @@ export default function InspectionPage() {
           doneCount += units.filter(u => u.completed).length;
         });
 
-        let color = '#94a3b8';
+        let color: string = NV.line; // 미점검 #99A4AE
         let badge = '';
         if (total > 0 && doneCount === total) {
-          color = '#22c55e';
+          color = NV.ok;           // 전체완료 #059669
           badge = '✅ ';
         } else if (doneCount > 0) {
-          color = '#f59e0b';
+          color = NV.warn;         // 일부완료 #D97706
           badge = `${doneCount}/${total} `;
         }
 
@@ -469,18 +514,28 @@ export default function InspectionPage() {
           ? `${first.name} 외 ${group.length - 1}곳`
           : first.name;
 
+        // ✅ innerHTML 대신 DOM API + textContent — 현장명에 <, >, & 가 있어도
+        //    그대로 글자로만 표시된다 (사이트명 XSS 방지)
         const el = document.createElement('div');
         el.style.cursor = 'pointer';
         el.style.display = 'flex';
         el.style.flexDirection = 'column';
         el.style.alignItems = 'center';
-        el.innerHTML = `
-          <div style="background:${color};color:#fff;font-size:11px;font-weight:700;padding:4px 9px;border-radius:9999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;gap:4px;">
-            ${badge}${label}
-            ${group.length > 1 ? `<span style="background:rgba(255,255,255,.35);border-radius:9999px;padding:0 6px;font-size:10px;">${group.length}</span>` : ''}
-          </div>
-          <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid ${color};margin-top:-1px;"></div>
-        `;
+        const pill = document.createElement('div');
+        pill.style.cssText = `background:${color};color:#fff;font-size:11px;font-weight:700;padding:4px 9px;border-radius:9999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;gap:4px;`;
+        pill.appendChild(document.createTextNode(`${badge}${label}`));
+        if (group.length > 1) {
+          pill.appendChild(document.createTextNode(' '));
+          const cnt = document.createElement('span');
+          cnt.style.cssText = 'background:rgba(255,255,255,.35);border-radius:9999px;padding:0 6px;font-size:10px;';
+          cnt.textContent = String(group.length);
+          pill.appendChild(cnt);
+        }
+        const tail = document.createElement('div');
+        tail.style.cssText = `width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid ${color};margin-top:-1px;`;
+        el.appendChild(pill);
+        el.appendChild(tail);
+
         el.addEventListener('click', () => {
           if (group.length > 1) {
             setSiteGroupChoices(group);
@@ -489,7 +544,7 @@ export default function InspectionPage() {
             setSelectedSite(site);
             setPanelUnits((inspectionUnitsMap[site.id] || []).map(u => ({ ...u })));
             setPanelNote(noteMap[site.id]?.note || '');
-            setPanelDate(new Date().toISOString().slice(0, 10));
+            setPanelDate(todayStr());   // ✅ 로컬(KST) 오늘 — toISOString 은 새벽에 어제 날짜가 됐다
           }
         });
 
@@ -508,18 +563,23 @@ export default function InspectionPage() {
       //    점검 완료 상태만 바뀐 경우(체크 후 저장)에는 사용자가 맞춰둔 줌/위치를 그대로 유지.
       const currentSiteIds = valid.map(s => s.id).sort().join(',');
       if (currentSiteIds !== boundsFitSiteIdsRef.current) {
-        mapObjRef.current.setBounds(bounds);
+        // 먼저 기록해 둔다 — setBounds 가 zoom_changed 를 동기로 쏘는 환경에서도 재귀하지 않게
         boundsFitSiteIdsRef.current = currentSiteIds;
+        mapObjRef.current.setBounds(bounds);
+        // ✅ setBounds 직후 새 레벨 기준으로 클러스터·마커를 다시 계산
+        renderMarkersRef.current();
       }
     };
 
     renderMarkersRef.current = renderMarkers;
-    renderMarkers();
 
-    // ✅ 줌 레벨이나 지도 위치가 바뀌면 화면 픽셀거리가 달라지므로 다시 계산
+    // ✅ zoom_changed 리스너는 setBounds 보다 먼저 등록한다
+    //    (초기 setBounds 가 쏘는 zoom_changed 를 놓치면 마커가 이전 레벨 좌표에 그대로 남는다)
     const handleViewChange = () => renderMarkersRef.current();
     w.kakao.maps.event.addListener(mapObjRef.current, 'zoom_changed', handleViewChange);
     w.kakao.maps.event.addListener(mapObjRef.current, 'dragend', handleViewChange);
+
+    renderMarkers();
 
     return () => {
       w.kakao.maps.event.removeListener(mapObjRef.current, 'zoom_changed', handleViewChange);
@@ -540,8 +600,8 @@ export default function InspectionPage() {
           let dateToSave: string | null = null;
 
           if (u.completed) {
-            // 원래도 완료였다면 기존 날짜 유지, 이번에 새로 완료됐다면 panelDate 적용
-            dateToSave = wasCompleted ? (prev?.inspectionDate ?? panelDate ?? null) : (panelDate || null);
+            // 원래도 완료였다면 기존 날짜 유지(없으면 비움), 이번에 새로 완료됐다면 panelDate 적용
+            dateToSave = wasCompleted ? (prev?.inspectionDate ?? null) : (panelDate || null);
           }
 
           return {
@@ -586,7 +646,7 @@ export default function InspectionPage() {
             completed: u.completed,
             completed_by: u.completed ? (wasCompleted ? prev?.completedBy : userInfo.name) : null,
             completed_at: u.completed ? (wasCompleted ? prev?.completedAt : new Date().toISOString()) : null,
-            inspection_date: u.completed ? (wasCompleted ? (prev?.inspectionDate ?? panelDate ?? null) : (panelDate || null)) : null,
+            inspection_date: u.completed ? (wasCompleted ? (prev?.inspectionDate ?? null) : (panelDate || null)) : null,
             updated_at: new Date().toISOString(),
           };
         });
@@ -603,6 +663,18 @@ export default function InspectionPage() {
         }
       }
 
+      // ✅ 점검일 덮어쓰기 방지: 이번 저장에서 '새로 완료'된 호기가 있을 때만 현장 점검일을 바꾼다.
+      //    비고만 고쳐 저장할 때는 기존 점검일(site_inspections.inspection_date)을 그대로 둔다.
+      const prevSiteDate = noteMap[selectedSite.id]?.inspectionDate || '';
+      const newlyCompleted = panelUnits.some((u, idx) => {
+        if (!u.completed) return false;
+        const prev = u.elevatorId.startsWith('virtual-')
+          ? legacyUnits[selectedSite.id]?.[idx + 1]
+          : rawUnits[u.elevatorId];
+        return prev?.completed !== true;
+      });
+      const siteInspectDate = newlyCompleted ? (panelDate || null) : (prevSiteDate || null);
+
       const { error: noteErr } = await supabase
         .from('site_inspections')
         .upsert({
@@ -610,7 +682,7 @@ export default function InspectionPage() {
           site_id: selectedSite.id,
           year, month,
           note: panelNote.trim(),
-          inspection_date: panelDate || null,
+          inspection_date: siteInspectDate,
           updated_at: new Date().toISOString(),
         }, { onConflict: 'site_id,year,month' });
       if (noteErr) console.warn('비고 저장 실패', noteErr);
@@ -736,7 +808,7 @@ export default function InspectionPage() {
     setSelectedSite(site);
     setPanelUnits((inspectionUnitsMap[site.id] || []).map(u => ({ ...u })));
     setPanelNote(noteMap[site.id]?.note || '');
-    setPanelDate(new Date().toISOString().slice(0, 10));
+    setPanelDate(todayStr());   // ✅ 로컬(KST) 오늘
     setSiteSearchQuery('');
     setShowSearchResults(false);
   };
@@ -769,6 +841,21 @@ export default function InspectionPage() {
     return groups;
   }, [selectedElevators, panelUnits]);
 
+  // ✅ 모달(점검 패널 · 같은 주소 선택 · 리포트 미리보기)이 열려 있으면 Esc 로 닫고 body 스크롤을 잠근다
+  useEffect(() => {
+    if (!selectedSite && !siteGroupChoices && !reportPreviewOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (reportPreviewOpen) { setReportPreviewOpen(false); return; }
+      if (siteGroupChoices) { setSiteGroupChoices(null); return; }
+      setSelectedSite(null);
+    };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [selectedSite, siteGroupChoices, reportPreviewOpen]);
+
   if (loading) {
     return (
       <div style={{ minHeight: '100vh', background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -777,30 +864,22 @@ export default function InspectionPage() {
     );
   }
 
+  const statusDot = (complete: boolean, some: boolean) => (complete ? NV.ok : some ? NV.warn : NV.line);
+
   return (
-    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+    <div className="lf-insp" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
       {/* 상단 헤더 (통일 PageHeader) */}
       <PageHeader
         maxWidth={960}
         eyebrow={userInfo?.companyDisplayName || '점검 현황'}
         title="점검 지도"
         right={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <button
-              type="button"
-              aria-label="이전 달"
-              onClick={prevMonth}
-              style={{ width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', color: LF.muted, fontSize: 18, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >‹</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
+            <button type="button" aria-label="이전 달" onClick={prevMonth} style={monthNavBtn}>‹</button>
             <span style={{ fontSize: 13, fontWeight: 800, color: LF.textSoft, whiteSpace: 'nowrap', padding: '0 4px' }}>
               {year}년 {MONTHS[month - 1]}
             </span>
-            <button
-              type="button"
-              aria-label="다음 달"
-              onClick={nextMonth}
-              style={{ width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', color: LF.muted, fontSize: 18, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >›</button>
+            <button type="button" aria-label="다음 달" onClick={nextMonth} style={monthNavBtn}>›</button>
           </div>
         }
       />
@@ -808,15 +887,21 @@ export default function InspectionPage() {
       <div style={{ maxWidth: 960, margin: '0 auto', padding: '14px 16px 0' }} className="space-y-4">
         <InspectionSubtabs active="inspection" year={year} month={month} />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <FilterChips
-            ariaLabel="점검 완료 여부"
-            value={showOnlyIncomplete ? 'done' : 'all'}
-            onChange={(k) => setShowOnlyIncomplete(k === 'done')}
-            options={[
-              { key: 'all', label: '전체', count: `${stats.total}호기` },
-              { key: 'done', label: '완료', count: `${stats.done}호기 (${rate}%)`, dot: LFH.ok },
-            ]}
-          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+            <FilterChips
+              ariaLabel="현장 상태 필터"
+              value={statusFilter}
+              onChange={(k) => setStatusFilter(k as 'all' | 'done' | 'todo')}
+              options={[
+                { key: 'all', label: '전체', count: `${filteredSites.length}곳` },
+                { key: 'done', label: '완료', count: `${siteStats.doneSites}곳`, dot: NV.ok },
+                { key: 'todo', label: '미완료', count: `${siteStats.todoSites}곳`, dot: NV.warn },
+              ]}
+            />
+            <span style={{ fontSize: 12, fontWeight: 600, color: LF.muted, whiteSpace: 'nowrap' }}>
+              호기 {stats.done}/{stats.total} ({rate}%)
+            </span>
+          </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-end">
             {isAdmin && (
@@ -835,42 +920,46 @@ export default function InspectionPage() {
         </div>
 
         <div style={{ position: 'relative', background: LF.surface, borderRadius: 14, border: `1px solid ${LF.border}`, overflow: 'hidden' }}>
-          {/* 🔍 현장 검색 */}
-          <div className="absolute top-3 left-3 right-3 z-20 sm:right-auto sm:w-80">
-            <div onFocus={() => setShowSearchResults(true)}>
-              <SearchBar
-                value={siteSearchQuery}
-                onChange={v => { setSiteSearchQuery(v); setShowSearchResults(true); }}
-                onClear={() => setShowSearchResults(false)}
-                placeholder="현장명 또는 주소로 검색"
-                inputStyle={{ boxShadow: '0 2px 10px rgba(0,0,0,.08)' }}
-              />
-            </div>
+          {/* 🔍 현장 검색 — 바깥을 누르거나 포커스가 빠지면(blur) 드롭다운을 닫는다 */}
+          <div
+            className="absolute top-3 left-3 right-3 z-20 sm:right-auto sm:w-80"
+            onFocus={() => setShowSearchResults(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setShowSearchResults(false);
+            }}
+          >
+            <SearchBar
+              value={siteSearchQuery}
+              onChange={v => { setSiteSearchQuery(v); setShowSearchResults(true); }}
+              onClear={() => setShowSearchResults(false)}
+              placeholder="현장명 또는 주소로 검색"
+              inputStyle={{ boxShadow: '0 2px 10px rgba(0,0,0,.08)' }}
+            />
 
             {showSearchResults && siteSearchQuery.trim() && (
-              <div style={{ marginTop: 4, background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.12)', maxHeight: 256, overflowY: 'auto' }}>
+              <div style={{ marginTop: 4, background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.12)', maxHeight: 280, overflowY: 'auto' }}>
                 {searchResults.length === 0 ? (
-                  <p style={{ fontSize: 12, color: C.inkFaint, padding: '12px 16px' }}>검색 결과가 없어요</p>
+                  <p style={{ fontSize: 12, color: NV.faint, padding: '12px 16px' }}>검색 결과가 없어요</p>
                 ) : (
                   searchResults.map(site => {
                     const units = inspectionUnitsMap[site.id] || [];
                     const total = units.length;
                     const done = units.filter(u => u.completed).length;
-                    const badgeColor =
-                      total > 0 && done === total ? C.green : done > 0 ? C.amber : C.inkFaint;
+                    const badgeColor = statusDot(total > 0 && done === total, done > 0);
                     return (
                       <button
                         key={site.id}
+                        type="button"
                         onClick={() => goToSite(site)}
                         style={{
-                          width: '100%', textAlign: 'left', padding: '10px 16px', display: 'flex',
+                          width: '100%', minHeight: 44, textAlign: 'left', padding: '10px 16px', display: 'flex',
                           alignItems: 'center', justifyContent: 'space-between', gap: 8,
-                          borderBottom: `1px solid ${C.bg}`, background: 'none', cursor: 'pointer',
+                          borderBottom: `1px solid ${NV.bg}`, background: 'none', cursor: 'pointer',
                         }}
                       >
                         <span style={{ minWidth: 0 }}>
-                          <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.name}</span>
-                          <span style={{ display: 'block', fontSize: 11, color: C.inkFaint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.address}</span>
+                          <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: NV.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.name}</span>
+                          <span style={{ display: 'block', fontSize: 11, color: NV.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.address}</span>
                         </span>
                         <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `${badgeColor}15`, color: badgeColor }}>
                           {done}/{total}
@@ -885,14 +974,19 @@ export default function InspectionPage() {
 
           <div ref={mapContainerRef} style={{ width: '100%', height: '65vh' }} />
         </div>
-        <p style={{ fontSize: 11, color: C.inkFaint, textAlign: 'center' }}>
-          🟢 전체완료 · 🟠 일부완료 · ⚪ 미점검 &nbsp;|&nbsp; 현장 마커를 클릭하면 점검 처리를 할 수 있어요.
-        </p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap', fontSize: 11.5, color: NV.muted }}>
+          {([[NV.ok, '전체완료'], [NV.warn, '일부완료'], [NV.line, '미점검']] as [string, string][]).map(([c, l]) => (
+            <span key={l} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: c }} />{l}
+            </span>
+          ))}
+          <span style={{ color: NV.faint }}>| 현장 마커를 클릭하면 점검 처리를 할 수 있어요.</span>
+        </div>
 
         {/* 좌표가 없어 지도에 찍히지 않는 현장 — 여기서 바로 점검 처리 */}
         {noCoordSites.length > 0 && (
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 14, padding: '14px 16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 13, fontWeight: 800, color: '#92400e' }}>
                 지도에 표시되지 않는 현장 {noCoordSites.length}곳
               </span>
@@ -905,15 +999,16 @@ export default function InspectionPage() {
                 const units = inspectionUnitsMap[site.id] || [];
                 const done = units.filter(u => u.completed).length;
                 const all = units.length > 0 && done === units.length;
-                const color = all ? C.green : done > 0 ? C.amber : C.inkFaint;
+                const color = statusDot(all, done > 0);
                 return (
                   <button
                     key={site.id}
+                    type="button"
                     onClick={() => goToSite(site)}
                     style={{
-                      display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 10px',
-                      borderRadius: 8, border: `1px solid ${color}55`, background: '#fff', cursor: 'pointer',
-                      fontSize: 12, fontWeight: 700, color: C.ink,
+                      display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '0 12px',
+                      borderRadius: 10, border: `1px solid ${color}88`, background: '#fff', cursor: 'pointer',
+                      fontSize: 12.5, fontWeight: 700, color: NV.ink,
                     }}
                   >
                     {site.name}
@@ -928,37 +1023,36 @@ export default function InspectionPage() {
 
       {/* ✅ 같은 주소/근접 좌표에 여러 현장이 묶여 있을 때 선택 목록 모달 */}
       {siteGroupChoices && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm max-h-[70vh] overflow-y-auto">
-            <div className="p-4 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white">
-              <h3 className="font-black text-gray-800 text-sm">같은 주소에 {siteGroupChoices.length}개 현장이 있어요</h3>
-              <button onClick={() => setSiteGroupChoices(null)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+        <div className="lf-insp-ov" style={{ zIndex: 50 }} onClick={() => setSiteGroupChoices(null)}>
+          <div className="lf-insp-sheet" style={{ maxWidth: 384 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="같은 주소의 현장 선택">
+            <div className="lf-insp-head">
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: NV.ink }}>같은 주소에 {siteGroupChoices.length}개 현장이 있어요</h3>
+              <button type="button" onClick={() => setSiteGroupChoices(null)} className="lf-insp-x" aria-label="닫기">✕</button>
             </div>
-            <div className="p-2">
+            <div className="lf-insp-body" style={{ gap: 4, padding: '8px 10px 12px' }}>
               {siteGroupChoices.map(site => {
                 const units = inspectionUnitsMap[site.id] || [];
                 const total = units.length;
                 const done = units.filter(u => u.completed).length;
-                const badgeColor = total > 0 && done === total ? C.green : done > 0 ? C.amber : C.inkFaint;
+                const badgeColor = statusDot(total > 0 && done === total, done > 0);
                 return (
                   <button
                     key={site.id}
+                    type="button"
                     onClick={() => {
                       setSelectedSite(site);
                       setPanelUnits((inspectionUnitsMap[site.id] || []).map(u => ({ ...u })));
                       setPanelNote(noteMap[site.id]?.note || '');
-                      setPanelDate(new Date().toISOString().slice(0, 10));
+                      setPanelDate(todayStr());   // ✅ 로컬(KST) 오늘
                       setSiteGroupChoices(null);
                     }}
-                    className="w-full text-left px-4 py-3 rounded-xl hover:bg-gray-50 flex items-center justify-between gap-2"
+                    className="lf-insp-row"
                   >
                     <span style={{ minWidth: 0 }}>
-                      <span className="block text-sm font-bold text-gray-800 truncate">{site.name}</span>
-                      <span className="block text-xs text-gray-400 truncate">{site.address}</span>
+                      <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: NV.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.name}</span>
+                      <span style={{ display: 'block', fontSize: 12, color: NV.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.address}</span>
                     </span>
-                    <span
-                      style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `${badgeColor}15`, color: badgeColor }}
-                    >
+                    <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `${badgeColor}15`, color: badgeColor }}>
                       {done}/{total}
                     </span>
                   </button>
@@ -970,81 +1064,82 @@ export default function InspectionPage() {
       )}
 
       {selectedSite && (
-        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[85vh] overflow-y-auto">
-            <div className="p-5 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white">
-              <div>
-                <h2 className="text-lg font-black text-gray-800">{selectedSite.name}</h2>
-                <p className="text-xs text-gray-400 mt-0.5">{selectedSite.address}</p>
+        <div className="lf-insp-ov" style={{ zIndex: 50 }} onClick={() => setSelectedSite(null)}>
+          <div className="lf-insp-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${selectedSite.name} 점검 처리`}>
+            <div className="lf-insp-head" style={{ alignItems: 'center' }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: NV.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedSite.name}</h2>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: NV.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedSite.address}</p>
               </div>
-              <button onClick={() => setSelectedSite(null)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+              <button type="button" onClick={() => setSelectedSite(null)} className="lf-insp-x" aria-label="닫기">✕</button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div className="flex flex-wrap gap-2 text-xs">
+            <div className="lf-insp-body">
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
                 {selectedSite.team && (
-                  <span className="bg-indigo-50 text-indigo-600 px-2.5 py-1 rounded-full font-semibold">{selectedSite.team}</span>
+                  <span style={{ background: NV.soft, color: NV.deep, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>{selectedSite.team}</span>
                 )}
                 {selectedSite.elevatorCount > 0 && (
-                  <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full font-semibold">🛗 {selectedSite.elevatorCount}호기</span>
+                  <span style={{ background: '#F1F5F9', color: NV.inkSoft, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>🛗 {selectedSite.elevatorCount}호기</span>
                 )}
                 {selectedSite.managerName && (
-                  <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full font-semibold">👤 {selectedSite.managerName}</span>
+                  <span style={{ background: '#F1F5F9', color: NV.inkSoft, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>👤 {selectedSite.managerName}</span>
                 )}
               </div>
 
               {/* ✅ 점검일 입력 */}
               <div>
-                <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">점검일</label>
+                <label htmlFor="lf-insp-date" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: NV.muted, marginBottom: 4 }}>점검일</label>
                 <input
+                  id="lf-insp-date"
                   type="date"
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  className="lf-insp-inp"
                   value={panelDate}
                   onChange={e => setPanelDate(e.target.value)}
                 />
-                <p className="text-[11px] text-gray-400 mt-1">
+                <p style={{ fontSize: 11, color: NV.faint, margin: '5px 0 0', lineHeight: 1.5 }}>
                   오늘 체크한 호기에는 이 날짜가 저장돼요. 이미 완료된 호기의 점검일은 바뀌지 않아요.
                 </p>
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-gray-500">{year}년 {MONTHS[month - 1]} 호기별 점검 상태</p>
+              <div style={{ background: NV.surface2, border: `1px solid ${NV.border}`, borderRadius: 12, padding: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: NV.muted }}>{year}년 {MONTHS[month - 1]} 호기별 점검 상태</p>
                     {panelUnits.length > 0 && panelUnits.every(u => u.elevatorId.startsWith('virtual-')) && (
-                      <p className="text-[11px] text-amber-600 mt-0.5 leading-snug">
+                      <p style={{ margin: '3px 0 0', fontSize: 11, color: NV.warn, lineHeight: 1.4 }}>
                         승강기 정보가 등록되지 않은 현장이라 순번(1,2,3…)으로 저장돼요.
                       </p>
                     )}
                   </div>
                   {panelUnits.length > 1 && (
-                    <div className="flex gap-1">
-                      <button onClick={() => toggleAllUnits(true)} className="text-[11px] px-2 py-1 rounded-lg bg-green-100 text-green-700 font-semibold">전체완료</button>
-                      <button onClick={() => toggleAllUnits(false)} className="text-[11px] px-2 py-1 rounded-lg bg-gray-200 text-gray-600 font-semibold">전체취소</button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button type="button" onClick={() => toggleAllUnits(true)} className="lf-insp-mini ok">전체완료</button>
+                      <button type="button" onClick={() => toggleAllUnits(false)} className="lf-insp-mini">전체취소</button>
                     </div>
                   )}
                 </div>
 
                 {Object.entries(panelGroups).map(([dong, list]) => (
-                  <div key={dong} className="space-y-1.5">
+                  <div key={dong} style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
                     {dong !== '동 미지정' && (
-                      <p className="text-[11px] font-bold text-indigo-500 px-1">📍 {dong}</p>
+                      <p style={{ margin: '2px 2px 0', fontSize: 11.5, fontWeight: 800, color: NV.accent }}>📍 {dong}</p>
                     )}
                     {list.map(({ elevator, unit }) => {
                       const idx = panelUnits.findIndex(u => u.elevatorId === unit.elevatorId);
+                      // ✅ 호기명을 항상 보여주고, 설치장소는 괄호로 병기 — "1호기 (1층 로비)"
+                      const unitName = `${elevator.hogiNo || '호기'}${elevator.installationPlace ? ` (${elevator.installationPlace})` : ''}`;
                       return (
                         <button
                           key={unit.elevatorId}
                           type="button"
                           onClick={() => setPanelUnits(prev => prev.map((p, i) => i === idx ? { ...p, completed: !p.completed } : p))}
-                          className={`w-full flex items-center justify-between py-2.5 px-3 rounded-xl font-bold text-sm transition ${
-                            unit.completed ? 'bg-green-500 text-white' : 'bg-white text-gray-500 border-2 border-dashed border-gray-300'
-                          }`}
+                          className={`lf-insp-unit${unit.completed ? ' on' : ''}`}
                         >
-                          <span>{elevator.installationPlace ? `(${elevator.installationPlace})` : (elevator.hogiNo || '호기')}</span>
-                          <span className="flex items-center gap-1.5">
+                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{unitName}</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                             {unit.completed && unit.inspectionDate && (
-                              <span className="text-[10px] font-normal opacity-80">{unit.inspectionDate}</span>
+                              <span style={{ fontSize: 10.5, fontWeight: 500, opacity: 0.85 }}>{unit.inspectionDate}</span>
                             )}
                             {unit.completed ? '✅ 완료' : '미완료'}
                           </span>
@@ -1056,62 +1151,46 @@ export default function InspectionPage() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">비고 / 특이사항</label>
+                <label htmlFor="lf-insp-note" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: NV.muted, marginBottom: 4 }}>비고 / 특이사항</label>
                 <textarea
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 resize-none"
+                  id="lf-insp-note"
+                  className="lf-insp-inp lf-insp-ta"
                   rows={3}
                   value={panelNote}
                   onChange={e => setPanelNote(e.target.value)}
                   placeholder="점검 중 발견된 특이사항을 기록해주세요"
                 />
               </div>
+            </div>
 
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setSelectedSite(null)}
-                  className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition"
-                >
-                  취소
-                </button>
-                <button
-                  onClick={savePanel}
-                  disabled={panelSaving}
-                  className="flex-1 py-3 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 transition disabled:opacity-60"
-                >
-                  {panelSaving ? '저장 중...' : '저장'}
-                </button>
-              </div>
+            {/* ✅ 모바일·PC 모두 화면 하단에 고정되는 저장바 (44px) */}
+            <div className="lf-insp-foot">
+              <button type="button" onClick={() => setSelectedSite(null)} className="lf-insp-btn ghost">취소</button>
+              <button type="button" onClick={savePanel} disabled={panelSaving} className="lf-insp-btn primary">
+                {panelSaving ? '저장 중...' : '저장'}
+              </button>
             </div>
           </div>
         </div>
       )}
+
       {reportPreviewOpen && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b border-gray-100 flex items-center justify-between shrink-0">
-              <h3 className="font-black text-gray-800">
+        <div className="lf-insp-ov" style={{ zIndex: 60 }} onClick={() => setReportPreviewOpen(false)}>
+          <div className="lf-insp-sheet" style={{ maxWidth: 672 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="리포트 미리보기">
+            <div className="lf-insp-head" style={{ alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: NV.ink }}>
                 {reportPreviewMonthLabel.year}년 {reportPreviewMonthLabel.month}월 특이사항 리포트 미리보기
               </h3>
-              <button onClick={() => setReportPreviewOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+              <button type="button" onClick={() => setReportPreviewOpen(false)} className="lf-insp-x" aria-label="닫기">✕</button>
             </div>
-            <div className="flex-1 overflow-y-auto bg-gray-50 p-4">
+            <div className="lf-insp-body" style={{ background: LF.bg }}>
               {reportPreviewImg && (
-                <img src={reportPreviewImg} alt="리포트 미리보기" className="w-full rounded-lg shadow border border-gray-200" />
+                <img src={reportPreviewImg} alt="리포트 미리보기" style={{ width: '100%', borderRadius: 10, boxShadow: '0 1px 4px rgba(15,23,42,.12)', border: `1px solid ${NV.border}`, display: 'block' }} />
               )}
             </div>
-            <div className="p-4 border-t border-gray-100 flex gap-3 shrink-0">
-              <button
-                onClick={() => setReportPreviewOpen(false)}
-                className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition"
-              >
-                취소
-              </button>
-              <button
-                onClick={confirmSaveReport}
-                className="flex-1 py-3 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 transition"
-              >
-                PDF로 저장
-              </button>
+            <div className="lf-insp-foot">
+              <button type="button" onClick={() => setReportPreviewOpen(false)} className="lf-insp-btn ghost">취소</button>
+              <button type="button" onClick={confirmSaveReport} className="lf-insp-btn primary">PDF로 저장</button>
             </div>
           </div>
         </div>
@@ -1120,7 +1199,7 @@ export default function InspectionPage() {
       {toast && (
         <div style={{
           position: 'fixed', left: '50%', bottom: 92, transform: 'translateX(-50%)', zIndex: 400,
-          background: '#16191f', color: '#fff', fontSize: 13, fontWeight: 700, padding: '11px 18px',
+          background: NV.deep, color: '#fff', fontSize: 13, fontWeight: 700, padding: '11px 18px',
           borderRadius: 10, boxShadow: '0 10px 28px -8px rgba(0,0,0,.4)', maxWidth: '86vw', lineHeight: 1.5,
         }}>{toast}</div>
       )}
