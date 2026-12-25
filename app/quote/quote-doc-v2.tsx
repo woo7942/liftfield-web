@@ -114,6 +114,18 @@ export default function QuoteDocV2({
   // 견적서 총액 (기존 스키마와 동일하게 quote.amount 우선, 없으면 breakdown.total)
   const totalAmount = quote?.amount ?? breakdown.total ?? 0;
 
+  // 기업이윤 단가 표시 기준: 엑셀 원본 (2. 인건비 소계 + 3. 경비·일반관리비) × 이윤율.
+  //  단, 이 계산식 변경 전에 저장·승인된 견적서는 저장된 이윤 금액이 예전 기준(1. 자재비 + 3. 경비)으로
+  //  계산되어 있으므로(저장된 DB 금액은 건드리지 않음), 저장 금액과 단가 × 이윤율이 맞아떨어지는 기준을 고른다.
+  const profitRate = Number(itemRates.profit) || 0;
+  const profitBaseNew = (breakdown.laborSubtotal || 0) + (breakdown.overhead || 0);
+  const profitBaseOld = (breakdown.materialsSubtotal || 0) + (breakdown.overhead || 0);
+  const storedProfit = Number(breakdown.profit) || 0;
+  const nearProfit = (v: number) => Math.abs(v - storedProfit) <= Math.max(1, Math.abs(storedProfit) * 1e-9);
+  const profitBase = profitRate > 0 && storedProfit > 0 && !nearProfit(profitBaseNew * profitRate) && nearProfit(profitBaseOld * profitRate)
+    ? profitBaseOld
+    : profitBaseNew;
+
   // 수신처 표시
   const clientName = items.client_name || (items.site_name ? `${items.site_name} 귀중` : '');
 
@@ -314,8 +326,8 @@ export default function QuoteDocV2({
                 <td className="qv2-center">%</td>
                 <td className="qv2-num">{(itemRates.profit * 100).toFixed(0)}</td>
                 <td className="qv2-num">
-                  {/* 실제 계산 기준: (인건비 소계 + 경비) × 이윤율 — 엑셀 원본 (2+3항) 기준 */}
-                  {won((breakdown.laborSubtotal || 0) + (breakdown.overhead || 0))}
+                  {/* 계산 기준: (인건비 소계 + 경비) × 이윤율 — 엑셀 원본 (2+3항) 기준 (구 저장분은 저장 금액과 맞는 기준) */}
+                  {won(profitBase)}
                 </td>
                 <td className="qv2-num">{won(breakdown.profit)}</td>
                 <td className="qv2-note"></td>
