@@ -1975,6 +1975,60 @@ select.lf-tsm-inp {
 .lf-insp .lf-chip[data-active="false"] { color: #64748B !important; }
 .lf-insp .lf-search-input:focus { border-color: #2B4257 !important; box-shadow: 0 0 0 3px #EEF2F6 !important; }
 
+/* ── 점검 | 일정 서브탭 (세그먼트 트랙 — 슬레이트 네이비 #2B4257) ──
+   트랙 #EEF2F6 · 높이 50px(패딩 3px) · 버튼 44px · 활성 #2B4257/흰 글자
+   344px(모바일)은 트랙 꽉 채움, 420px 이상은 336px 고정 (제목·카드 좌측 끝 정렬) */
+.lf-insp .lf-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  width: 100%;
+  max-width: 336px;
+  padding: 3px;
+  margin: 0 0 14px;
+  background: #EEF2F6;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px #D3DCE5;
+  box-sizing: border-box;
+}
+.lf-insp .lf-subtab {
+  position: relative;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  margin: 0;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.lf-insp .lf-subtab svg { width: 17px; height: 17px; flex: 0 0 auto; display: block; }
+.lf-insp .lf-subtab:hover:not(.on) { background: rgba(43, 66, 87, .07); color: #2B4257; }
+.lf-insp .lf-subtab:active:not(.on) { background: rgba(43, 66, 87, .12); }
+.lf-insp .lf-subtab.on {
+  background: #2B4257;
+  color: #FFFFFF;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(43, 66, 87, .28), inset 0 1px 0 rgba(255, 255, 255, .10);
+  cursor: default;
+}
+.lf-insp .lf-subtab:focus-visible { outline: 2px solid #2B4257; outline-offset: 2px; }
+@media (min-width: 420px) { .lf-insp .lf-subtabs { width: 336px; } }
+
 /* ── 오버레이 · 시트(모달) 공통 ── */
 .lf-insp-ov {
   position: fixed; inset: 0; background: rgba(16,19,25,.48);
