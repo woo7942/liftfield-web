@@ -2327,3 +2327,72 @@ select.lf-tsm-inp {
   .lf-mat-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .lf-mat-dgrid { gap: 10px; }
 }
+
+/* ============================================================
+   자재 탭 (/material) 한 화면 슬림화 — 2026-12-26
+   .lf-mat 스코프 전용 · 색 토큰(#2B4257) · 로직/모달/권한 무변경
+   PC(>640px): 헤더·월·타일·필터 여백과 표 행 패딩 축소
+   모바일(≤640px): 헤더 축소 · 미니 타일 · 필터 2줄 · 3줄 컴팩트 카드
+   ============================================================ */
+.lf-mat > header > div { min-height: 48px !important; padding: 4px 16px !important; }
+.lf-mat .lf-mat-main { padding: 8px 16px 0 !important; }
+.lf-mat .lf-mat-month { margin-bottom: 8px; }
+.lf-mat .lf-mat-tiles { gap: 6px; margin-bottom: 8px; }
+.lf-mat .lf-mat-tile { min-height: 46px; padding: 5px 4px; flex-direction: row; gap: 5px; }
+.lf-mat .lf-mat-tile-n { font-size: 17px; }
+.lf-mat .lf-mat-tile-l { font-size: 11px; }
+.lf-mat .lf-mat-filters { gap: 6px; margin-bottom: 8px; }
+.lf-mat .lf-mat-table th { padding: 8px 14px; }
+.lf-mat .lf-mat-table td { padding: 7px 14px; }
+.lf-mat .lf-mat-sub { margin-top: 1px; }
+.lf-mat .lf-mat-pn { line-height: 1.35; }
+.lf-mat .lf-mat-site, .lf-mat .lf-mat-mat { line-height: 1.35; }
+
+@media (max-width: 640px) {
+  /* 상단 헤더: eyebrow 숨기고 제목 1줄 (PDF·+ 자재신청 44px 유지) */
+  .lf-mat > header > div { min-height: 44px !important; padding: 2px 12px !important; gap: 8px !important; }
+  .lf-mat > header > div > div:first-child > div:first-child { display: none !important; }
+  .lf-mat > header > div > div:first-child > div:last-child { font-size: 16px !important; }
+  .lf-mat > header > div > div:last-child { gap: 5px !important; }
+
+  .lf-mat .lf-mat-main { padding: 6px 12px 0 !important; }
+  .lf-mat .lf-mat-month { gap: 6px; margin-bottom: 6px; }
+  .lf-mat .lf-mat-monthlbl { min-width: 90px; font-size: 14px; }
+  .lf-mat .lf-mat-todaybtn { padding: 0 10px; font-size: 12.5px; }
+
+  /* 상태 미니 타일: 한 줄 컴팩트 (높이 44px 유지) */
+  .lf-mat .lf-mat-tiles { gap: 4px; margin-bottom: 6px; }
+  .lf-mat .lf-mat-tile { padding: 0 1px; min-height: 44px; border-radius: 10px; gap: 2px; }
+  .lf-mat .lf-mat-tile-n { font-size: 14px; letter-spacing: -0.3px; }
+  .lf-mat .lf-mat-tile-l { font-size: 9.5px; letter-spacing: -0.3px; }
+
+  /* 필터: 1줄 검색+건수 / 2줄 상태·팀 셀렉트 (모두 44px) */
+  .lf-mat .lf-mat-filters { gap: 6px; margin-bottom: 6px; }
+  .lf-mat .lf-search-input {
+    height: 44px !important; border-radius: 12px !important; font-size: 14px !important;
+  }
+  .lf-mat .lf-mat-filters > select { order: 2; flex: 1 1 calc(50% - 3px); min-width: 0; }
+  .lf-mat .lf-mat-count { order: 1; width: auto; margin-left: 0; font-size: 12px; }
+
+  /* 목록 카드 간격 */
+  .lf-mat .lf-mat-cards { gap: 6px; }
+
+  /* 3줄 컴팩트 카드: ① 현장·호기 + 상태칩 ② 자재명·규격·수량 + 신청일 ③ 신청자 + 처리 버튼 */
+  .lf-mat .lf-mat-card { padding: 8px 12px 9px; border-radius: 12px; display: flex; flex-direction: column; gap: 3px; }
+  .lf-mat .lf-mat-card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 0; min-width: 0; }
+  .lf-mat .lf-mat-card-site { font-size: 14px; font-weight: 800; line-height: 1.3; color: var(--lf-text); overflow-wrap: anywhere; min-width: 0; }
+  .lf-mat .lf-mat-card-hogi { font-size: 11.5px; font-weight: 600; color: var(--lf-muted); white-space: nowrap; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; max-width: 38%; }
+  .lf-mat .lf-mat-card-top .lf-mat-chip { margin-left: auto; flex: 0 0 auto; height: 22px; padding: 0 7px; border-radius: 6px; font-size: 11px; }
+  .lf-mat .lf-mat-card-body { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 6px; min-width: 0; margin: 0; }
+  .lf-mat .lf-mat-card-mat { font-size: 13px; font-weight: 700; line-height: 1.35; color: var(--lf-text); overflow-wrap: anywhere; }
+  .lf-mat .lf-mat-card-body .lf-mat-pn { font-size: 11.5px; line-height: 1.35; }
+  .lf-mat .lf-mat-card-qty { font-size: 11.5px; color: var(--lf-muted); white-space: nowrap; }
+  .lf-mat .lf-mat-card-qty .lf-mat-qty { font-size: 12.5px; }
+  .lf-mat .lf-mat-card-date { margin-left: 0; font-size: 11.5px; }
+  .lf-mat .lf-mat-card-foot { display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
+  .lf-mat .lf-mat-card-req { font-size: 11.5px; color: var(--lf-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .lf-mat .lf-mat-card-req::before { content: '·'; margin-right: 5px; color: var(--lf-border-strong); }
+  .lf-mat .lf-mat-card-actions { margin: 0 0 0 auto; display: flex; gap: 6px; flex: 0 0 auto; }
+  .lf-mat .lf-mat-card-actions .lf-mat-act { width: auto; flex: 0 0 auto; height: 44px; min-height: 44px; padding: 0 16px; font-size: 13px; border-radius: 10px; }
+  .lf-mat .lf-mat-card-actions .lf-mat-done { min-height: 0; height: auto; font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px; }
+}

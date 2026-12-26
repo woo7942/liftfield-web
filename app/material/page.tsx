@@ -793,7 +793,7 @@ export default function MaterialPage() {
             value={search}
             onChange={v => { setSearch(v); setPage(1); }}
             placeholder="현장명 · 자재명 · 호기 · 신청자 검색"
-            style={{ flex: '1 1 260px' }}
+            style={{ flex: '1 1 160px' }}
           />
           <select
             className="lf-select"
@@ -871,32 +871,25 @@ export default function MaterialPage() {
               return (
                 <div key={item.id} className="lf-mat-card" onClick={() => setDetailId(item.id)}>
                   <div className="lf-mat-card-top">
-                    <span className="lf-mat-cell-date">{fmtKST(item.request_at || item.created_at, 'date')}</span>
+                    <span className="lf-mat-card-site">{item.site_name}</span>
+                    <span className="lf-mat-card-hogi">{formatHogi(item.hogi_no)}</span>
                     <span className={chipOf(item.status)}>{labelOf(item.status)}</span>
                   </div>
-                  <div className="lf-mat-card-site">{item.site_name}</div>
-                  <div className="lf-mat-sub">
-                    <span>{formatHogi(item.hogi_no)}</span>
-                    {item.team && <span>· {item.team}</span>}
-                    {item.contract_type && <span className="lf-mat-ctype">{item.contract_type}</span>}
+                  <div className="lf-mat-card-body">
+                    <span className="lf-mat-card-mat">{item.material_name}</span>
+                    {item.spec && <span className="lf-mat-pn">{item.spec}</span>}
+                    {item.part_number && <span className="lf-mat-pn">P/N: {item.part_number}</span>}
+                    <span className="lf-mat-card-qty">수량 <b className="lf-mat-qty">{item.quantity}{item.unit}</b></span>
                   </div>
-                  <div className="lf-mat-card-mat">{item.material_name}</div>
-                  {(item.spec || item.part_number) && (
-                    <div className="lf-mat-pn">
-                      {item.spec || ''}{item.spec && item.part_number ? ' · ' : ''}{item.part_number ? `P/N: ${item.part_number}` : ''}
-                    </div>
-                  )}
-                  <div className="lf-mat-card-row">
-                    <div className="lf-mat-card-meta">
-                      <span>수량 <b className="lf-mat-qty">{item.quantity}{item.unit}</b></span>
-                      <span>신청자 {item.requester_name || '-'}</span>
-                    </div>
+                  <div className="lf-mat-card-foot">
+                    <span className="lf-mat-cell-date lf-mat-card-date">{fmtKST(item.request_at || item.created_at, 'date')}</span>
+                    <span className="lf-mat-card-req">신청 {item.requester_name || '-'}</span>
+                    {act && (
+                      <div className="lf-mat-card-actions" onClick={e => e.stopPropagation()}>
+                        {act}
+                      </div>
+                    )}
                   </div>
-                  {act && (
-                    <div className="lf-mat-card-actions" onClick={e => e.stopPropagation()}>
-                      {act}
-                    </div>
-                  )}
                 </div>
               );
             })}

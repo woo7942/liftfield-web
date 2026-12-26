@@ -315,6 +315,7 @@ export default function TeamSitesPage() {
   const canEdit = isAdmin || isSuperAdmin;
   const hasTeam = !!(userInfo?.team && userInfo.team.trim());
   const canAddSite = canEdit || hasTeam;
+  // 수정은 로그인한 팀원·관리자 누구나 어느 팀 현장이든 가능 (삭제는 기존대로 관리자만)
 
   // ─── 모달 Esc 닫기 (현장 상세 · 등록/수정 공통) ───
   useEffect(() => {
@@ -1574,7 +1575,7 @@ export default function TeamSitesPage() {
                       <input
                         id="lf-tsm-team"
                         type="text"
-                        value={userInfo?.team || ''}
+                        value={editingSiteId ? (addForm.teamName || '') : (userInfo?.team || '')}
                         disabled
                         className="lf-tsm-inp"
                       />
@@ -1629,6 +1630,7 @@ export default function TeamSitesPage() {
       {/* ─── 현장 상세 모달 ─── */}
       {selectedSite && (() => {
         const isOwnTeamSite = hasTeam && selectedSite.teamName === userInfo?.team;
+        // 삭제 권한: 기존 규칙 유지(관리자 + 본인 팀 현장)
         const canManageThisSite = canEdit || isOwnTeamSite;
         const dd = contractDday(selectedSite.contractEnd);
         const subParts: string[] = [];
@@ -1876,7 +1878,7 @@ export default function TeamSitesPage() {
               {canManageThisSite && canEdit && (
                 <button type="button" className="lf-tsm-btn del" onClick={() => handleDeleteSite(selectedSite.id)}>삭제</button>
               )}
-              {canManageThisSite && (
+              {canAddSite && (
                 <button type="button" className="lf-tsm-btn pri" onClick={() => openEditInAddModal(selectedSite)}>
                   수정 {TsMIcon.arrow}
                 </button>
