@@ -726,14 +726,20 @@ export default function TeamSitesPage() {
     .filter(s => {
       if (selectedTeam !== '전체' && s.teamName !== selectedTeam) return false;
       if (canEdit && selectedContractType !== '전체' && s.contractType !== selectedContractType) return false;
-      if (searchText) {
-        const q = searchText.toLowerCase();
+      if (searchText.trim()) {
+        const q = searchText.trim().toLowerCase();
+        const qc = q.replace(/\s+/g, ''); // 공백 무시 비교 (예: '금촌동45-2' ↔ '금촌동 45-2')
+        const hit = (v?: string) => {
+          const text = (v || '').toLowerCase();
+          return text.includes(q) || (qc !== '' && text.replace(/\s+/g, '').includes(qc));
+        };
         return (
-          s.name?.toLowerCase().includes(q) ||
-          s.teamName?.toLowerCase().includes(q) ||
-          s.managerName?.toLowerCase().includes(q) ||
-          (s.phones || []).some(p => p.toLowerCase().includes(q)) ||
-          (s.emergencyPhones || []).some(p => p.toLowerCase().includes(q))
+          hit(s.name) ||
+          hit(s.address) ||
+          hit(s.teamName) ||
+          hit(s.managerName) ||
+          (s.phones || []).some(p => hit(p)) ||
+          (s.emergencyPhones || []).some(p => hit(p))
         );
       }
       return true;
@@ -808,7 +814,11 @@ export default function TeamSitesPage() {
   // ─── 현장 추가 ───
   async function handleAddSite() {
     if (editingSiteId) return handleEditViaModal();
-    if (!addForm.name?.trim() || !userInfo?.companyId) return;
+    if (!userInfo?.companyId) return;
+    if (!addForm.name?.trim()) {
+      alert('현장명을 입력해주세요.');
+      return;
+    }
     if (!canEdit && !userInfo?.team) {
       alert('배정된 팀이 없어 현장을 추가할 수 없어요. 관리자에게 팀 배정을 요청해주세요.');
       return;
@@ -830,6 +840,7 @@ export default function TeamSitesPage() {
 
       const cleanedPhones = (addForm.phones || []).map(p => p.trim()).filter(p => p !== '');
       const cleanedEmergencyPhones = (addForm.emergencyPhones || []).map(p => p.trim()).filter(p => p !== '');
+      const nowIso = new Date().toISOString();
 
       const { data: newSite, error } = await supabase
         .from('sites')
@@ -853,7 +864,7 @@ export default function TeamSitesPage() {
           source: 'team',
           company_id: userInfo.companyId,
           created_by: userInfo.uid,
-          created_at: new Date().toISOString(),
+          created_at: nowIso,
         })
         .select('id')
         .single();
@@ -876,17 +887,36 @@ export default function TeamSitesPage() {
         }
       }
 
-      setShowAddModal(false);
-      setAddForm({});
-      setCacheResults([]);
-      setCacheGrouped([]);
-      setSelectedCacheKeys(new Set());
-      setElevatorNoSearch('');
-      setElevatorNoResults([]);
-      setAddressExactMatch(null);
+      // 등록 직후 목록에 바로 반영 — 재조회가 늦거나 실패해도 새 현장을 눌러 상세·수정으로 들어갈 수 있게 함
+      if (newSite?.id) {
+        const created: SiteItem = {
+          id: newSite.id,
+          name: addForm.name,
+          address: addForm.address || '',
+          lat: coords?.lat,
+          lng: coords?.lng,
+          elevatorCount: selectedRows.length,
+          phones: cleanedPhones,
+          emergencyPhones: cleanedEmergencyPhones,
+          contractType: addForm.contractType || '',
+          contractStart: addForm.contractStart || '',
+          contractEnd: addForm.contractEnd || '',
+          teamName: teamToSave,
+          source: 'team',
+          createdAt: nowIso,
+          managerName: addForm.managerName || '',
+          memo: addForm.memo || '',
+          password: addForm.password || '',
+          maintenanceFee: addForm.maintenanceFee || 0,
+        };
+        setSites(prev => [created, ...prev.filter(s => s.id !== created.id)]);
+      }
+
+      closeAddModal();
       await reloadSites();
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      alert('현장 등록에 실패했어요.\n' + (e?.message || e));
     } finally {
       setAddLoading(false);
     }
@@ -925,7 +955,12 @@ export default function TeamSitesPage() {
 
   // ─── 수정 저장 (현장 정보 + 새로 체크한 호기만 추가) ───
   async function handleEditViaModal() {
-    if (!editingSiteId || !userInfo?.companyId || !addForm.name?.trim()) return;
+    if (!editingSiteId || !userInfo?.companyId) return;
+    if (!addForm.name?.trim()) {
+      alert('현장명을 입력해주세요.');
+      return;
+    }
+    const siteName = addForm.name.trim();
     setAddLoading(true);
     try {
       const addressChanged = (addForm.address || '') !== editOrigAddress;
@@ -935,10 +970,12 @@ export default function TeamSitesPage() {
 
       const newRows = cacheResults.filter((r, idx) => selectedCacheKeys.has(cacheRowKey(r, idx)) && !isRegistered(r));
       const totalElev = existingElevs.length + newRows.length;
+      const teamValue = canEdit ? (addForm.teamName || '') : undefined;
+      const nextElevCount = totalElev || addForm.elevatorCount || 0;
 
-      const { error } = await supabase.from('sites').update({
-        name: addForm.name,
-        site_name: addForm.name,
+      const payload = {
+        name: siteName,
+        site_name: siteName,
         address: addForm.address || '',
         ...(addressChanged ? { lat: coords?.lat ?? null, lng: coords?.lng ?? null } : {}),
         phones: cleanedPhones,
@@ -946,15 +983,46 @@ export default function TeamSitesPage() {
         contract_type: addForm.contractType || '',
         contract_start: addForm.contractStart || null,
         contract_end: addForm.contractEnd || null,
-        elevator_count: totalElev || addForm.elevatorCount || 0,
-        ...(canEdit ? { team: addForm.teamName || '' } : {}),
+        elevator_count: nextElevCount,
+        ...(canEdit ? { team: teamValue } : {}),
         manager_name: addForm.managerName || '',
         memo: addForm.memo || '',
         access_code: addForm.password || '',
         maintenance_fee: addForm.maintenanceFee || 0,
         updated_at: new Date().toISOString(),
-      }).eq('id', editingSiteId);
+      };
+
+      // .select('id') 로 실제 반영된 행을 확인 — RLS 등으로 0행만 바뀌는 '조용한 실패' 방지
+      const { data: updatedRows, error } = await supabase
+        .from('sites')
+        .update(payload)
+        .eq('id', editingSiteId)
+        .select('id');
       if (error) throw error;
+      if (!updatedRows || updatedRows.length === 0) {
+        alert('수정 내용이 저장되지 않았어요.\n이 현장을 수정할 권한이 없거나 연결에 문제가 있을 수 있어요.');
+        return;
+      }
+
+      // 목록에도 즉시 반영 (재조회가 끝나기 전에도 바뀐 값이 보이게)
+      const savedId = editingSiteId;
+      setSites(prev => prev.map(s => (s.id === savedId ? {
+        ...s,
+        name: siteName,
+        address: payload.address,
+        ...(addressChanged ? { lat: coords?.lat, lng: coords?.lng } : {}),
+        phones: cleanedPhones,
+        emergencyPhones: cleanedEmergencyPhones,
+        contractType: payload.contract_type,
+        contractStart: payload.contract_start || '',
+        contractEnd: payload.contract_end || '',
+        elevatorCount: nextElevCount,
+        ...(canEdit ? { teamName: teamValue || '' } : {}),
+        managerName: payload.manager_name,
+        memo: payload.memo,
+        password: payload.access_code,
+        maintenanceFee: payload.maintenance_fee,
+      } : s)));
 
       if (newRows.length > 0) {
         // 기존 호기 번호를 피해서 동별 번호 부여
@@ -1095,7 +1163,7 @@ export default function TeamSitesPage() {
           <SearchBar
             value={searchText}
             onChange={setSearchText}
-            placeholder="현장명 · 팀명 · 담당자 · 전화번호 · 비통번호 검색"
+            placeholder="현장명 · 주소 · 팀명 · 담당자 · 전화번호 · 비통번호 검색"
             style={{ flex: '1 1 260px' }}
           />
 
