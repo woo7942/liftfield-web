@@ -2,27 +2,27 @@
 
 /**
  * app/error-search/page.tsx — 에러검색 (에러집 + 현장 처리기록 한 화면)
+ *  - 슬레이트 네이비 리뉴얼(.lf-err, app/globals.css) — 코드 입력 1칸 · 필터 3칩(시트) · 자주 나는 에러 · 먼저 확인 카드 · 코드 카드
  *  - 현장 기록 범위: [전체 회사] 앱을 쓰는 모든 회사 고장기록(다른 회사는 현장명·호기·담당자 가림) / [우리 회사]
  *    → supabase/fault_records_shared.sql 실행 필요 (없으면 자동으로 우리 회사만)
  *  - 에러코드를 여러 개 한 번에 입력 (스페이스·쉼표·엔터로 구분)
  *  - 코드마다: 매뉴얼(error_code_book) 뜻·원인·처리 + 우리 회사 고장처리 기록(원인 %, 처리, 재발 호기, 사례)
- *  - 판단 요약: 코드별 한 줄 + 여러 코드가 함께 뜬 기록의 주 원인
+ *  - 판단 요약(먼저 확인): 코드별 한 줄 + 여러 코드가 함께 뜬 기록의 주 원인
  *  - 코드 없이: 이 제조사/모델에서 자주 나는 에러 TOP (눌러서 추가)
  *  - 한글을 치면 증상으로 에러집 검색 → 눌러서 코드 추가
  *  - 동양은 티케이에 포함 (칩에서 제외, 기록의 '동양'도 티케이로 집계)
  *  - 제조사·모델 칩은 error_code_book_catalog 뷰 기준 → 새 제조사 자료를 넣으면 자동으로 켜짐
+ *  - 로직(파싱·판단·통계·기종별 매뉴얼·최근 검색 저장·URL 동기화)은 기존 그대로, 배치만 변경
  */
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
-import FilterChips from '@/components/ui/FilterChips';
-import UiCard from '@/components/ui/UiCard';
-import { LF, LFH } from '@/lib/ui-tokens';
-import { MAKERS, normalizeMaker, normalizeModel } from '@/components/fault/MakerModelPicker';
-import { analyze, fetchCodedFaults, normCode, parseCodes, shortDate, cleanAction, topTexts, sourceMix, sourceText, type FaultRow, type FaultScope } from '@/components/fault/faultAnalysis';
+import { LF } from '@/lib/ui-tokens';
+import { MAKERS, normalizeMaker } from '@/components/fault/MakerModelPicker';
+import { analyze, fetchCodedFaults, normCode, parseCodes, shortDate, cleanAction, topTexts, sourceMix, type FaultRow, type FaultScope } from '@/components/fault/faultAnalysis';
 
 interface BookRow {
   id: string; maker: string; model: string | null; code: string; code_norm: string;
@@ -37,6 +37,7 @@ const PICK_MAKERS = MAKERS.filter((m) => !MAKER_MERGE[m]);
 const mergeMaker = (m?: string | null) => { const n = normalizeMaker(m); return MAKER_MERGE[n] || n; };
 
 const LS_KEY = 'lf.errsearch.v2';
+const TOP_LIMIT = 8;
 const modelKey = (m?: string | null) => (m || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const sameModel = (a?: string | null, b?: string | null) => { const x = modelKey(a), y = modelKey(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
 // 코드 입력으로 볼지: '에러/코드/번/발생' 같은 말을 빼고 남은 게 숫자·영문·구분자뿐이면 코드
@@ -57,16 +58,91 @@ const splitTitle = (t?: string | null): [string, string] => {
   return p.length > 1 ? [p.slice(1).join(' / ').replace(/^-\s*/, ''), p[0]] : [t || '', ''];
 };
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
+// 기록 묶음 출처 짧게: '우리 13 · 다른 회사 23곳 25'
+const mixText = (rows: FaultRow[]) => {
+  const s = sourceMix(rows);
+  return s.others ? `우리 ${s.mine} · 다른 회사 ${s.companies}곳 ${s.others}` : `우리 ${s.mine}`;
+};
+const numKo = (n: number) => (n === 2 ? '두' : n === 3 ? '세' : n === 4 ? '네' : String(n));
+
+type FirstAnswer = { text: string; action?: string; n: number; d: number; why: string; src: string; level: 1 | 2 | 3; code: string; combo: boolean };
 
 function loadLS(): { maker?: string; model?: string; recent?: string[]; scope?: FaultScope } {
   try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
 }
 function saveLS(p: object) { try { localStorage.setItem(LS_KEY, JSON.stringify({ ...loadLS(), ...p })); } catch {} }
 
-function Sev({ r }: { r?: BookRow }) {
-  if (r?.severity === '운행정지') return <span className="text-[10.5px] px-1.5 py-0.5 rounded font-semibold bg-red-50 text-red-600">운행정지</span>;
-  if (r?.severity === '경고') return <span className="text-[10.5px] px-1.5 py-0.5 rounded font-semibold bg-amber-50 text-amber-700">경고</span>;
+function Sev({ r }: { r?: BookRow | null }) {
+  if (r?.severity === '운행정지') return <span className="sev stop">운행정지</span>;
+  if (r?.severity === '경고') return <span className="sev warn">경고</span>;
   return null;
+}
+
+/** 바텀시트/모달 — role="dialog", Esc·배경·닫기 버튼으로 닫힘 */
+function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: ReactNode }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
+    document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const prevFocus = document.activeElement as HTMLElement | null;
+    panelRef.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
+    };
+  }, []);
+  return (
+    <div className="sheet open" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="dim" onClick={onClose} />
+      <div className="panel" ref={panelRef} tabIndex={-1}>
+        <div className="grab" />
+        <div className="phead"><h3>{title}</h3><button type="button" className="pclose" onClick={onClose}>닫기</button></div>
+        {subtitle ? <p className="pnote" style={{ marginTop: 2 }}>{subtitle}</p> : null}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** '먼저 확인' 네이비 요약 카드 + 복사 버튼 */
+function AnswerCard({ basis, cause, meta, sub, copyText }: { basis: string; cause: string; meta: ReactNode; sub: string; copyText: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const copy = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(copyText); ok = true; } catch { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = copyText; ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch { /* 복사 실패해도 버튼 표시는 진행 */ }
+    }
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1200);
+  };
+  return (
+    <section className="answer" aria-label="먼저 확인">
+      <div className="top">
+        <span className="atag">먼저 확인</span>
+        <span className="abasis">{basis}</span>
+        <button type="button" className="acopy" onClick={copy} aria-label="먼저 확인 내용 복사">{copied ? '복사됨' : '복사'}</button>
+      </div>
+      <p className="acause">{cause}</p>
+      <p className="ameta">{meta}</p>
+      <p className="asub">{sub}</p>
+    </section>
+  );
 }
 
 function ErrorSearchInner() {
@@ -87,6 +163,9 @@ function ErrorSearchInner() {
 
   const [book, setBook] = useState<BookRow[] | null>(null);
   const [symptom, setSymptom] = useState<BookRow[] | null>(null);
+  const [topBook, setTopBook] = useState<Record<string, BookRow>>({});
+  const [allTop, setAllTop] = useState(false);
+  const [sheet, setSheet] = useState<'filter' | null>(null);
 
   // 로그인 · 기록 · 카탈로그
   useEffect(() => {
@@ -204,14 +283,23 @@ function ErrorSearchInner() {
   const removeCode = (c: string) => setCodes((p) => p.filter((x) => x !== c));
   const pickMaker = (m: string) => { setMaker(m); setModel(''); };
 
+  const levelText = (lv: number) => lv === 1 ? `${maker} ${model}` : lv === 2 ? `${maker} 전체 모델` : '전체 제조사';
+
   // ── 코드별 분석 ──
   const perCode = useMemo(() => codes.map((c) => {
     const vs = variants(c);
     const hit = (book || []).filter((r) => vs.includes(r.code_norm));
     const exact = model ? hit.filter((r) => (r.model || '') === model) : hit;
-    const manual = exact.length ? exact : hit;
+    const fallback = !!model && !exact.length && hit.length > 0;
+    // 기종 시트에는 같은 코드의 모든 기종 매뉴얼을 둔다. 모델을 골랐으면 그 기종이 기본 선택
+    const manual = hit;
+    let pick0 = 0;
+    if (model && exact.length) {
+      const i = hit.findIndex((r) => (r.model || '') === model);
+      if (i >= 0) pick0 = i;
+    }
     const a = recs ? analyze(recs, { codes: vs, maker, model }) : null;
-    return { code: c, manual, fallback: !!model && !exact.length && hit.length > 0, a };
+    return { code: c, manual, pick0, m0: manual[pick0], fallback, a };
   }), [codes.join('|'), book, recs, maker, model]);
 
   // ── 함께 뜬 기록 (2개 이상 코드가 한 건에) ──
@@ -222,7 +310,7 @@ function ErrorSearchInner() {
       const rc = (r.error_codes || []).map(normCode);
       return sets.filter((s) => rc.some((x) => s.has(x))).length >= 2;
     });
-    let level = model ? 1 : 2;
+    let level: 1 | 2 | 3 = model ? 1 : 2;
     let pool = both(recs.filter((r) => r.maker === maker && (!model || r.model === model)));
     if (pool.length < 2 && model) { pool = both(recs.filter((r) => r.maker === maker)); level = 2; }
     if (pool.length < 2) { pool = both(recs); level = 3; }
@@ -230,16 +318,38 @@ function ErrorSearchInner() {
   }, [recs, codes.join('|'), maker, model]);
 
   // ── 먼저 확인할 곳 (우리 기록 기준) ──
-  const first = useMemo(() => {
+  const first = useMemo<FirstAnswer | null>(() => {
     if (combo && combo.pool.length >= 2 && combo.causes[0])
-      return { text: combo.causes[0].text, action: combo.actions[0]?.text, n: combo.causes[0].count, d: combo.pool.length, why: '함께 뜬 기록', src: sourceText(combo.pool) };
-    let best: { text: string; action?: string; n: number; d: number; why: string; src: string } | null = null;
+      return { text: combo.causes[0].text, action: combo.actions[0]?.text, n: combo.causes[0].count, d: combo.pool.length, why: '함께 뜬 기록', src: mixText(combo.pool), level: combo.level, code: '', combo: true };
+    let best: FirstAnswer | null = null;
     perCode.forEach(({ code, a }) => {
       const c = a?.causes[0]; if (!a || !c || a.pool.length < 2) return;
-      if (!best || c.count / a.pool.length > best.n / best.d) best = { text: c.text, action: a.actions[0]?.text, n: c.count, d: a.pool.length, why: code, src: sourceText(a.pool) };
+      if (!best || c.count / a.pool.length > best.n / best.d)
+        best = { text: c.text, action: a.actions[0]?.text, n: c.count, d: a.pool.length, why: code, src: mixText(a.pool), level: a.level, code, combo: false };
     });
     return best;
   }, [combo, perCode]);
+
+  // ── '먼저 확인' 카드 문구 · 복사 문구 ──
+  const answer = useMemo(() => {
+    if (!first) return null;
+    const p = pct(first.n, first.d);
+    const isCombo = first.combo;
+    const basis = isCombo
+      ? `함께 뜬 기록 ${first.d}건 · ${levelText(first.level)}`
+      : `${codes.length > 1 ? `${first.code} · ` : ''}${levelText(first.level)} · ${first.d}건 기준`;
+    const meta = (<>{first.d}건 중 {first.n}건 ({p}%){first.action && <> · 주로 <b>{cleanAction(first.action)}</b></>}</>);
+    const sub = isCombo ? `${first.src} · ${numKo(codes.length)} 코드가 한 기록에 함께 뜬 경우` : first.src;
+    let copyText: string;
+    if (isCombo) {
+      copyText = `[${codes.join(' + ')}] 함께 뜬 기록 ${first.d}건 — 먼저 확인: ${first.text} (${p}%)${first.action ? ` / 주로 ${cleanAction(first.action)}` : ''}`;
+    } else {
+      const fm = perCode.find((x) => x.code === first.code)?.m0;
+      const title = fm ? splitTitle(fm.title)[0] : '';
+      copyText = `[${first.code}] ${title ? `${title} ` : ''}(${levelText(first.level)}) — 원인: ${first.text} (${p}%)${first.action ? ` / 처리: ${cleanAction(first.action)}` : ''} · ${first.d}건 중 ${first.n}건`;
+    }
+    return { basis, cause: first.text, meta, sub, copyText };
+  }, [first, codes.join('|'), perCode]);
 
   // ── 코드 없을 때: 자주 나는 에러 ──
   const topCodes = useMemo(() => {
@@ -254,100 +364,50 @@ function ErrorSearchInner() {
     return Object.values(cnt).sort((a, b) => b.count - a.count).slice(0, 12)
       .map((x) => ({ ...x, topCause: Object.entries(x.cause).sort((a, b) => b[1] - a[1])[0]?.[0] || '' }));
   }, [recs, maker, model, codes.length]);
-  const recMix = useMemo(() => recs ? sourceMix(recs) : null, [recs]);
-  const scopeWord = scope === 'all' ? '현장기록' : '우리기록';
 
+  // 자주 나는 에러 줄의 에러집 제목 (기록 원인 문구와 다를 때 함께 보여 주려고)
+  const topKey = topCodes.map((c) => c.code).join(',');
+  useEffect(() => {
+    if (codes.length || !topKey || !maker) return;
+    let alive = true;
+    (async () => {
+      const { data, error } = await supabase.from('error_code_book').select('*')
+        .eq('maker', maker).in('code_norm', topKey.split(',').flatMap(variants)).limit(300);
+      if (!alive) return;
+      if (error) console.warn('[에러집] 자주 나는 에러 제목 조회 실패:', error.message);
+      const map: Record<string, BookRow> = {};
+      ((data || []) as BookRow[]).filter((r) => !isJunk(r)).forEach((r) => {
+        const cur = map[r.code_norm];
+        if (!cur || (!!model && r.model === model && cur.model !== model)) map[r.code_norm] = r;
+      });
+      setTopBook(map);
+    })();
+    return () => { alive = false; };
+  }, [topKey, maker, model, codes.length]);
+
+  const recMix = useMemo(() => recs ? sourceMix(recs) : null, [recs]);
   const hasBook = (m: string) => !!cat?.[m];
   const makerOrder = useMemo(() => [...PICK_MAKERS].sort((a, b) => Number(hasBook(b)) - Number(hasBook(a))), [cat]);
-  const levelText = (lv: number) => lv === 1 ? `${maker} ${model}` : lv === 2 ? `${maker} 전체 모델` : '전체 제조사';
+
+  const eyebrow = `${maker || '제조사'}${model ? ` ${model}` : ''} · ${scope === 'all' ? '전체 회사' : '우리 회사'} 기록 ${recs ? recs.length.toLocaleString() : '…'}건`;
+
   return (
-    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
-      <style>{`
-        .es-codebox { border: 1px solid ${LFH.borderStrong}; border-radius: 14px; }
-        .es-codebox:focus-within { border-color: ${LFH.accent}; box-shadow: 0 0 0 3px ${LFH.accentSoft}; }
-        .es-codechip { background: ${LFH.accentSoft}; color: ${LFH.accent}; }
-      `}</style>
-      <PageHeader
-        maxWidth={768}
-        title="에러검색"
-        eyebrow={`매뉴얼과 ${scope === 'all' ? '앱을 쓰는 모든 회사' : '우리 회사'} 고장처리 기록을 함께 보고 판단해요`}
-      />
-      <div className="max-w-3xl mx-auto px-4 pt-4 space-y-3">
-        {/* 검색 조건 */}
-        <UiCard padding="16px 0">
-          {/* 기록 범위 */}
-          <div className="px-4 mb-3.5">
-            <FilterChips
-              ariaLabel="기록 범위"
-              value={scope}
-              onChange={(k) => setScope(k as FaultScope)}
-              options={[
-                { key: 'all', label: '전체 회사 기록' },
-                { key: 'mine', label: '우리 회사만' },
-              ]}
-            />
-            <p className="text-[11.5px] text-gray-400 mt-1.5 px-0.5">
-              {!recs ? '기록을 불러오는 중...'
-              : scope === 'all' && !sharedOk ? <span className="text-amber-600">전체 회사 기록을 못 불러와 우리 회사 기록만 보여줘요 (관리자: fault_records_shared.sql 실행)</span>
-              : scope === 'all' && recMix ? <>에러코드 기록 {recs.length.toLocaleString()}건 · 우리 {recMix.mine.toLocaleString()} + 다른 회사 {recMix.companies}곳 {recMix.others.toLocaleString()} · 다른 회사 현장명·담당자는 가려져요</>
-              : <>우리 회사 에러코드 기록 {recs.length.toLocaleString()}건</>}
-            </p>
-          </div>
-          <div className="flex items-center justify-between px-4 mb-2">
-            <label className="text-sm font-semibold text-gray-700">제조사</label>
-            {cat && <span className="text-[11.5px] text-gray-400">에러집 {Object.keys(cat).length}개사</span>}
-          </div>
-          <div className="px-4">
-            <FilterChips
-              ariaLabel="제조사"
-              value={maker}
-              onChange={pickMaker}
-              style={{ flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' }}
-              options={makerOrder.map((m) => ({
-                key: m,
-                label: m,
-                count: cat ? (hasBook(m) ? cat[m].total.toLocaleString() : '기록만') : undefined,
-              }))}
-            />
-          </div>
-
-          {cat?.[maker] && (
-            <>
-              <div className="flex items-center justify-between px-4 mt-3.5 mb-2">
-                <label className="text-sm font-semibold text-gray-700">모델</label>
-                <span className="text-[11.5px] text-gray-400">모르면 전체</span>
-              </div>
-              <div className="px-4">
-                <FilterChips
-                  ariaLabel="모델"
-                  value={model}
-                  onChange={setModel}
-                  style={{ flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' }}
-                  options={[{ model: '', cnt: cat[maker].total }, ...cat[maker].models].map((x) => ({
-                    key: x.model,
-                    label: x.model ? <span style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12.5 }}>{x.model}</span> : '전체',
-                    count: x.cnt,
-                  }))}
-                />
-              </div>
-            </>
-          )}
-
-          {/* 코드 입력 (여러 개) */}
-          <div onClick={() => inputRef.current?.focus()}
-            className="es-codebox mx-4 mt-3.5 min-h-[52px] px-2 py-1.5 flex flex-wrap items-center gap-1.5 cursor-text"
-            style={{ background: LF.surface }}>
-            <svg className="text-gray-400 ml-1.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></svg>
+    <div className="lf-err" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      <PageHeader maxWidth={920} title="에러검색" eyebrow={eyebrow} />
+      <main className="wrap">
+        {/* 검색: 코드 입력 1칸 + 필터 3칩 */}
+        <section className="search">
+          <div className="codebox" onClick={() => inputRef.current?.focus()}>
+            <span className="ic">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></svg>
+            </span>
             {codes.map((c) => (
-              <span key={c} className="es-codechip h-9 pl-2.5 pr-1 rounded-lg font-mono font-bold text-[15px] inline-flex items-center gap-0.5">
+              <span key={c} className="cchip">
                 {c}
-                <button type="button" onClick={(e) => { e.stopPropagation(); removeCode(c); }} aria-label={`${c} 빼기`}
-                  className="w-7 h-7 grid place-items-center rounded-md" style={{ color: LF.accent }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                </button>
+                <button type="button" className="x" aria-label={`${c} 빼기`} onClick={(e) => { e.stopPropagation(); removeCode(c); }}>×</button>
               </span>
             ))}
-            <input ref={inputRef} value={text} enterKeyHint="search" autoComplete="off" spellCheck={false}
+            <input ref={inputRef} value={text} enterKeyHint="search" autoComplete="off" spellCheck={false} aria-label="에러코드 또는 증상"
               onChange={(e) => {
                 const v = e.target.value;
                 if (/[,\s]$/.test(v) && isCodeLike(v)) addCodes(v); else setText(v);
@@ -357,277 +417,313 @@ function ErrorSearchInner() {
                 if (e.key === 'Backspace' && !text && codes.length) setCodes((p) => p.slice(0, -1));
               }}
               onBlur={() => { if (isCodeLike(text)) addCodes(text); }}
-              placeholder={codes.length ? '코드 추가' : '에러코드 여러 개 (예: 1007 1620) · 증상'}
-              className="flex-1 min-w-[120px] h-9 px-1.5 text-[17px] font-semibold font-mono uppercase outline-none placeholder:font-sans placeholder:normal-case placeholder:text-[14.5px] placeholder:font-normal placeholder:text-gray-300" />
+              placeholder={codes.length ? '코드 추가' : '에러코드 · 증상 (예: 1007 1620)'} />
             {(codes.length > 0 || text) && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setCodes([]); setText(''); }}
-                className="h-9 px-2.5 text-xs font-semibold text-gray-400 hover:text-gray-600">지우기</button>
+              <button type="button" className="clr" aria-label="전체 지우기" onClick={(e) => { e.stopPropagation(); setCodes([]); setText(''); }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
             )}
           </div>
+          <div className="pills">
+            <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v ko">{maker || '제조사'}</span><span className="car">▼</span></button>
+            <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v">{model || '모델 전체'}</span><span className="car">▼</span></button>
+            <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v ko">{scope === 'all' ? '전체 회사' : '우리 회사'}</span><span className="car">▼</span></button>
+          </div>
+          {!recs ? <p className="meta">기록을 불러오는 중...</p>
+            : scope === 'all' && !sharedOk ? <p className="meta warn">전체 회사 기록을 못 불러와 우리 회사 기록만 보여줘요 (관리자: fault_records_shared.sql 실행)</p>
+            : scope === 'all' && recMix ? <p className="meta">기록 {recs.length.toLocaleString()}건 · 우리 {recMix.mine.toLocaleString()} + 다른 회사 {recMix.companies}곳 {recMix.others.toLocaleString()}</p>
+            : <p className="meta">기록 {recs.length.toLocaleString()}건 · 우리 회사만</p>}
           {!codes.length && !text && recent.length > 0 && (
-            <div className="flex gap-1.5 items-center overflow-x-auto px-4 pt-2.5 [scrollbar-width:none]">
-              <span className="shrink-0 text-[11.5px] text-gray-400 mr-0.5">최근</span>
+            <div className="recent">
+              <span className="rl-t">최근</span>
               {recent.map((r) => (
-                <button key={r} type="button" onClick={() => setCodes(r.split(','))}
-                  className="shrink-0 h-[30px] px-2.5 rounded-lg bg-gray-100 font-mono text-[12.5px] font-bold text-gray-700">{r.replace(/,/g, ' + ')}</button>
+                <button key={r} type="button" className="rchip" onClick={() => { setCodes(r.split(',')); setText(''); }}>{r.replace(/,/g, ' + ')}</button>
               ))}
             </div>
           )}
-        </UiCard>
+        </section>
 
         {/* 증상 검색 결과 */}
         {symptomMode && (
-          <UiCard>
-            <div className="px-4 py-3 border-b border-gray-100 flex items-baseline justify-between">
-              <p className="font-bold text-gray-800 text-sm">‘{word}’ 증상이 있는 에러</p>
-              <span className="text-xs text-gray-400">눌러서 코드 추가</span>
+          <section className="card">
+            <div className="listhead">
+              <h2>‘{word}’ 증상이 있는 에러{symptom !== null && <span className="n">{symptom.length}</span>}</h2>
+              <span className="sub">눌러서 코드 추가</span>
             </div>
-            {symptom === null ? <p className="py-8 text-center text-sm text-gray-400">찾는 중...</p>
-            : !cat?.[maker] ? <p className="py-8 text-center text-sm text-gray-400">{maker} 에러집은 아직 등록 전이에요.</p>
-            : symptom.length === 0 ? <p className="py-8 text-center text-sm text-gray-400">일치하는 에러가 없어요.</p>
-            : symptom.map((r) => (
-              <button key={r.id} type="button" onClick={() => addCodes(r.code_norm)}
-                className="w-full grid grid-cols-[64px_1fr_auto] gap-3 items-center text-left px-4 py-3 border-b border-gray-50 last:border-0 hover:bg-gray-50">
-                <span className="font-mono font-extrabold" style={{ color: LF.accent }}>{r.code}</span>
-                <span className="min-w-0 text-sm font-semibold text-gray-900 line-clamp-2">{splitTitle(r.title)[0]}</span>
-                <span className="flex gap-1">{!model && r.model && <span className="text-[10.5px] px-1.5 py-0.5 rounded font-mono font-semibold bg-gray-100 text-gray-600">{r.model}</span>}<Sev r={r} /></span>
-              </button>
-            ))}
-          </UiCard>
+            {symptom === null ? <p className="msg">찾는 중...</p>
+              : !cat?.[maker] ? <p className="msg">{maker} 에러집은 아직 등록 전이에요.</p>
+              : symptom.length === 0 ? <p className="msg">일치하는 에러가 없어요.</p>
+              : symptom.map((r) => (
+                <button key={r.id} type="button" className="srow" onClick={() => addCodes(r.code_norm)}>
+                  <span className="code">{r.code}</span>
+                  <span className="ttl">{splitTitle(r.title)[0]}</span>
+                  <span className="r">{!model && r.model && <span className="mbadge">{r.model}</span>}<Sev r={r} /></span>
+                </button>
+              ))}
+          </section>
         )}
 
         {/* 코드 없음 → 자주 나는 에러 */}
         {!codes.length && !symptomMode && (
-          <UiCard>
-            <div className="px-4 py-3 border-b border-gray-100">
-              <p className="font-bold text-gray-800 text-sm">{maker}{model ? ` ${model}` : ''} 자주 나는 에러</p>
-              <p className="text-xs text-gray-400">{scope === 'all' ? '전체 회사' : '우리 회사'} 고장처리 기록 기준 · 누르면 추가돼요</p>
+          <section className="card">
+            <div className="listhead">
+              <h2>{maker}{model ? ` ${model}` : ''} 자주 나는 에러</h2>
+              <span className="sub">누르면 바로 검색</span>
             </div>
-            {!recs ? <p className="py-8 text-center text-sm text-gray-400">기록을 불러오는 중...</p>
-            : topCodes.length === 0 ? <p className="py-8 text-center text-sm text-gray-400">에러코드가 입력된 기록이 아직 없어요.</p>
-            : topCodes.map((c, i) => (
-              <button key={c.code} type="button" onClick={() => addCodes(c.code)}
-                className="w-full flex items-center gap-3 px-4 py-3 border-b border-gray-50 last:border-0 text-left hover:bg-blue-50/50">
-                <span className="w-5 text-xs text-gray-400">{i + 1}</span>
-                <span className="font-mono font-bold w-20" style={{ color: LF.accent }}>{c.code}</span>
-                <span className="flex-1 min-w-0 text-sm text-gray-600 truncate">{c.topCause}</span>
-                <span className="text-xs text-gray-400">{c.count}건</span>
-              </button>
-            ))}
-          </UiCard>
+            {!recs ? <p className="msg">기록을 불러오는 중...</p>
+              : topCodes.length === 0 ? <p className="msg">에러코드가 입력된 기록이 아직 없어요.</p>
+              : (
+                <>
+                  <div className="toplist">
+                    {topCodes.map((c, i) => {
+                      const b = topBook[c.code] || variants(c.code).map((v) => topBook[v]).find(Boolean);
+                      const title = (b ? splitTitle(b.title)[0] : '') || c.topCause || '원인 미기재';
+                      const why = c.topCause && c.topCause !== title ? c.topCause : '';
+                      return (
+                        <button key={c.code} type="button" className={`trow${i >= TOP_LIMIT && !allTop ? ' extra' : ''}`} onClick={() => addCodes(c.code)}>
+                          <span className="code">{c.code}</span>
+                          <span className="ttl">{title}</span>
+                          {why && <span className="why">{why}</span>}
+                          <span className="cnt">{c.count}건</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {topCodes.length > TOP_LIMIT && (
+                    <button type="button" className="morebtn" aria-expanded={allTop} onClick={() => setAllTop((v) => !v)}>
+                      <span>{allTop ? '접기' : `나머지 ${topCodes.length - TOP_LIMIT}개 더 보기`}</span>
+                      <span className="car" aria-hidden>▼</span>
+                    </button>
+                  )}
+                </>
+              )}
+          </section>
         )}
 
-        {/* ── 판단 요약 ── */}
+        {/* ── 결과: 먼저 확인 · 함께 뜬 기록 요약 · 코드별 카드 ── */}
         {codes.length > 0 && (
-          <UiCard>
-            <div className="px-4 py-3 border-b border-gray-100 flex items-baseline justify-between">
-              <p className="font-bold text-gray-900">판단 요약</p>
-              <span className="text-xs text-gray-400">{maker}{model ? ` ${model}` : ''} · 에러 {codes.length}개</span>
-            </div>
-
-            {first && (
-              <div className="mx-4 mt-3.5 rounded-xl text-white px-4 py-3.5" style={{ background: LFH.text }}>
-                <p className="text-[11.5px] font-semibold text-white/50">먼저 확인 · {first.why === '함께 뜬 기록' ? '함께 뜬 기록' : first.why} 기준 · {first.src}</p>
-                <p className="text-[16px] font-bold mt-1 leading-snug">{first.text}</p>
-                <p className="text-xs text-white/60 mt-1">{first.d}건 중 {first.n}건 ({pct(first.n, first.d)}%){first.action && <> · 주로 <b className="text-white/90 font-semibold">{cleanAction(first.action)}</b></>}</p>
+          <>
+            {codes.length > 1 ? (
+              <div className="sumcard">
+                {answer && <AnswerCard {...answer} />}
+                <div className="prows">
+                  {combo && combo.pool.length === 0 && <div className="prow-combo">이 코드들이 한 번에 뜬 기록은 아직 없어요.</div>}
+                  {combo && combo.pool.length > 0 && !first?.combo && (
+                    <div className="prow-combo">함께 뜬 기록 {combo.pool.length}건 · {levelText(combo.level)} · {mixText(combo.pool)}</div>
+                  )}
+                  {perCode.map(({ code, m0, a }) => {
+                    const ko = m0 ? splitTitle(m0.title)[0] : '';
+                    const c0 = a?.causes[0];
+                    return (
+                      <a key={code} href={`#code-${code}`} className="prow">
+                        <b className="pcode">{code}</b>
+                        <span className="pt">
+                          <em>{book === null ? '…' : m0 ? ko : '에러집에 없음'}</em>
+                          <i>{!a ? '기록을 불러오는 중' : c0 ? <>1위 원인 · {c0.text} <b>{pct(c0.count, a.pool.length)}%</b></> : '처리 기록 없음'}</i>
+                        </span>
+                        <span className="chev" aria-hidden>›</span>
+                      </a>
+                    );
+                  })}
+                </div>
               </div>
-            )}
+            ) : answer ? <AnswerCard {...answer} /> : null}
 
-            <div className="divide-y divide-gray-100">
-              {perCode.map(({ code, manual, a }) => {
-                const m = manual[0], c0 = a?.causes[0];
-                return (
-                  <a key={code} href={`#code-${code}`} className="flex gap-3 px-4 py-3 hover:bg-gray-50">
-                    <span className="w-16 shrink-0 font-mono font-extrabold pt-0.5" style={{ color: LF.accent }}>{code}</span>
-                    <span className="flex-1 min-w-0 space-y-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-gray-400 w-12 shrink-0">매뉴얼</span>
-                        <span className="text-sm text-gray-900 font-semibold truncate">{book === null ? '...' : m ? splitTitle(m.title)[0] : '에러집에 없음'}</span>
-                        <Sev r={m} />
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-gray-400 w-12 shrink-0">{scopeWord}</span>
-                        <span className="text-sm text-gray-700 truncate">{!a ? '...' : c0 ? c0.text : '처리 기록 없음'}</span>
-                        {a && c0 && <span className="shrink-0 text-xs font-bold" style={{ color: LF.accent }}>{pct(c0.count, a.pool.length)}%</span>}
-                      </span>
-                    </span>
-                  </a>
-                );
-              })}
+            <div className={`ccards${codes.length > 1 ? ' two' : ''}`}>
+              {perCode.map((p) => (
+                <CodeCard key={p.code} code={p.code} manual={p.manual} pick0={p.pick0} fallback={p.fallback} a={p.a}
+                  scope={scope} model={model} bookLoading={book === null} hasBookMaker={!!cat?.[maker]} levelText={levelText} />
+              ))}
             </div>
-
-            {combo && (
-              <div className="border-t border-gray-100 px-4 py-3.5 bg-gray-50/60">
-                <p className="text-xs font-semibold text-gray-500 mb-1.5">
-                  함께 뜬 기록 {combo.pool.length}건
-                  {combo.pool.length > 0 && <span className="font-normal text-gray-400"> · {levelText(combo.level)} 기준 · {sourceText(combo.pool)}</span>}
-                </p>
-                {combo.pool.length === 0 ? <p className="text-sm text-gray-400">이 코드들이 한 번에 뜬 기록은 아직 없어요.</p> : (
-                  <ul className="space-y-1">
-                    {combo.causes.map((c, i) => (
-                      <li key={i} className="flex gap-2 text-sm">
-                        <span className="w-10 text-right shrink-0 text-xs font-bold pt-0.5" style={{ color: LF.accent }}>{pct(c.count, combo.pool.length)}%</span>
-                        <span className="text-gray-800 min-w-0 truncate">{c.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </UiCard>
+          </>
         )}
-
-        {/* ── 코드별 상세 ── */}
-        {perCode.map((p) => <CodeCard key={p.code} {...p} scope={scope} model={model} bookLoading={book === null} hasBookMaker={!!cat?.[maker]} levelText={levelText} />)}
-      </div>
+      </main>
       <TabBar active="errorsearch" />
+      {sheet === 'filter' && (
+        <Sheet title="검색 조건" onClose={() => setSheet(null)}>
+          <div className="pgroup">
+            <div className="pgl">기록 범위</div>
+            <div className="schips">
+              <button type="button" className={`schip${scope === 'all' ? ' on' : ''}`} onClick={() => setScope('all')}>전체 회사 기록</button>
+              <button type="button" className={`schip${scope === 'mine' ? ' on' : ''}`} onClick={() => setScope('mine')}>우리 회사만</button>
+            </div>
+          </div>
+          <div className="pgroup">
+            <div className="pgl">제조사 {cat && <span>에러집 {Object.keys(cat).length}개사</span>}</div>
+            <div className="schips">
+              {makerOrder.map((m) => (
+                <button key={m} type="button" className={`schip${maker === m ? ' on' : ''}`} onClick={() => pickMaker(m)}>
+                  {m}{cat && <span className="cnt">{hasBook(m) ? cat[m].total.toLocaleString() : '기록만'}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+          {cat?.[maker] && (
+            <div className="pgroup">
+              <div className="pgl">모델 <span>모르면 전체</span></div>
+              <div className="schips">
+                <button type="button" className={`schip${!model ? ' on' : ''}`} onClick={() => setModel('')}>전체<span className="cnt">{cat[maker].total}</span></button>
+                {cat[maker].models.map((x) => (
+                  <button key={x.model || '공통'} type="button" className={`schip${model === x.model ? ' on' : ''}`} onClick={() => setModel(x.model)}>
+                    {x.model ? <span className="mono">{x.model}</span> : '전체'}<span className="cnt">{x.cnt}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="pnote">
+            {!recs ? '기록을 불러오는 중...'
+              : scope === 'all' && !sharedOk ? <span className="warn">전체 회사 기록을 못 불러와 우리 회사 기록만 보여줘요. (관리자: fault_records_shared.sql 실행)</span>
+              : scope === 'all' && recMix ? <>에러코드 기록 {recs.length.toLocaleString()}건 · 우리 {recMix.mine.toLocaleString()}건 + 다른 회사 {recMix.companies}곳 {recMix.others.toLocaleString()}건.<br />다른 회사 기록은 현장명·호기·담당자가 가려져요.</>
+              : <>우리 회사 에러코드 기록 {recs.length.toLocaleString()}건.</>}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }
 
-function CodeCard({ code, manual, fallback, a, scope, model, bookLoading, hasBookMaker, levelText }: {
-  code: string; scope: FaultScope; manual: BookRow[]; fallback: boolean; a: ReturnType<typeof analyze> | null;
-  model: string; bookLoading: boolean; hasBookMaker: boolean; levelText: (lv: number) => string;
+function CodeCard({ code, manual, pick0, fallback, a, scope, model, bookLoading, hasBookMaker, levelText }: {
+  code: string; manual: BookRow[]; pick0: number; fallback: boolean; a: ReturnType<typeof analyze> | null;
+  scope: FaultScope; model: string; bookLoading: boolean; hasBookMaker: boolean; levelText: (lv: number) => string;
 }) {
-  const [pick, setPick] = useState(0);
-  const [more, setMore] = useState(false);
+  const [pick, setPick] = useState(pick0);
   const [allCases, setAllCases] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const m = manual[Math.min(pick, manual.length - 1)];
+  const [mSheet, setMSheet] = useState(false);
+  // 매뉴얼 목록이 새로 오면(모델 필터 변경 등) 기본 기종으로 되돌림
+  useEffect(() => { setPick(pick0); }, [manual, pick0]);
+  const idx = manual.length ? Math.min(pick, manual.length - 1) : 0;
+  const m = manual[idx];
   const [ko, en] = splitTitle(m?.title);
   const cause = paras(m?.cause), action = paras(m?.action);
-  const long = cause.join('').length + action.join('').length > 160;
   // 우리 회사 사례를 먼저 (담당자에게 물어볼 수 있음), 그 다음 다른 회사 — 각각 최신순
   const sorted = useMemo(() => a ? [...a.pool].sort((x, y) => Number(y.mine !== false) - Number(x.mine !== false) || (y.created_at > x.created_at ? 1 : -1)) : [], [a]);
   const cases = allCases ? sorted : sorted.slice(0, 3);
 
   return (
-    <UiCard id={`code-${code}`} style={{ scrollMarginTop: 16 }}>
-      {/* 머리 */}
-      <div className="px-4 pt-4 pb-3">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[28px] font-extrabold tracking-tight leading-none" style={{ color: LF.accent }}>{m?.code || code}</span>
-          {m?.model && <span className="text-[11px] px-1.5 py-0.5 rounded font-mono font-semibold bg-gray-100 text-gray-600">{m.model}</span>}
-          <Sev r={m} />
-        </div>
-        {m && <p className="text-[15px] font-bold text-gray-900 mt-2 leading-snug">{ko}</p>}
-        {m && en && <p className="text-xs text-gray-500 mt-0.5">{en}</p>}
-        {manual.length > 1 && (
-          <div className="flex flex-wrap gap-1 mt-2.5">
-            {manual.map((x, i) => (
-              <button key={x.id} type="button" onClick={() => setPick(i)}
-                className={`h-7 px-2 rounded-md text-[11.5px] font-mono font-semibold border ${i === pick ? 'bg-gray-900 border-gray-900 text-white' : 'border-gray-200 text-gray-600'}`}>
-                {x.model || '공통'}
+    <>
+      <section className="card ccard" id={`code-${code}`}>
+        {/* 머리: 코드 · 상태 · 기종 시트 */}
+        <div className="chead">
+          <div className="crow1">
+            <span className="bigcode">{m?.code || code}</span>
+            <Sev r={m} />
+            {manual.length > 1 && (
+              <button type="button" className="msel" aria-haspopup="dialog" aria-label={`${code} 기종별 매뉴얼 고르기`} onClick={() => setMSheet(true)}>
+                기종 <b>{m?.model || '공통'}</b><span className="cnt">· {manual.length}종</span><span className="car" aria-hidden>▼</span>
               </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* 매뉴얼 */}
-      <div className="px-4 pb-4">
-        <p className="text-xs font-semibold text-gray-400 mb-1.5">매뉴얼</p>
-        {bookLoading ? <p className="text-sm text-gray-400">불러오는 중...</p>
-        : !hasBookMaker ? <p className="text-sm text-gray-400">이 제조사 에러집은 아직 등록 전이에요.</p>
-        : !m ? <p className="text-sm text-gray-400">에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.</p>
-        : (
-          <div className="rounded-xl bg-gray-50 px-3.5 py-3">
-            {fallback && <p className="text-[11.5px] mb-1.5" style={{ color: LF.accent }}>{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
-            <div className={!more && long ? 'line-clamp-4' : ''}>
-              {cause.map((t, i) => <p key={'c' + i} className="text-sm text-gray-800 leading-relaxed"><b className="text-gray-500 font-semibold mr-1">원인</b>{t}</p>)}
-              {action.map((t, i) => <p key={'a' + i} className="text-sm text-gray-800 leading-relaxed mt-1"><b className="text-gray-500 font-semibold mr-1">처리</b>{t}</p>)}
-              {!cause.length && !action.length && <p className="text-sm text-gray-400">원인·처리 내용이 없는 코드예요.</p>}
-            </div>
-            {m.note && <p className="text-[13px] font-semibold text-red-600 mt-1.5">비고 · {m.note}</p>}
-            {long && <button type="button" onClick={() => setMore(!more)} className="text-xs font-semibold mt-1.5" style={{ color: LF.accent }}>{more ? '접기' : '전체 보기'}</button>}
-          </div>
-        )}
-      </div>
-
-      {/* 우리 기록 */}
-      <div className="border-t border-gray-100 px-4 py-4">
-        <div className="flex items-baseline justify-between mb-2">
-          <p className="text-xs font-semibold text-gray-400">{scope === 'all' ? '현장 처리기록 · 전체 회사' : '우리 회사 처리기록'}</p>
-          {a && a.pool.length > 0 && <p className="text-[11.5px] text-gray-400 text-right">{levelText(a.level)} · {sourceText(a.pool)}
-            {a.level === 3 && <span> (같은 제조사 기록이 부족해 넓혔어요)</span>}</p>}
-        </div>
-        {!a ? <p className="text-sm text-gray-400">기록을 불러오는 중...</p>
-        : a.pool.length === 0 ? <p className="text-sm text-gray-400">이 코드로 처리한 기록이 아직 없어요.</p>
-        : (
-          <>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <p className="text-[11.5px] font-semibold text-gray-500 mb-1.5">자주 나온 원인</p>
-                <ul className="space-y-2">
-                  {a.causes.slice(0, 4).map((c, i) => (
-                    <li key={i}>
-                      <div className="flex justify-between text-sm gap-2">
-                        <span className="text-gray-800 min-w-0 truncate" title={c.text}>{c.text}</span>
-                        <span className="shrink-0 text-xs font-bold" style={{ color: LF.accent }}>{pct(c.count, a.pool.length)}% · {c.count}</span>
-                      </div>
-                      <div className="h-1.5 bg-gray-100 rounded-full mt-1"><div className="h-full rounded-full" style={{ width: `${pct(c.count, a.pool.length)}%`, background: LFH.accent }} /></div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <p className="text-[11.5px] font-semibold text-gray-500 mb-1.5">주로 한 처리</p>
-                <ul className="space-y-2">
-                  {a.actions.slice(0, 4).map((x, i) => (
-                    <li key={i}>
-                      <div className="flex justify-between text-sm gap-2">
-                        <span className="text-gray-800 min-w-0 truncate" title={x.text}>{x.text}</span>
-                        <span className="shrink-0 text-xs font-bold text-green-700">{x.count}건</span>
-                      </div>
-                      <div className="h-1.5 bg-gray-100 rounded-full mt-1"><div className="h-full bg-green-500 rounded-full" style={{ width: `${pct(x.count, a.pool.length)}%` }} /></div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            {a.repeatUnits.length > 0 && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 mt-3.5">
-                <p className="text-xs font-bold text-amber-800 mb-1">재발 호기</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {a.repeatUnits.slice(0, 8).map((u, i) => (
-                    <span key={i} className={`text-xs border rounded-full px-2 py-0.5 ${u.mine ? 'bg-white border-amber-200 text-amber-800' : 'bg-amber-50 border-dashed border-amber-200 text-amber-700/80'}`}>{u.mine ? '우리' : '다른 회사'} 호기 {String.fromCharCode(65 + i)} · {u.count}회</span>
-                  ))}
-                </div>
-              </div>
             )}
+          </div>
+          {bookLoading ? <h2 className="ctitle">불러오는 중...</h2>
+            : m ? (<><h2 className="ctitle">{ko}</h2>{en && <p className="cen">{en}</p>}</>) : null}
+        </div>
 
-            <p className="text-[11.5px] font-semibold text-gray-500 mt-4 mb-1">최근 사례</p>
-            <div className="-mx-4">
-              {cases.map((r) => {
-                const open = openId === r.id;
-                return (
-                  <button key={r.id} type="button" onClick={() => setOpenId(open ? null : r.id)}
-                    className="w-full text-left px-4 py-2.5 border-t border-gray-50 hover:bg-gray-50">
-                    <div className="flex items-center gap-2 text-xs text-gray-400">
-                      <span>{shortDate(r.created_at)}</span><span>·</span>
-                      <span className={`shrink-0 text-[10.5px] px-1.5 py-0.5 rounded font-semibold ${r.mine === false ? 'bg-gray-100 text-gray-500' : ''}`}
-                        style={r.mine === false ? undefined : { background: LFH.accentSoft, color: LFH.accent }}>{r.mine === false ? '다른 회사' : '우리 회사'}</span>
-                      <span className="text-gray-500 font-semibold truncate">{[r.maker, r.model].filter(Boolean).join(' ')}</span>
+        <div className="cbody">
+          {/* 매뉴얼 */}
+          <div className="sect manual">
+            <div className="sect-t">매뉴얼<span className="sub">{m?.model || '공통'} · 제조사 매뉴얼</span></div>
+            {bookLoading ? <p className="txt">불러오는 중...</p>
+              : !hasBookMaker ? <p className="txt">이 제조사 에러집은 아직 등록 전이에요.</p>
+              : !m ? <p className="txt">에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.</p>
+              : (
+                <>
+                  {fallback && <p className="fb">{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
+                  {cause.map((t, i) => <p key={'c' + i} className="txt"><b>원인</b>{t}</p>)}
+                  {action.map((t, i) => <p key={'a' + i} className="txt"><b>처리</b>{t}</p>)}
+                  {!cause.length && !action.length && <p className="txt">원인·처리 내용이 없는 코드예요.</p>}
+                  {m.note && <div className="note">비고 · {m.note}</div>}
+                </>
+              )}
+          </div>
+
+          {/* 현장 처리기록 */}
+          <div className="sect mrec">
+            <div className="sect-t">
+              {scope === 'all' ? '현장 처리기록' : '우리 회사 처리기록'}
+              {a && a.pool.length > 0 && (
+                <span className="sub">{levelText(a.level)} {a.pool.length}건 · {mixText(a.pool)}{a.level === 3 ? ' · 같은 제조사 기록이 부족해 넓혔어요' : ''}</span>
+              )}
+            </div>
+            {!a ? <p className="msg">기록을 불러오는 중...</p>
+              : a.pool.length === 0 ? <p className="msg">이 코드로 처리한 기록이 아직 없어요.</p>
+              : (
+                <>
+                  <div className="stats">
+                    <div className="st">
+                      <h5>자주 나온 원인</h5>
+                      {a.causes.slice(0, 3).map((c, i) => (
+                        <div key={i}>
+                          <div className="brow"><span className="tx" title={c.text}>{c.text}</span><span className="pc">{pct(c.count, a.pool.length)}% · {c.count}</span></div>
+                          <div className="bar"><i style={{ width: `${pct(c.count, a.pool.length)}%` }} /></div>
+                        </div>
+                      ))}
                     </div>
-                    <p className={`text-sm text-gray-800 mt-0.5 ${open ? '' : 'truncate'}`}><b className="text-gray-500 font-semibold mr-1">원인</b>{r.fault_cause}</p>
-                    <p className={`text-sm text-gray-600 ${open ? '' : 'truncate'}`}><b className="text-gray-500 font-semibold mr-1">처리</b>{cleanAction(r.fault_action)}</p>
-                    {open && <p className="text-xs text-gray-400 mt-1">에러 {(r.error_codes || []).join(', ')}</p>}
-                  </button>
-                );
-              })}
+                    <div className="st">
+                      <h5>주로 한 처리</h5>
+                      {a.actions.slice(0, 3).map((x, i) => (
+                        <div key={i}>
+                          <div className="brow"><span className="tx" title={x.text}>{x.text}</span><span className="pc">{pct(x.count, a.pool.length)}% · {x.count}</span></div>
+                          <div className="bar act"><i style={{ width: `${pct(x.count, a.pool.length)}%` }} /></div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {a.repeatUnits.length > 0 && (
+                    <div className="repeat">
+                      <b>재발 호기</b> · 같은 호기 2회 이상
+                      <div className="rl">
+                        {a.repeatUnits.slice(0, 3).map((u, i) => (
+                          u.mine
+                            ? <span key={i}><span className="nm">{u.site} {u.hogi}</span> {u.count}회</span>
+                            : <span key={i}>다른 회사 {u.count}회</span>
+                        ))}
+                        {a.repeatUnits.length > 3 && <span>외 {a.repeatUnits.length - 3}대</span>}
+                      </div>
+                    </div>
+                  )}
+
+                  <details className="cases">
+                    <summary><span>최근 사례 {a.pool.length}건 보기</span><span className="car" aria-hidden>▼</span></summary>
+                    {cases.map((r) => (
+                      <div key={r.id} className="case">
+                        <div className="cm">
+                          <span>{shortDate(r.created_at)}</span><span>·</span>
+                          <span className={`tagm${r.mine === false ? ' other' : ''}`}>{r.mine === false ? '다른 회사' : '우리 회사'}</span>
+                          <span className="mm">{[r.maker, r.model].filter(Boolean).join(' ')}</span>
+                        </div>
+                        <p className="cl"><b>원인</b>{r.fault_cause}</p>
+                        <p className="cl"><b>처리</b>{cleanAction(r.fault_action)}</p>
+                        {(r.error_codes || []).length > 1 && <p className="ccodes">함께 뜬 에러 {(r.error_codes || []).join(', ')}</p>}
+                      </div>
+                    ))}
+                    {a.pool.length > 3 && (
+                      <button type="button" className="casemore" onClick={() => setAllCases((v) => !v)}>
+                        {allCases ? '접기' : `사례 ${a.pool.length - 3}건 더 보기`}
+                      </button>
+                    )}
+                  </details>
+                </>
+              )}
+          </div>
+        </div>
+      </section>
+
+      {/* 기종별 매뉴얼 시트 */}
+      {mSheet && manual.length > 1 && (
+        <Sheet title="기종별 매뉴얼" subtitle="같은 코드라도 기종마다 원인·처리가 달라요. 기종을 고르면 그 기종 매뉴얼을 보여 줘요." onClose={() => setMSheet(false)}>
+          <div className="pgroup">
+            <div className="schips" style={{ marginTop: 10 }}>
+              {manual.map((x, i) => (
+                <button key={x.id} type="button" className={`schip${i === idx ? ' on' : ''}`} onClick={() => { setPick(i); setMSheet(false); }}>
+                  <span className="mono">{x.model || '공통'}</span>
+                </button>
+              ))}
             </div>
-            {a.pool.length > 3 && (
-              <button type="button" onClick={() => setAllCases(!allCases)}
-                className="w-[calc(100%+2rem)] -mx-4 -mb-4 h-11 text-[13px] font-semibold border-t border-gray-100 hover:bg-blue-50/50"
-                style={{ color: LF.accent }}>
-                {allCases ? '접기' : `사례 ${a.pool.length - 3}건 더 보기`}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </UiCard>
+          </div>
+        </Sheet>
+      )}
+    </>
   );
 }
 
