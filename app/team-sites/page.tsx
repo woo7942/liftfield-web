@@ -28,6 +28,8 @@ interface SiteItem {
   name: string;
   address?: string;
   elevatorCount?: number;
+  /** elevators 테이블의 승강기번호(대표 번호 우선) — 현장명 옆에 표시 */
+  elevatorNos?: string[];
   phones?: string[];
   emergencyPhones?: string[];
   contractType?: string;
@@ -410,12 +412,18 @@ export default function TeamSitesPage() {
 
     // 실제 등록된 승강기 수 (elevators 테이블) — 1,000행 제한 때문에 나눠서 끝까지 조회
     const realCount: Record<string, number> = {};
+    const realNos: Record<string, string[]> = {};
     for (let fromRow = 0; ; fromRow += 1000) {
       const { data: ev, error: evErr } = await supabase
-        .from('elevators').select('site_id').eq('company_id', cid)
+        .from('elevators').select('site_id, elevator_no').eq('company_id', cid)
         .order('id').range(fromRow, fromRow + 999);
       if (evErr) { console.error(evErr); break; }
-      (ev || []).forEach((e: any) => { if (e.site_id) realCount[e.site_id] = (realCount[e.site_id] || 0) + 1; });
+      (ev || []).forEach((e: any) => {
+        if (!e.site_id) return;
+        realCount[e.site_id] = (realCount[e.site_id] || 0) + 1;
+        const no = String(e.elevator_no ?? '').trim();
+        if (no) (realNos[e.site_id] = realNos[e.site_id] || []).push(no);
+      });
       if (!ev || ev.length < 1000) break;
     }
 
@@ -427,6 +435,7 @@ export default function TeamSitesPage() {
       lng: d.lng ?? undefined,
       // 등록된 호기가 있으면 실제 대수, 없으면 직접 입력한 대수(elevator_count)
       elevatorCount: realCount[d.id] ?? (d.elevator_count || 0),
+      elevatorNos: (realNos[d.id] || []).slice().sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })),
       phones: Array.isArray(d.phones) ? d.phones : [],
       emergencyPhones: Array.isArray(d.emergency_phones) ? d.emergency_phones : [],
       contractType: d.contract_type || '',
@@ -2080,6 +2089,14 @@ function SiteCard({
       </div>
 
       <div className="lf-ts-name" title={site.name}>{site.name}</div>
+      {!!site.elevatorNos?.length && (
+        <div className="lf-ts-elno-row">
+          <span className="lf-ts-elno-lbl" aria-hidden="true">승강기번호</span>
+          <span className="lf-ts-elno" title={`승강기번호 ${site.elevatorNos.join(', ')}`}>
+            {site.elevatorNos[0]}{site.elevatorNos.length > 1 ? ` 외 ${site.elevatorNos.length - 1}대` : ''}
+          </span>
+        </div>
+      )}
 
       <div className="lf-ts-addr">
         <span className="lf-ts-addr-ic" aria-hidden>{TsIcon.pin}</span>
