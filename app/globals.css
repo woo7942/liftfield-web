@@ -3420,3 +3420,82 @@ select.lf-tsm-inp {
   .lf-lp .nav-login { font-size: 11px; padding: 7px 4px; }
   .lf-lp .nav-start { font-size: 11px; padding: 6px 7px; }
 }
+
+/* ============================================================
+   고장처리 모달 — 에러 분석 요약 (FaultInsight) · 슬레이트 네이비 .lf-fi
+   .lf-fi 스코프 안에서만 적용 — 다른 메뉴 규칙(.lf-err / .lf-lp / .lf-inspt 등)은 건드리지 않음
+   토큰: accent #2B4257 · deep #1F3245 · soft #EEF2F6 · line #99A4AE · ink #1E293B
+   ============================================================ */
+.lf-fi {
+  --fi-navy: #2B4257;
+  --fi-navy2: #1F3245;
+  --fi-soft: #EEF2F6;
+  --fi-line: #99A4AE;
+  --fi-hair: #C7D2DD;
+  --fi-ink: #1E293B;
+  --fi-softtext: #334155;
+  --fi-muted: #64748B;
+  --fi-faint: #94A3B8;
+  --fi-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  border: 1px solid var(--fi-hair);
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--fi-ink);
+  box-sizing: border-box;
+}
+.lf-fi *, .lf-fi *::before, .lf-fi *::after { box-sizing: border-box; }
+.lf-fi h5, .lf-fi p { margin: 0; }
+.lf-fi.lf-fi-empty {
+  border-style: dashed;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fi-muted);
+  background: #FAFCFE;
+}
+.lf-fi .fi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  background: var(--fi-soft);
+  border-bottom: 1px solid var(--fi-hair);
+}
+.lf-fi .fi-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.lf-fi .fi-t { font-size: 13.5px; font-weight: 800; color: var(--fi-navy); white-space: nowrap; letter-spacing: -.01em; }
+.lf-fi .fi-codes { display: inline-flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.lf-fi .fi-code {
+  height: 24px; padding: 0 8px; border-radius: 7px; background: #fff; border: 1px solid var(--fi-hair);
+  color: var(--fi-navy); font-family: var(--fi-mono); font-size: 12.5px; font-weight: 800;
+  display: inline-flex; align-items: center; letter-spacing: -.01em; white-space: nowrap; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.lf-fi .fi-more {
+  margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--fi-navy);
+  text-decoration: none; white-space: nowrap; flex-shrink: 0;
+}
+.lf-fi .fi-more:hover { text-decoration: underline; }
+.lf-fi .fi-more:focus-visible { outline: 2px solid var(--fi-navy); outline-offset: 2px; border-radius: 4px; }
+.lf-fi .fi-msg { padding: 11px 12px 12px; font-size: 12px; line-height: 1.5; color: var(--fi-muted); overflow-wrap: anywhere; }
+.lf-fi .fi-body { padding: 10px 12px 12px; min-width: 0; }
+.lf-fi .fi-basis {
+  display: flex; align-items: baseline; gap: 4px 6px; flex-wrap: wrap; min-width: 0;
+  font-size: 11.5px; font-weight: 800; color: var(--fi-muted); letter-spacing: .02em;
+}
+.lf-fi .fi-basis .fi-sub { font-weight: 600; color: var(--fi-faint); font-size: 11px; letter-spacing: 0; min-width: 0; overflow-wrap: anywhere; }
+.lf-fi .fi-stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 8px; }
+.lf-fi .fi-st { min-width: 0; }
+.lf-fi .fi-st h5 { font-size: 11.5px; font-weight: 700; color: var(--fi-muted); margin: 0 0 3px; }
+.lf-fi .fi-row { min-width: 0; }
+.lf-fi .fi-brow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 2px 0; font-size: 13px; color: var(--fi-ink); min-width: 0; }
+.lf-fi .fi-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lf-fi .fi-pc { flex-shrink: 0; font-weight: 800; color: var(--fi-navy); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.lf-fi .fi-bar { height: 4px; border-radius: 999px; background: var(--fi-soft); overflow: hidden; margin-bottom: 5px; }
+.lf-fi .fi-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--fi-navy); }
+.lf-fi .fi-st.act .fi-bar > i { background: var(--fi-line); }
+.lf-fi .fi-none { font-size: 12px; color: var(--fi-faint); padding: 2px 0 4px; }
+.lf-fi .fi-low { margin-top: 8px; font-size: 11.5px; font-weight: 500; color: var(--fi-muted); }
