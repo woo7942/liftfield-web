@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
@@ -11,6 +11,15 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { fetchUserProfile } from '@/lib/account';
+import {
+  cleanAddressInput,
+  stripSidoPrefix,
+  extractRoadAndNumber,
+  normalizeElevatorNo,
+  splitRoadAddress,
+  companyNamesMatch,
+} from '@/lib/teamSitesRegister';
+import QrScanner from './QrScanner';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -67,6 +76,16 @@ interface ElevatorItem {
   installationPlace?: string;
 }
 
+interface KakaoPlace {
+  id?: string;
+  place_name: string;
+  road_address_name: string;
+  address_name: string;
+  phone?: string;
+  x: string;
+  y: string;
+}
+
 interface CacheRow {
   elevator_no: string;
   dong?: string;
@@ -102,54 +121,10 @@ const SORT_CHIPS: [SortKey, string][] = [
   ['contractType', '계약종류'],
 ];
 
-const SIDO_PREFIXES = [
-  '서울특별시', '서울',
-  '부산광역시', '부산',
-  '대구광역시', '대구',
-  '인천광역시', '인천',
-  '광주광역시', '광주',
-  '대전광역시', '대전',
-  '울산광역시', '울산',
-  '세종특별자치시', '세종',
-  '경기도', '경기',
-  '강원특별자치도', '강원도', '강원',
-  '충청북도', '충북',
-  '충청남도', '충남',
-  '전북특별자치도', '전라북도', '전북',
-  '전라남도', '전남',
-  '경상북도', '경북',
-  '경상남도', '경남',
-  '제주특별자치도', '제주도', '제주',
-];
+// cleanAddressInput · stripSidoPrefix · extractRoadAndNumber · normalizeElevatorNo · splitRoadAddress · companyNamesMatch
+// → lib/teamSitesRegister.ts (화면과 검수 스크립트가 같은 함수 사용)
 
-function cleanAddressInput(raw: string): string {
-  return raw.replace(/\([^)]*\)/g, '').trim();
-}
-
-function stripSidoPrefix(raw: string): string {
-  const q = raw.trim();
-  for (const prefix of SIDO_PREFIXES) {
-    if (q.startsWith(prefix)) {
-      return q.slice(prefix.length).trim();
-    }
-  }
-  return q;
-}
-
-function extractRoadAndNumber(q: string): { road: string; number: string } | null {
-  const match = q.match(/([가-힣0-9]+(?:로|길)(?:\d*번길)?)\s*(\d+(?:-\d+)?)/);
-  if (!match) return null;
-  return { road: match[1], number: match[2] };
-}
-
-function normalizeElevatorNo(raw: string): { plain: string; formatted: string } | null {
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (digits.length !== 7) return null;
-  return {
-    plain: digits,
-    formatted: `${digits.slice(0, 4)}-${digits.slice(4)}`,
-  };
-}
+const digitsOf = (v?: string | null) => String(v ?? '').replace(/[^0-9]/g, '');
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
   return new Promise((resolve) => {
@@ -295,6 +270,32 @@ export default function TeamSitesPage() {
   const [existingElevs, setExistingElevs] = useState<{ elevator_no?: string; dong?: string; hogi_no?: string }[]>([]);
   const existingNos = useMemo(() => new Set(existingElevs.map((e) => String(e.elevator_no || '').replace(/[^0-9]/g, '')).filter(Boolean)), [existingElevs]);
   const isRegistered = (r: CacheRow) => !!r.elevator_no && existingNos.has(String(r.elevator_no).replace(/[^0-9]/g, ''));
+  // 회사 내 다른 현장에 이미 등록된 승강기번호면 그 현장 정보를 돌려준다 (수정 중인 현장은 제외)
+  const dupSiteOf = (r: CacheRow): { siteId: string; siteName: string } | null => {
+    const dg = digitsOf(r.elevator_no);
+    if (!dg) return null;
+    const hit = companyNoIndex[dg];
+    if (!hit) return null;
+    if (editingSiteId && hit.siteId === editingSiteId) return null;
+    return hit;
+  };
+  // 저장 전 중복 승강기번호 confirm — 하나라도 있으면 사용자 확인을 받는다
+  function confirmDuplicates(rows: CacheRow[]): boolean {
+    const dups: { no: string; siteName: string }[] = [];
+    const seen = new Set<string>();
+    rows.forEach(r => {
+      const hit = dupSiteOf(r);
+      if (!hit) return;
+      const dg = digitsOf(r.elevator_no);
+      if (seen.has(dg)) return;
+      seen.add(dg);
+      dups.push({ no: r.elevator_no, siteName: hit.siteName || '다른 현장' });
+    });
+    if (dups.length === 0) return true;
+    const lines = dups.slice(0, 8).map(d => `· ${d.no} → ${d.siteName}`);
+    const more = dups.length > 8 ? `\n… 외 ${dups.length - 8}대` : '';
+    return confirm(`이미 다른 현장에 등록된 승강기번호가 ${dups.length}대 있어요.\n같은 승강기가 두 현장에 중복 등록될 수 있어요.\n\n${lines.join('\n')}${more}\n\n그래도 저장할까요?`);
+  }
   const [selectedSite, setSelectedSite] = useState<SiteItem | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState<Partial<SiteItem>>({});
@@ -305,10 +306,27 @@ export default function TeamSitesPage() {
   const [cacheResults, setCacheResults] = useState<CacheRow[]>([]);
   const [cacheGrouped, setCacheGrouped] = useState<{ dong: string; count: number }[]>([]);
   const [selectedCacheKeys, setSelectedCacheKeys] = useState<Set<string>>(new Set());
+  // 검색 결과가 limit(500)에 걸렸는지 — 상위 500건만 보여줬다는 안내용
+  const [cacheTruncated, setCacheTruncated] = useState(false);
+  // 회사 elevators 전체에서 승강기번호(숫자만) → 이미 등록된 현장 (중복 등록 경고용)
+  const [companyNoIndex, setCompanyNoIndex] = useState<Record<string, { siteId: string; siteName: string }>>({});
 
   const [elevatorNoSearch, setElevatorNoSearch] = useState('');
   const [elevatorNoSearching, setElevatorNoSearching] = useState(false);
   const [elevatorNoResults, setElevatorNoResults] = useState<CacheRow[]>([]);
+  // QR 스캔으로 조회한 경우: 여러 결과 중 고를 때도 그 번호는 무조건 자동 체크
+  const [qrForceNo, setQrForceNo] = useState<string | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+
+  // 주소·건물명 자동완성 (카카오맵 Places.keywordSearch — 이미 로드된 SDK 재사용)
+  const [addrTyped, setAddrTyped] = useState('');
+  const [placeSugs, setPlaceSugs] = useState<KakaoPlace[]>([]);
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [placeIdx, setPlaceIdx] = useState(-1);
+  const [placeLoading, setPlaceLoading] = useState(false);
+  // 자동완성 항목 선택 시 받은 좌표(지오코딩 없이 그대로 저장)
+  const [selectedCoords, setSelectedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const placeBoxRef = useRef<HTMLDivElement | null>(null);
 
   // 번호 조회로 확보한 "원본" 도로명/번지. 주소 입력칸 글자와 무관하게 DB 원본 값 자체를 저장해두어,
   // 사용자가 주소를 직접 고치지 않는 한 수동 "건물 전체 조회" 버튼도 자동조회와 100% 동일한 조건으로 검색되게 함
@@ -322,11 +340,13 @@ export default function TeamSitesPage() {
   const canAddSite = canEdit || hasTeam;
   // 수정은 로그인한 팀원·관리자 누구나 어느 팀 현장이든 가능 (삭제는 기존대로 관리자만)
 
-  // ─── 모달 Esc 닫기 (현장 상세 · 등록/수정 공통) ───
+  // ─── 모달 Esc 닫기 (현장 상세 · 등록/수정 · QR 스캔 공통) ───
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (showAddModal) {
+      if (qrOpen) {
+        setQrOpen(false);
+      } else if (showAddModal) {
         if (addLoading) return;
         closeAddModal();
       } else if (selectedSite) {
@@ -337,7 +357,7 @@ export default function TeamSitesPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAddModal, selectedSite, addLoading]);
+  }, [showAddModal, selectedSite, addLoading, qrOpen]);
 
   // ─── 인증 ───
   useEffect(() => {
@@ -402,6 +422,7 @@ export default function TeamSitesPage() {
       setSites([]);
       setTeams([]);
       setTotalElevatorCount(0);
+      setCompanyNoIndex({});
       return;
     }
 
@@ -416,6 +437,10 @@ export default function TeamSitesPage() {
     // 실제 등록된 승강기 수 (elevators 테이블) — 1,000행 제한 때문에 나눠서 끝까지 조회
     const realCount: Record<string, number> = {};
     const realNos: Record<string, string[]> = {};
+    // 승강기번호(숫자만) → 어느 현장에 이미 등록돼 있는지 (중복 등록 경고용)
+    const siteNameById: Record<string, string> = {};
+    (sitesData || []).forEach((d: any) => { if (d?.id) siteNameById[d.id] = d.name || ''; });
+    const noIndex: Record<string, { siteId: string; siteName: string }> = {};
     for (let fromRow = 0; ; fromRow += 1000) {
       const { data: ev, error: evErr } = await supabase
         .from('elevators').select('site_id, elevator_no').eq('company_id', cid)
@@ -425,10 +450,15 @@ export default function TeamSitesPage() {
         if (!e.site_id) return;
         realCount[e.site_id] = (realCount[e.site_id] || 0) + 1;
         const no = String(e.elevator_no ?? '').trim();
-        if (no) (realNos[e.site_id] = realNos[e.site_id] || []).push(no);
+        if (no) {
+          (realNos[e.site_id] = realNos[e.site_id] || []).push(no);
+          const dg = digitsOf(no);
+          if (dg) noIndex[dg] = { siteId: e.site_id, siteName: siteNameById[e.site_id] || '' };
+        }
       });
       if (!ev || ev.length < 1000) break;
     }
+    setCompanyNoIndex(noIndex);
 
     const list: SiteItem[] = (sitesData || []).map(d => ({
       id: d.id,
@@ -557,17 +587,23 @@ export default function TeamSitesPage() {
 
   // ── 주소/건물명 기반 승강기 캐시 조회 (버튼을 눌렀을 때만 실행 — 아파트 등 여러 대 한꺼번에 등록용) ──
   // exactRoad가 주어지면 무조건 그 값으로만 정확 매칭(eq)을 시도한다. (파싱하지 않음 — 자동/수동 결과 100% 일치 보장)
-  async function searchElevatorCache(overrideQuery?: string, exactRoad?: { road: string; number: string } | null) {
+  // force: QR 스캔으로 맞춘 번호 — 관리업체명과 무관하게 그 호기는 무조건 자동 체크
+  async function searchElevatorCache(
+    overrideQuery?: string,
+    exactRoad?: { road: string; number: string } | null,
+    force?: { no: string; row?: CacheRow } | null,
+  ): Promise<CacheRow[]> {
     const rawQ = (overrideQuery ?? addForm.address ?? '').trim();
     if (!rawQ && !exactRoad) {
       alert('먼저 주소나 건물명을 입력해주세요.');
-      return;
+      return [];
     }
 
     setCacheSearching(true);
     setCacheResults([]);
     setCacheGrouped([]);
     setSelectedCacheKeys(new Set());
+    setCacheTruncated(false);
 
     try {
       const runTextSearch = async (q: string) => {
@@ -592,6 +628,22 @@ export default function TeamSitesPage() {
           .limit(500);
         if (error) throw error;
         rows = data || [];
+        // 자동완성(카카오)에서 온 도로명은 시·도 접두어가 빠져 있어(eq 0건) 캐시 road_name 에 시·도가 들어 있으면 못 찾는다.
+        // 이때만 도로명 부분일치 + main_no 정확 일치로 한 번 더 보정한다.
+        if (rows.length === 0) {
+          const { data: loose, error: looseErr } = await supabase
+            .from('elevator_national_cache')
+            .select('*')
+            .ilike('road_name', `%${exactRoad.road}%`)
+            .eq('main_no', exactRoad.number)
+            .limit(500);
+          if (!looseErr && loose && loose.length > 0) {
+            const roadNorm = (s?: string) => String(s ?? '').replace(/\s+/g, '');
+            rows = [...loose].sort((a, b) =>
+              (roadNorm(a.road_name).endsWith(exactRoad.road) ? 0 : 1) -
+              (roadNorm(b.road_name).endsWith(exactRoad.road) ? 0 : 1));
+          }
+        }
       } else {
         // 2) exactRoad가 없을 때만 텍스트 기반 추정 검색 (건물명 직접 입력 등)
         const cleaned = cleanAddressInput(rawQ);
@@ -599,13 +651,30 @@ export default function TeamSitesPage() {
 
         const roadInfo = extractRoadAndNumber(normalizedQ);
         if (roadInfo) {
-          const { data, error } = await supabase
+          // main_no 정확 일치 우선 (예: '195'가 '195-1'·'1195'까지 끌어오지 않게)
+          const { data: exactData, error: exactErr } = await supabase
             .from('elevator_national_cache')
             .select('*')
             .ilike('road_name', `%${roadInfo.road}%`)
-            .ilike('main_no', `%${roadInfo.number}%`)
+            .eq('main_no', roadInfo.number)
             .limit(500);
-          if (!error && data) rows = data;
+          if (!exactErr && exactData && exactData.length > 0) {
+            rows = exactData;
+          } else {
+            const { data: loose, error: looseErr } = await supabase
+              .from('elevator_national_cache')
+              .select('*')
+              .ilike('road_name', `%${roadInfo.road}%`)
+              .ilike('main_no', `%${roadInfo.number}%`)
+              .limit(500);
+            if (!looseErr && loose) {
+              const roadNorm = (s?: string) => String(s ?? '').replace(/\s+/g, '');
+              const rank = (r: CacheRow) =>
+                (roadNorm(r.road_name).endsWith(roadInfo.road) ? 0 : 2) +
+                (String(r.main_no ?? '') === roadInfo.number ? 0 : 1);
+              rows = [...loose].sort((a, b) => rank(a) - rank(b));
+            }
+          }
         }
 
         if (rows.length === 0) {
@@ -617,7 +686,16 @@ export default function TeamSitesPage() {
         }
       }
 
+      // QR 스캔으로 찾은 호기가 건물 조회 결과에 없으면(주소 원문이 비었는 등) 맨 앞에 넣어 자동 체크
+      if (force?.no) {
+        const hasForced = rows.some((r) => digitsOf(r.elevator_no) === force.no);
+        if (!hasForced && force.row) {
+          rows = [force.row, ...rows];
+        }
+      }
+
       setCacheResults(rows);
+      setCacheTruncated(rows.length >= 500);
 
       const groupMap = new Map<string, number>();
       rows.forEach((r) => {
@@ -629,8 +707,15 @@ export default function TeamSitesPage() {
       const myCompanyName = (userInfo?.companyDisplayName || '').trim();
       const autoSelected = new Set<string>();
       rows.forEach((r, idx) => {
-        if (myCompanyName && r.mnt_cpny_nm && r.mnt_cpny_nm.includes(myCompanyName)) {
-          autoSelected.add(cacheRowKey(r, idx));
+        const key = cacheRowKey(r, idx);
+        // QR 스캔으로 맞춘 호기는 무조건 자동 체크
+        if (force?.no && digitsOf(r.elevator_no) === force.no) {
+          autoSelected.add(key);
+          return;
+        }
+        // 관리업체명 비교는 공백·(주)·㈜·주식회사 제거 후 정규화 비교
+        if (companyNamesMatch(r.mnt_cpny_nm, myCompanyName)) {
+          autoSelected.add(key);
         }
       });
       setSelectedCacheKeys(autoSelected);
@@ -641,21 +726,26 @@ export default function TeamSitesPage() {
       } else if (autoSelected.size === 0) {
         alert(`${rows.length}대가 조회됐어요. 이 중 우리 회사가 관리하는 호기만 체크한 뒤 저장해주세요. (같은 주소에 다른 관리업체 승강기가 섞여 있을 수 있어요)`);
       }
+      return rows;
     } catch (e: any) {
       console.error(e);
       alert(`조회 중 오류가 발생했어요\n\n[디버그] ${e?.message || e?.details || e?.hint || JSON.stringify(e)}`);
+      return [];
     } finally {
       setCacheSearching(false);
     }
   }
 
   // ── 승강기 번호(7자리)로 검색 ──
-  async function searchByElevatorNo() {
-    const norm = normalizeElevatorNo(elevatorNoSearch);
+  // overrideNo: QR 스캔으로 얻은 번호를 바로 넘길 때 사용 · opts.force: 스캔한 호기 무조건 자동 체크
+  async function searchByElevatorNo(overrideNo?: string, opts?: { force?: boolean }) {
+    const norm = normalizeElevatorNo(overrideNo ?? elevatorNoSearch);
     if (!norm) {
       alert('승강기 번호 7자리를 정확히 입력해주세요. (예: 1234567 또는 1234-567)');
       return;
     }
+    const forceNo = opts?.force ? norm.plain : null;
+    setQrForceNo(forceNo);
 
     setElevatorNoSearching(true);
     setElevatorNoResults([]);
@@ -675,7 +765,7 @@ export default function TeamSitesPage() {
       }
 
       if (data.length === 1) {
-        await selectElevatorNoResult(data[0]);
+        await selectElevatorNoResult(data[0], forceNo || undefined);
       } else {
         setElevatorNoResults(data);
       }
@@ -689,7 +779,7 @@ export default function TeamSitesPage() {
 
   // ── 번호 조회 결과 선택 → 현장명·주소를 채우고, 원본 road_name/main_no를 저장해둔 뒤
   //     그 원본 값 그대로 건물 전체 조회를 자동 실행 (수동 버튼도 이 원본 값을 그대로 재사용함) ──
-  async function selectElevatorNoResult(row: CacheRow) {
+  async function selectElevatorNoResult(row: CacheRow, forceNo?: string) {
     const buildingName = row.building || '';
     const addressText = row.road_name
       ? `${row.road_name}${row.main_no ? ` ${row.main_no}` : ''}`
@@ -703,16 +793,121 @@ export default function TeamSitesPage() {
     }));
     setElevatorNoResults([]);
     setElevatorNoSearch('');
+    setSelectedCoords(null);
+    setAddrTyped('');
+    setPlaceSugs([]);
+    setPlaceOpen(false);
 
     const exact = (row.road_name && row.main_no) ? { road: row.road_name, number: row.main_no } : null;
     setAddressExactMatch(exact);
+    const force = forceNo ? { no: forceNo, row } : null;
 
     if (exact) {
-      await searchElevatorCache(addressText, exact);
+      await searchElevatorCache(addressText, exact, force);
     } else {
-       const queryText = addressText || buildingName; 
-      if (queryText) await searchElevatorCache(queryText, null);
+      const queryText = addressText || buildingName;
+      if (queryText) await searchElevatorCache(queryText, null, force);
     }
+  }
+
+  // ── QR 스캔 결과 → 번호 입력칸 채우고 기존 '번호 조회' 그대로 실행(스캔한 호기 무조건 체크) ──
+  function handleQrDetected(plain: string) {
+    setQrOpen(false);
+    if (!/^\d{7}$/.test(plain)) return;
+    const formatted = `${plain.slice(0, 4)}-${plain.slice(4)}`;
+    setElevatorNoSearch(formatted);
+    searchByElevatorNo(formatted, { force: true });
+  }
+
+  // ── 건물명·주소 자동완성 (카카오맵 Places.keywordSearch) ──
+  useEffect(() => {
+    if (!showAddModal) return;
+    const q = addrTyped.trim();
+    if (q.length < 2) return;
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const run = () => {
+      const w = window as any;
+      const Places = w.kakao?.maps?.services?.Places;
+      if (!Places) {
+        if (!cancelled) { setPlaceLoading(false); setPlaceSugs([]); setPlaceOpen(false); }
+        return;
+      }
+      try {
+        const places = new Places();
+        places.keywordSearch(q, (data: KakaoPlace[], status: string) => {
+          if (cancelled) return;
+          if (status === w.kakao.maps.services.Status.OK && Array.isArray(data) && data.length > 0) {
+            setPlaceSugs(data.slice(0, 8));
+            setPlaceIdx(-1);
+            setPlaceOpen(true);
+          } else {
+            setPlaceSugs([]);
+            setPlaceOpen(true);
+          }
+          setPlaceLoading(false);
+        }, { size: 8 });
+      } catch {
+        setPlaceLoading(false);
+      }
+    };
+    // SDK 스크립트가 아직 로딩 중이면 잠시 기다렸다가 시도
+    const kick = (tries: number) => {
+      if (cancelled) return;
+      const w = window as any;
+      if (w.kakao?.maps?.services) { run(); return; }
+      if (tries >= 12) { setPlaceLoading(false); return; }
+      retryTimer = setTimeout(() => kick(tries + 1), 150);
+    };
+    const debounce = setTimeout(() => { setPlaceLoading(true); kick(0); }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(debounce);
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [addrTyped, showAddModal]);
+
+  // 자동완성 드롭다운 바깥 클릭 → 닫기
+  useEffect(() => {
+    if (!placeOpen) return;
+    const onDown = (ev: MouseEvent | TouchEvent) => {
+      const box = placeBoxRef.current;
+      if (box && ev.target instanceof Node && box.contains(ev.target)) return;
+      setPlaceOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, [placeOpen]);
+
+  // 자동완성 항목 선택 → 도로명·건물번호 분리 → 정확 매칭 조회 + 전체 도로명주소·좌표 저장 준비
+  function selectPlace(sug: KakaoPlace) {
+    const road = (sug.road_address_name || '').trim();
+    const jibun = (sug.address_name || '').trim();
+    const addrText = road || jibun;
+    const placeName = (sug.place_name || '').trim();
+
+    setPlaceOpen(false);
+    setPlaceSugs([]);
+    setPlaceIdx(-1);
+    setAddrTyped('');
+
+    setAddForm(prev => ({
+      ...prev,
+      address: addrText || prev.address,
+      name: prev.name?.trim() ? prev.name : placeName,
+    }));
+
+    const lat = parseFloat(sug.y);
+    const lng = parseFloat(sug.x);
+    setSelectedCoords(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null);
+
+    const exact = road ? splitRoadAddress(road) : null;
+    setAddressExactMatch(exact);
+    searchElevatorCache(addrText, exact);
   }
 
   function toggleCacheRow(key: string) {
@@ -842,16 +1037,19 @@ export default function TeamSitesPage() {
     }
     setAddLoading(true);
     try {
-      const coords = addForm.address ? await geocodeAddress(addForm.address) : null;
-
       const selectedRows = cacheResults.filter((r, idx) => selectedCacheKeys.has(cacheRowKey(r, idx)));
 
       // 승강기를 조회해서 1대 이상 체크해야 등록 가능 (호기 없는 현장 방지)
       if (selectedRows.length === 0) {
         alert('승강기를 조회해서 우리 회사가 관리하는 호기를 1대 이상 체크해야 등록할 수 있어요.\n\n승강기 번호 또는 주소로 먼저 조회해 주세요.');
-        setAddLoading(false);
         return;
       }
+
+      // 회사 내 다른 현장에 이미 등록된 승강기번호가 있으면 현장명과 함께 경고 후 확인
+      if (!confirmDuplicates(selectedRows)) return;
+
+      // 자동완성으로 받은 좌표가 있으면 그대로 저장, 없으면 주소로 지오코딩
+      const coords = selectedCoords ?? (addForm.address ? await geocodeAddress(addForm.address) : null);
 
       const teamToSave = isPersonal ? '' : (canEdit ? (addForm.teamName || '') : (userInfo.team || ''));
 
@@ -944,12 +1142,7 @@ export default function TeamSitesPage() {
     setAddForm({ ...site });
     setEditingSiteId(site.id);
     setEditOrigAddress(site.address || '');
-    setCacheResults([]);
-    setCacheGrouped([]);
-    setSelectedCacheKeys(new Set());
-    setElevatorNoSearch('');
-    setElevatorNoResults([]);
-    setAddressExactMatch(null);
+    resetLookupState();
     setSelectedSite(null);
     setExpandedElevatorId(null);
     setShowAddModal(true);
@@ -957,15 +1150,29 @@ export default function TeamSitesPage() {
     setExistingElevs(data || []);
   }
 
-  function closeAddModal() {
-    setShowAddModal(false);
-    setAddForm({});
+  // 조회·자동완성·QR 상태 초기화 (모달 열기·닫기 공용)
+  function resetLookupState() {
     setCacheResults([]);
     setCacheGrouped([]);
     setSelectedCacheKeys(new Set());
+    setCacheTruncated(false);
     setElevatorNoSearch('');
     setElevatorNoResults([]);
+    setQrForceNo(null);
+    setQrOpen(false);
     setAddressExactMatch(null);
+    setAddrTyped('');
+    setPlaceSugs([]);
+    setPlaceOpen(false);
+    setPlaceIdx(-1);
+    setPlaceLoading(false);
+    setSelectedCoords(null);
+  }
+
+  function closeAddModal() {
+    setShowAddModal(false);
+    setAddForm({});
+    resetLookupState();
     setEditingSiteId(null);
     setExistingElevs([]);
   }
@@ -981,11 +1188,15 @@ export default function TeamSitesPage() {
     setAddLoading(true);
     try {
       const addressChanged = (addForm.address || '') !== editOrigAddress;
-      const coords = addressChanged && addForm.address ? await geocodeAddress(addForm.address) : null;
+      const coords = addressChanged && addForm.address
+        ? (selectedCoords ?? await geocodeAddress(addForm.address))
+        : null;
       const cleanedPhones = (addForm.phones || []).map(p => p.trim()).filter(p => p !== '');
       const cleanedEmergencyPhones = (addForm.emergencyPhones || []).map(p => p.trim()).filter(p => p !== '');
 
       const newRows = cacheResults.filter((r, idx) => selectedCacheKeys.has(cacheRowKey(r, idx)) && !isRegistered(r));
+      // 새로 추가할 호기 중 다른 현장에 이미 등록된 번호가 있으면 확인
+      if (newRows.length > 0 && !confirmDuplicates(newRows)) return;
       const totalElev = existingElevs.length + newRows.length;
       const teamValue = isPersonal ? '' : (canEdit ? (addForm.teamName || '') : undefined);
       const nextElevCount = totalElev || addForm.elevatorCount || 0;
@@ -1156,12 +1367,7 @@ export default function TeamSitesPage() {
               height={34}
               onClick={() => {
                 setAddForm(canEdit ? {} : { teamName: userInfo?.team || '' });
-                setCacheResults([]);
-                setCacheGrouped([]);
-                setSelectedCacheKeys(new Set());
-                setElevatorNoSearch('');
-                setElevatorNoResults([]);
-                setAddressExactMatch(null);
+                resetLookupState();
                 setEditingSiteId(null);
                 setExistingElevs([]);
                 setShowAddModal(true);
@@ -1348,22 +1554,31 @@ export default function TeamSitesPage() {
                 <div className="lf-tsm-lookup">
                   <div className="lf-tsm-lkg">
                     <label className="lf-tsm-lbl" htmlFor="lf-tsm-elevno">승강기 번호로 조회</label>
-                    <div className="lf-tsm-lkrow">
+                    <div className="lf-tsm-lkrow numrow">
                       <input
                         id="lf-tsm-elevno"
                         type="text"
                         value={elevatorNoSearch}
-                        onChange={e => setElevatorNoSearch(e.target.value)}
-                        placeholder="예: 1234567 또는 1234-567"
+                        onChange={e => { setElevatorNoSearch(e.target.value); setQrForceNo(null); }}
+                        placeholder="예: 1234567"
                         className="lf-tsm-inp lf-tsm-mono"
                       />
                       <button
                         type="button"
-                        onClick={searchByElevatorNo}
+                        onClick={() => searchByElevatorNo()}
                         disabled={elevatorNoSearching}
                         className="lf-tsm-btn tonal"
                       >
                         {TsMIcon.search}{elevatorNoSearching ? '조회 중...' : '번호 조회'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQrOpen(true)}
+                        disabled={elevatorNoSearching}
+                        className="lf-tsm-btn tonal lf-tsm-qrbtn"
+                        aria-label="QR 스캔으로 승강기 번호 읽기"
+                      >
+                        {TsMIcon.qr}QR 스캔
                       </button>
                     </div>
 
@@ -1374,7 +1589,7 @@ export default function TeamSitesPage() {
                           <button
                             type="button"
                             key={`${r.elevator_no}_${idx}`}
-                            onClick={() => selectElevatorNoResult(r)}
+                            onClick={() => selectElevatorNoResult(r, qrForceNo || undefined)}
                             className="lf-tsm-elrow"
                           >
                             <span className="lf-tsm-elrow1">{r.building || '건물명 없음'}</span>
@@ -1389,32 +1604,99 @@ export default function TeamSitesPage() {
 
                   <div className="lf-tsm-lkg">
                     <label className="lf-tsm-lbl" htmlFor="lf-tsm-addr">주소·건물명으로 조회</label>
-                    <div className="lf-tsm-lkrow">
-                      <input
-                        id="lf-tsm-addr"
-                        type="text"
-                        value={addForm.address || ''}
-                        onChange={e => {
-                          setAddForm(prev => ({ ...prev, address: e.target.value }));
-                          // 사용자가 주소를 직접 고치면 원본 일치 보장이 깨지므로 기억해둔 값 초기화
-                          setAddressExactMatch(null);
-                        }}
-                        placeholder="도로명주소 또는 건물(아파트)명"
-                        className="lf-tsm-inp"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => searchElevatorCache(addForm.address, addressExactMatch)}
-                        disabled={cacheSearching}
-                        className="lf-tsm-btn tonal"
-                      >
-                        {TsMIcon.building}{cacheSearching ? '조회 중...' : '건물 전체 조회'}
-                      </button>
+                    <div className="lf-tsm-acwrap" ref={placeBoxRef}>
+                      <div className="lf-tsm-lkrow addrrow">
+                        <input
+                          id="lf-tsm-addr"
+                          type="text"
+                          value={addForm.address || ''}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setAddForm(prev => ({ ...prev, address: v }));
+                            // 사용자가 주소를 직접 고치면 원본 일치 보장·좌표가 깨지므로 기억해둔 값 초기화
+                            setAddressExactMatch(null);
+                            setSelectedCoords(null);
+                            setAddrTyped(v);
+                            // 2글자 미만으로 줄이면 떠 있던 추천 목록 닫기
+                            if (v.trim().length < 2) {
+                              setPlaceSugs([]);
+                              setPlaceOpen(false);
+                              setPlaceIdx(-1);
+                              setPlaceLoading(false);
+                            }
+                          }}
+                          onKeyDown={e => {
+                            if (e.key === 'Escape' && placeOpen) {
+                              e.stopPropagation();
+                              setPlaceOpen(false);
+                              return;
+                            }
+                            if (!placeOpen || placeSugs.length === 0) return;
+                            if (e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              setPlaceIdx(i => (i + 1) % placeSugs.length);
+                            } else if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              setPlaceIdx(i => (i <= 0 ? placeSugs.length - 1 : i - 1));
+                            } else if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const pick = placeSugs[placeIdx] || placeSugs[0];
+                              if (pick) selectPlace(pick);
+                            }
+                          }}
+                          placeholder="도로명주소 또는 건물(아파트)명"
+                          className="lf-tsm-inp"
+                          autoComplete="off"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded={placeOpen}
+                          aria-controls="lf-tsm-addr-sugs"
+                          aria-activedescendant={placeOpen && placeIdx >= 0 ? `lf-tsm-addr-opt-${placeIdx}` : undefined}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => { setPlaceOpen(false); searchElevatorCache(addForm.address, addressExactMatch); }}
+                          disabled={cacheSearching}
+                          className="lf-tsm-btn tonal"
+                        >
+                          {TsMIcon.building}{cacheSearching ? '조회 중...' : '건물 전체 조회'}
+                        </button>
+                      </div>
+                      {placeOpen && (
+                        <div className="lf-tsm-acmenu" id="lf-tsm-addr-sugs" role="listbox" aria-label="건물·주소 추천">
+                          {placeLoading ? (
+                            <p className="lf-tsm-acmsg">건물·주소 찾는 중...</p>
+                          ) : placeSugs.length === 0 ? (
+                            <p className="lf-tsm-acmsg">추천할 건물·주소가 없어요. 주소를 더 자세히 입력하거나 건물 전체 조회를 눌러 주세요.</p>
+                          ) : (
+                            placeSugs.map((s, i) => (
+                              <button
+                                type="button"
+                                key={`${s.id || s.place_name}_${i}`}
+                                id={`lf-tsm-addr-opt-${i}`}
+                                role="option"
+                                aria-selected={i === placeIdx}
+                                onMouseEnter={() => setPlaceIdx(i)}
+                                onClick={() => selectPlace(s)}
+                                className={`lf-tsm-acitem${i === placeIdx ? ' on' : ''}`}
+                              >
+                                <span className="lf-tsm-ac1">{s.place_name}</span>
+                                {(s.road_address_name || s.address_name) && (
+                                  <span className="lf-tsm-ac2">{s.road_address_name || s.address_name}</span>
+                                )}
+                                {s.road_address_name && s.address_name && (
+                                  <span className="lf-tsm-ac3">지번 {s.address_name}</span>
+                                )}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
                 <p className="lf-tsm-helper">
-                  현장명·주소가 자동으로 채워지고, 이어서 같은 건물의 승강기 대수까지 함께 조회돼요. 아래 결과에서 우리 회사가 관리하는 호기만 체크해 저장하세요.
+                  현장명·주소가 자동으로 채워지고, 이어서 같은 건물의 승강기 대수까지 함께 조회돼요. 아래 결과에서 우리 회사가 관리하는 호기만 체크해 저장하세요. 승강기 번호는 QR 스캔으로도 읽을 수 있고, 건물명·주소는 2글자 이상 입력하면 추천 목록이 떠요.
                 </p>
 
                 {cacheResults.length > 0 && (
@@ -1433,10 +1715,15 @@ export default function TeamSitesPage() {
                       <span>같은 주소에 다른 관리업체 승강기가 섞여 있을 수 있어요. 관리업체명을 확인해서 우리 회사가 관리하는 호기만 체크해 주세요.</span>
                     </p>
 
+                    {cacheTruncated && (
+                      <p className="lf-tsm-trunc">상위 500건만 표시됐어요. 주소를 더 자세히 입력해 주세요.</p>
+                    )}
+
                     <div className="lf-tsm-reslist">
                       {cacheResults.map((r, idx) => {
                         const key = cacheRowKey(r, idx);
                         const registered = isRegistered(r);
+                        const dup = registered ? null : dupSiteOf(r);
                         const checked = registered || selectedCacheKeys.has(key);
                         return (
                           <label
@@ -1456,6 +1743,11 @@ export default function TeamSitesPage() {
                             <span className="lf-tsm-c3">{r.elevator_no || '-'}</span>
                             <span className="lf-tsm-c4">{r.mnt_cpny_nm || '관리업체 정보 없음'}</span>
                             {registered && <span className="lf-tsm-tag">등록됨</span>}
+                            {dup && (
+                              <span className="lf-tsm-tag dup" title={`${dup.siteName || '다른 현장'}에 이미 등록된 승강기번호예요`}>
+                                <span className="lf-tsm-tag-t">중복 · {dup.siteName || '다른 현장'}</span>
+                              </span>
+                            )}
                           </label>
                         );
                       })}
@@ -1912,6 +2204,11 @@ export default function TeamSitesPage() {
       })()}
 
       <TabBar active="sites" />
+
+      {/* QR 스캔 오버레이 — 카메라(BarcodeDetector) 또는 사진 촬영 폴백 */}
+      {qrOpen && (
+        <QrScanner onClose={() => setQrOpen(false)} onDetected={handleQrDetected} />
+      )}
     </div>
   );
 }
@@ -2051,6 +2348,9 @@ const TsMIcon = {
   ),
   chevron: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+  ),
+  qr: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.2" /><rect x="14" y="3" width="7" height="7" rx="1.2" /><rect x="3" y="14" width="7" height="7" rx="1.2" /><path d="M14 14h3v3h-3zM20 14v1M20 18v3h-3M14 20h1" /></svg>
   ),
 };
 // ─── 계약만료 D-day: 이미 로딩된 contract_end 값만으로 계산 (추가 DB 조회 0) ───
