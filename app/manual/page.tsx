@@ -1,158 +1,361 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+/**
+ * app/manual/page.tsx — 안전라인 점퍼 매뉴얼 (9개 제조사 · 124개 기종)
+ *  - 슬레이트 네이비 리뉴얼(.lf-man, app/globals.css) — 다른 메뉴 규칙은 건드리지 않음
+ *  - 첫 화면: 전체 검색칸 + 제조사 카드 9개(2열 / ≥620px 4열)
+ *  - 전체 검색: 124개 기종 통합 검색(기종명·제조사명) → 누르면 그 사진 라이트박스가 바로 열림
+ *  - 제조사 상세: 그 제조사 안 검색(19개 중 N개) + 썸네일 카드 그리드(1 / 2 / 3열)
+ *                + 빈 결과 → '전체 제조사에서 찾기'
+ *  - 라이트박스: Esc · ←/→ · 바깥 클릭 · 목록 순환, URL ?maker=&q=&open= 동기화(history.replaceState)
+ *  - 데이터(lib/manualsData.ts)와 /manuals 이미지는 그대로 사용(읽기 전용)
+ */
+
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { MANUALS_DATA } from '@/lib/manualsData';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
-import SearchBar from '@/components/ui/SearchBar';
-import UiCard from '@/components/ui/UiCard';
 import { LF } from '@/lib/ui-tokens';
 
-export default function ManualPage() {
-  const router = useRouter();
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+type Hit = { key: string; maker: string; file: string; label: string; idx: number };
+type Item = { file: string; label: string; idx: number };
 
-  const selectedManufacturer = useMemo(
-    () => MANUALS_DATA.find((m) => m.key === selectedKey) || null,
-    [selectedKey]
+const TOTAL = MANUALS_DATA.reduce((n, m) => n + m.photos.length, 0);
+const ALL: Hit[] = MANUALS_DATA.flatMap((m) =>
+  m.photos.map((p, i) => ({ key: m.key, maker: m.label, file: p.file, label: p.label, idx: i }))
+);
+const MAKER_KEYS = new Set(MANUALS_DATA.map((m) => m.key));
+const norm = (s: string) => (s || '').toLowerCase().replace(/\s+/g, '');
+const imgSrc = (key: string, file: string) => `/manuals/${key}/${encodeURIComponent(file)}`;
+
+function SearchGlyph() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M20 20l-4.6-4.6" />
+    </svg>
   );
+}
 
-  const filteredPhotos = useMemo(() => {
-    if (!selectedManufacturer) return [];
-    if (!search.trim()) return selectedManufacturer.photos;
-    return selectedManufacturer.photos.filter((p) =>
-      p.label.toLowerCase().includes(search.trim().toLowerCase())
-    );
-  }, [selectedManufacturer, search]);
+function ManualInner() {
+  const params = useSearchParams();
+  const [makerKey, setMakerKey] = useState<string | null>(() => {
+    const k = params.get('maker');
+    return k && MAKER_KEYS.has(k) ? k : null;
+  });
+  const [q, setQ] = useState(() => params.get('q') || '');
+  const [openIdx, setOpenIdx] = useState<number | null>(() => {
+    const o = params.get('open');
+    return o !== null && /^\d+$/.test(o) ? Number(o) : null;
+  });
 
-  const getImageSrc = (folder: string, file: string) =>
-    `/manuals/${folder}/${encodeURIComponent(file)}`;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+
+  const maker = useMemo(() => MANUALS_DATA.find((m) => m.key === makerKey) || null, [makerKey]);
+  const nq = norm(q.trim());
+
+  // 제조사 상세: 그 제조사 안에서만 검색(원본 인덱스 idx 유지)
+  const view = useMemo<Item[]>(() => {
+    if (!maker) return [];
+    return maker.photos
+      .map((p, i) => ({ file: p.file, label: p.label, idx: i }))
+      .filter((x) => !nq || norm(x.label).includes(nq));
+  }, [maker, nq]);
+
+  // 전체 검색: 9개 제조사 124개 기종에서 기종명·제조사명으로 찾기
+  const hits = useMemo<Hit[]>(
+    () => (nq ? ALL.filter((x) => norm(x.label).includes(nq) || norm(x.maker).includes(nq)) : []),
+    [nq]
+  );
+  const hitMakers = useMemo(() => new Set(hits.map((h) => h.key)).size, [hits]);
+
+  const lbPos = maker && openIdx !== null ? view.findIndex((x) => x.idx === openIdx) : -1;
+  const lbOpen = lbPos >= 0;
+  const lbItem = lbOpen ? view[lbPos] : null;
+
+  // URL 동기화 (?maker=&q=&open=) — 새로고침·공유해도 같은 제조사·검색어·라이트박스 유지
+  useEffect(() => {
+    const sp = new URLSearchParams();
+    if (makerKey) sp.set('maker', makerKey);
+    const t = q.trim();
+    if (t) sp.set('q', t);
+    if (makerKey && lbOpen && openIdx !== null) sp.set('open', String(openIdx));
+    const s = sp.toString();
+    window.history.replaceState(null, '', `/manual${s ? `?${s}` : ''}`);
+  }, [makerKey, q, lbOpen, openIdx]);
+
+  // 라이트박스 열림 동안 배경 스크롤 잠금
+  useEffect(() => {
+    if (!lbOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [lbOpen]);
+
+  // 라이트박스 열리면 닫기 버튼으로 포커스
+  useEffect(() => {
+    if (lbOpen) closeRef.current?.focus({ preventScroll: true });
+  }, [lbOpen]);
+
+  const closeLb = useCallback(() => {
+    setOpenIdx(null);
+    const el = lastFocusRef.current;
+    if (el && el.isConnected) el.focus({ preventScroll: true });
+    else searchRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const stepLb = useCallback((dir: number) => {
+    if (lbPos < 0 || view.length === 0) return;
+    const next = (lbPos + dir + view.length) % view.length;
+    setOpenIdx(view[next].idx);
+  }, [lbPos, view]);
+
+  // 키보드: Esc 닫기 · ← 이전 · → 다음
+  useEffect(() => {
+    if (!lbOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeLb(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLb(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stepLb(1); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lbOpen, closeLb, stepLb]);
+
+  const clearQ = useCallback(() => {
+    setQ('');
+    requestAnimationFrame(() => searchRef.current?.focus());
+  }, []);
+
+  const openMaker = useCallback((key: string) => {
+    setMakerKey(key);
+    setQ('');
+    setOpenIdx(null);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const backToList = useCallback(() => {
+    setMakerKey(null);
+    setQ('');
+    setOpenIdx(null);
+    window.scrollTo(0, 0);
+  }, []);
+
+  // 전체 검색 결과 → 목록을 건너뛰고 그 제조사·기종 사진 라이트박스를 바로 연다
+  const openHit = useCallback((h: Hit) => {
+    lastFocusRef.current = null;
+    setMakerKey(h.key);
+    setQ('');
+    setOpenIdx(h.idx);
+    window.scrollTo(0, 0);
+  }, []);
+
+  // 제조사 상세 빈 결과 → 전체 제조사에서 같은 검색어로 찾기
+  const goAllMakers = useCallback(() => {
+    setMakerKey(null);
+    setOpenIdx(null);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const searchClearBtn = q.trim() ? (
+    <button type="button" className="qclr on" aria-label="검색어 지우기" onClick={clearQ}>✕</button>
+  ) : null;
 
   return (
-    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
-      {!selectedManufacturer ? (
+    <div className="lf-man" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
+      {!maker ? (
         <>
           <PageHeader
-            maxWidth={1024}
-            onBack={() => router.back()}
-            backLabel="뒤로"
+            maxWidth={920}
+            eyebrow={`${MANUALS_DATA.length}개 제조사 · ${TOTAL}개 기종`}
             title="안전라인 점퍼 매뉴얼"
           />
-          <div style={{ maxWidth: 1024, margin: '0 auto', padding: '14px 16px 0' }}>
-            <p style={{ fontSize: 13, color: LF.muted, marginBottom: 14, lineHeight: 1.55 }}>
-              제조사를 선택하면 기종별 점퍼 위치 사진을 확인할 수 있습니다.
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-              {MANUALS_DATA.map((m) => (
-                <UiCard
-                  key={m.key}
-                  padding={18}
-                  onClick={() => {
-                    setSelectedKey(m.key);
-                    setSearch('');
-                  }}
-                  style={{ textAlign: 'center' }}
-                >
-                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>{m.label}</div>
-                  <div style={{ fontSize: 12, color: LF.faint, marginTop: 4 }}>{m.photos.length}개 기종</div>
-                </UiCard>
-              ))}
-            </div>
-          </div>
+          <main className="wrap">
+            <section className="search">
+              <div className="qbox">
+                <span className="ic" aria-hidden="true"><SearchGlyph /></span>
+                <input
+                  ref={searchRef}
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="전체 기종 검색 (예: STVF, DY30)"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  aria-label="전체 기종명 검색"
+                />
+                {searchClearBtn}
+              </div>
+              <p className="meta">
+                {nq
+                  ? (<>전체 <b>{MANUALS_DATA.length}</b>개 제조사 <b>{TOTAL}</b>개 기종에서 찾음</>)
+                  : (<>제조사를 고르거나, 위에서 <b>기종명</b>을 바로 검색하세요</>)}
+              </p>
+            </section>
+
+            {!nq ? (
+              <section>
+                <div className="sechead">
+                  <h2>제조사</h2>
+                  <span className="sub">{MANUALS_DATA.length}개 제조사 · 누르면 기종 목록</span>
+                </div>
+                <div className="mgrid">
+                  {MANUALS_DATA.map((m) => (
+                    <button key={m.key} type="button" className="mcard" onClick={() => openMaker(m.key)}>
+                      <span className="mname">{m.label}</span>
+                      <span className="mfoot">
+                        <span className="mcount"><b>{m.photos.length}</b>종</span>
+                        <span className="mgo" aria-hidden="true">›</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <section>
+                <div className="sechead">
+                  <h2>검색 결과 {hits.length}개</h2>
+                  <span className="sub">
+                    {hits.length > 0 ? `${hitMakers}개 제조사에서 찾음 · 누르면 바로 열림` : ''}
+                  </span>
+                </div>
+                {hits.length > 0 && (
+                  <div className="dgrid">
+                    {hits.map((h) => (
+                      <button key={`${h.key}-${h.file}`} type="button" className="mrow" onClick={() => openHit(h)}>
+                        <span className="mthumb">
+                          <img src={imgSrc(h.key, h.file)} alt="" loading="lazy" />
+                        </span>
+                        <span className="mtext">
+                          <span className="mlabel">{h.label}</span>
+                          <span className="mmaker">{h.maker}</span>
+                        </span>
+                        <span className="mgo" aria-hidden="true">›</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {hits.length === 0 && (
+                  <div className="empty">
+                    <span className="eic" aria-hidden="true">⌕</span>
+                    <b>검색 결과가 없습니다</b>
+                    <p>기종명의 일부만 넣어 보세요. 예: <b>STVF</b>, <b>DY30</b>, <b>VVVF</b></p>
+                    <button type="button" className="ebtn" onClick={clearQ}>검색어 지우기</button>
+                  </div>
+                )}
+              </section>
+            )}
+          </main>
         </>
       ) : (
         <>
           <PageHeader
-            maxWidth={1024}
-            onBack={() => setSelectedKey(null)}
+            maxWidth={920}
+            eyebrow="안전라인 점퍼 매뉴얼"
+            title={maker.label}
+            onBack={backToList}
             backLabel="제조사 목록"
-            title={selectedManufacturer.label}
+            right={<span className="hcnt">{nq ? `${view.length} / ${maker.photos.length}종` : `${maker.photos.length}종`}</span>}
           />
-          <div style={{ maxWidth: 1024, margin: '0 auto', padding: '14px 16px 0' }}>
-            <SearchBar
-              value={search}
-              onChange={setSearch}
-              placeholder="기종명 검색 (예: VVVF, DY20 등)"
-              style={{ marginBottom: 14 }}
-            />
+          <main className="wrap">
+            <section className="search">
+              <div className="qbox">
+                <span className="ic" aria-hidden="true"><SearchGlyph /></span>
+                <input
+                  ref={searchRef}
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder={`${maker.label} 검색 (예: ${maker.photos[0]?.label || ''})`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  aria-label="기종명 검색"
+                />
+                {searchClearBtn}
+              </div>
+              <p className="meta">
+                {!nq
+                  ? (<><b>{maker.photos.length}</b>개 기종 · 사진을 누르면 크게 열립니다</>)
+                  : view.length > 0
+                    ? (<><b>{maker.photos.length}</b>개 중 <b>{view.length}</b>개 · 사진을 누르면 크게 열립니다</>)
+                    : (<><b>{maker.photos.length}</b>개 중 <b>0</b>개 · 전체 제조사에서 찾아보세요</>)}
+              </p>
+            </section>
 
-            <UiCard>
-              {filteredPhotos.map((p, idx) => (
-                <button
-                  key={p.file}
-                  onClick={() => setLightboxIndex(idx)}
-                  style={{
-                    width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '14px 16px', textAlign: 'left', background: 'none', border: 0,
-                    borderTop: idx ? `1px solid ${LF.border}` : 'none', cursor: 'pointer',
-                    color: LF.text, fontSize: 14, fontWeight: 600,
-                  }}
-                >
-                  <span>{p.label}</span>
-                  <span style={{ color: LF.faint }}>›</span>
-                </button>
-              ))}
-              {filteredPhotos.length === 0 && (
-                <div style={{ textAlign: 'center', fontSize: 13.5, color: LF.faint, padding: '40px 16px' }}>
-                  검색 결과가 없습니다.
+            <section>
+              {view.length > 0 ? (
+                <div className="dgrid">
+                  {view.map((x) => (
+                    <button
+                      key={x.file}
+                      type="button"
+                      className="mrow"
+                      onClick={(e) => {
+                        lastFocusRef.current = e.currentTarget;
+                        setOpenIdx(x.idx);
+                      }}
+                    >
+                      <span className="mthumb">
+                        <img src={imgSrc(maker.key, x.file)} alt="" loading="lazy" />
+                      </span>
+                      <span className="mtext">
+                        <span className="mlabel">{x.label}</span>
+                      </span>
+                      <span className="mgo" aria-hidden="true">›</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty">
+                  <span className="eic" aria-hidden="true">⌕</span>
+                  <b>&apos;{q.trim()}&apos; — {maker.label}에는 없습니다</b>
+                  <p>다른 제조사에 있을 수 있어요. 전체 {MANUALS_DATA.length}개 제조사에서 찾아보세요.</p>
+                  <button type="button" className="ebtn" onClick={goAllMakers}>전체 제조사에서 찾기</button>
                 </div>
               )}
-            </UiCard>
-          </div>
-
-          {/* 확대보기 (라이트박스) */}
-          {lightboxIndex !== null && filteredPhotos[lightboxIndex] && (
-            <div
-              className="fixed inset-0 bg-black/80 z-50 flex flex-col items-center justify-center p-4"
-              onClick={() => setLightboxIndex(null)}
-            >
-              <div
-                className="text-white text-sm mb-2"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {filteredPhotos[lightboxIndex].label}
-              </div>
-              <img
-                src={getImageSrc(selectedManufacturer.key, filteredPhotos[lightboxIndex].file)}
-                alt={filteredPhotos[lightboxIndex].label}
-                className="max-w-full max-h-[80vh] object-contain"
-                onClick={(e) => e.stopPropagation()}
-              />
-              <div className="flex gap-4 mt-4" onClick={(e) => e.stopPropagation()}>
-                <button
-                  onClick={() =>
-                    setLightboxIndex(
-                      (lightboxIndex - 1 + filteredPhotos.length) % filteredPhotos.length
-                    )
-                  }
-                  className="text-white text-2xl px-3"
-                >
-                  ‹
-                </button>
-                <button
-                  onClick={() => setLightboxIndex(null)}
-                  className="text-white text-sm border border-white rounded px-4 py-1"
-                >
-                  닫기
-                </button>
-                <button
-                  onClick={() =>
-                    setLightboxIndex((lightboxIndex + 1) % filteredPhotos.length)
-                  }
-                  className="text-white text-2xl px-3"
-                >
-                  ›
-                </button>
-              </div>
-            </div>
-          )}
+            </section>
+          </main>
         </>
+      )}
+
+      {/* 확대보기 (라이트박스) */}
+      {maker && lbItem && (
+        <div
+          className="lb"
+          role="dialog"
+          aria-modal="true"
+          aria-label="매뉴얼 크게 보기"
+          onClick={(e) => { if (e.target === e.currentTarget) closeLb(); }}
+        >
+          <div className="lb-top">
+            <button ref={closeRef} type="button" className="lb-x" aria-label="닫기" onClick={closeLb}>✕</button>
+            <div className="lb-t">
+              <span className="lb-maker">{maker.label} · 안전라인 점퍼</span>
+              <span className="lb-name">{lbItem.label}</span>
+            </div>
+            <span className="lb-count">{lbPos + 1} / {view.length}</span>
+          </div>
+          <div
+            className="lb-stage"
+            onClick={(e) => { if (e.target === e.currentTarget) closeLb(); }}
+          >
+            <img src={imgSrc(maker.key, lbItem.file)} alt={lbItem.label} />
+          </div>
+          <div className="lb-bot">
+            <button type="button" className="lb-nav" onClick={() => stepLb(-1)}>‹ 이전</button>
+            <button type="button" className="lb-nav" onClick={() => stepLb(1)}>다음 ›</button>
+          </div>
+        </div>
       )}
 
       <TabBar active="manual" />
     </div>
   );
+}
+
+export default function ManualPage() {
+  return <Suspense fallback={null}><ManualInner /></Suspense>;
 }
