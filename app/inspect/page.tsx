@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import SearchBar from '@/components/ui/SearchBar';
-import { LF, LFH } from '@/lib/ui-tokens';
+import { LF } from '@/lib/ui-tokens';
 
 const getTag = (xml: string, tag: string) =>
   xml.match(new RegExp(`<${tag}>(.*?)<\/${tag}>`))?.[1] || '';
@@ -133,6 +133,9 @@ export default function InspectPage() {
   const [condFilter, setCondFilter] = useState<'all' | 'open' | 'done'>('open');
   const keepOpenRef = useRef<Set<string>>(new Set());
   const [showAllUnits, setShowAllUnits] = useState(false);
+  // 검사 첫 화면 — 현장별 아코디언(기본 모두 접힘) / 현장 지적사항 — 호기 카드 아코디언(첫 호기만 기본 펼침)
+  const [openSites, setOpenSites] = useState<Record<string, boolean>>({});
+  const [unitOpen, setUnitOpen] = useState<Record<string, boolean>>({});
   // 동별 호기 번호 (현장 전체 일련번호 hogi_no → 동 안에서 1,2,3…)
   const [dongNo, setDongNo] = useState<Record<string, number>>({});
   const applyDongNo = (list: any[]) => {
@@ -169,21 +172,21 @@ export default function InspectPage() {
     if (diffDays < 0)
       return {
         label: '검사기한초과',
-        style: { color: '#fff', background: C.red },
+        style: { color: '#B42318', background: '#FEF2F2' },
         urgent: true,
         diffDays,
       };
     if (diffDays <= 30)
       return {
         label: `D-${diffDays}`,
-        style: { color: C.red, background: '#fee2e2' },
+        style: { color: '#B45309', background: '#FFF7ED' },
         urgent: true,
         diffDays,
       };
     if (diffDays <= 90)
       return {
         label: `D-${diffDays}`,
-        style: { color: C.amber, background: '#fef3c7' },
+        style: { color: '#2B4257', background: '#EEF2F6' },
         urgent: true,
         diffDays,
       };
@@ -399,6 +402,8 @@ export default function InspectPage() {
     setSelectedSite(site);
     setSiteSearch('');
     setSelectedElev(null);
+    setUnitOpen({});
+    setShowAllUnits(false);
     setElevators([]);
     setSiteReportRows([]);
     setElevsLoading(true);
@@ -977,19 +982,71 @@ export default function InspectPage() {
           .slice(0, 30)
       : sites.slice(0, 20);
 
-  // 검사 첫화면 요약 필터 (기한초과 / 30일 이내 / 90일 이내)
-  const overdueCount = overviewList.filter((r: any) => (r.dday.diffDays ?? 0) < 0).length;
-  const d30Count = overviewList.filter((r: any) => (r.dday.diffDays ?? 0) >= 0 && (r.dday.diffDays ?? 0) <= 30).length;
-  const d90Count = overviewList.length;
-  const overviewFiltered = overviewList.filter((r: any) => {
-    const d = r.dday.diffDays ?? 0;
-    if (overviewFilter === 'overdue') return d < 0;
-    if (overviewFilter === 'd30') return d >= 0 && d <= 30;
-    if (overviewFilter === 'd90') return d <= 90;
-    return true;
-  });
+  // 검사 첫화면 요약 타일 3구간 — 서로 겹치지 않게 분리 (합계 = 90일 이내 전체)
+  //   기한초과(diffDays < 0) / 30일 이내(D-0~30) / 90일 이내(D-31~90)
+  const isOverdueRow = (r: any) => (r.dday.diffDays ?? 0) < 0;
+  const isD30Row = (r: any) => { const d = r.dday.diffDays ?? 0; return d >= 0 && d <= 30; };
+  const isD90Row = (r: any) => { const d = r.dday.diffDays ?? 0; return d > 30 && d <= 90; };
+  const overdueCount = overviewList.filter(isOverdueRow).length;
+  const d30Count = overviewList.filter(isD30Row).length;
+  const d90Count = overviewList.filter(isD90Row).length;
+  const overviewFiltered = overviewList.filter((r: any) =>
+    overviewFilter === 'overdue' ? isOverdueRow(r)
+    : overviewFilter === 'd30' ? isD30Row(r)
+    : overviewFilter === 'd90' ? isD90Row(r)
+    : true
+  );
   const overviewFilterLabel =
     overviewFilter === 'overdue' ? '기한초과' : overviewFilter === 'd30' ? '30일 이내' : overviewFilter === 'd90' ? '90일 이내' : '';
+
+  // 현장별 묶음 — 가장 급한 현장(기한초과 → 빠른 D-day) 순으로 정렬
+  type SiteGroup = {
+    site: any; siteId: string; siteName: string; units: any[];
+    minDiff: number; overdueCount: number; badge: string; badgeCls: 'over' | 'd30' | 'd90';
+  };
+  const siteGroupMap = new Map<string, SiteGroup>();
+  const siteGroups: SiteGroup[] = [];
+  overviewFiltered.forEach((r: any) => {
+    const sid = String(r.site.id);
+    let g = siteGroupMap.get(sid);
+    if (!g) {
+      g = { site: r.site, siteId: sid, siteName: r.site.siteName || r.site.name || '', units: [], minDiff: 9999, overdueCount: 0, badge: '', badgeCls: 'd90' };
+      siteGroupMap.set(sid, g);
+      siteGroups.push(g);
+    }
+    g.units.push(r);
+    const d = r.dday.diffDays ?? 9999;
+    if (d < g.minDiff) g.minDiff = d;
+    if (d < 0) g.overdueCount += 1;
+  });
+  siteGroups.forEach((g) => {
+    g.units.sort((a: any, b: any) => {
+      const da = a.dday.diffDays ?? 9999, db = b.dday.diffDays ?? 9999;
+      if (da !== db) return da - db;
+      const dongA = String(a.elev.dong || ''), dongB = String(b.elev.dong || '');
+      if (dongA !== dongB) return dongA.localeCompare(dongB, 'ko', { numeric: true });
+      return String(a.elev.hogiNo || '').localeCompare(String(b.elev.hogiNo || ''), 'ko', { numeric: true });
+    });
+    if (g.overdueCount > 0) {
+      g.badgeCls = 'over';
+      g.badge = g.overdueCount > 1 ? `기한초과 ${g.overdueCount}` : '기한초과';
+    } else if (g.minDiff <= 30) {
+      g.badgeCls = 'd30';
+      g.badge = `D-${g.minDiff}`;
+    } else {
+      g.badgeCls = 'd90';
+      g.badge = `D-${g.minDiff}`;
+    }
+  });
+  siteGroups.sort((a, b) => (a.minDiff - b.minDiff) || a.siteName.localeCompare(b.siteName, 'ko', { numeric: true }));
+  const siteGroupIds = siteGroups.map((g) => g.siteId);
+  const allSitesOpen = siteGroupIds.length > 0 && siteGroupIds.every((id) => !!openSites[id]);
+  const toggleAllSites = () => {
+    if (allSitesOpen) { setOpenSites({}); return; }
+    const next: Record<string, boolean> = {};
+    siteGroupIds.forEach((id) => { next[id] = true; });
+    setOpenSites(next);
+  };
 
   const sortedElevators = [...elevators].sort(
     (a: any, b: any) =>
@@ -1031,7 +1088,10 @@ export default function InspectPage() {
     return ((dongNo[a.id] || parseInt(hogiNum(a.hogiNo) || '0')) - (dongNo[b.id] || parseInt(hogiNum(b.hogiNo) || '0')));
   };
   const resultColor = (w?: string) => (w === '합격' ? C.green : w === '조건부합격' ? C.amber : w ? C.red : C.inkFaint);
-  const DONE = '#15803d';
+  const DONE = '#2B4257'; // 슬레이트 네이비 — 완료/진행 색 통일
+  const pillCls = (w?: string) => (w === '불합격' ? 'over' : w === '조건부합격' ? 'd30' : w ? 'd90' : 'none');
+  const ddayCls = (diff: number) => (diff < 0 ? 'over' : diff <= 30 ? 'd30' : 'd90');
+  const fmtInspDate = (v: any) => { const d = parseYmd(v); return d ? d.toLocaleDateString('ko-KR') : ''; };
   const siteName = selectedSite?.siteName || selectedSite?.name || '';
   const today = new Date().toLocaleDateString('ko-KR');
 
@@ -1070,79 +1130,102 @@ export default function InspectPage() {
   // ───── UI 조각 ─────
   const card: CSSProperties = { background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14 };
   const sub: CSSProperties = { fontSize: 12, color: LF.faint };
-  const btn = (primary = false): CSSProperties => ({
-    height: 36, padding: '0 14px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
-    border: primary ? 'none' : `1px solid ${C.line}`, background: primary ? C.ink : C.surface, color: primary ? '#fff' : C.inkSoft,
-  });
   const chip = (w?: string) => (
-    <span style={{ fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 6, color: resultColor(w), background: `${resultColor(w)}14`, whiteSpace: 'nowrap' }}>
-      {w || '이력 없음'}
-    </span>
+    <span className={`pill ${pillCls(w)}`}>{w || '이력 없음'}</span>
   );
 
-  // 지적항목 1줄 (체크 + 내용 + 비고)
+  // 지적항목 1줄 (체크 + 내용 + 비고) — .lf-inspt .uitem · ≥720px 2열(.ubody)
   const renderItem = (rowId: string | undefined, f: any, i: number) => {
     const k = itemKey(f, i);
     const c = getCheck(rowId, k);
-    const color = c.done ? DONE : C.ink;
     return (
-      <div key={i} style={{ display: 'flex', gap: 12, padding: '12px 0', borderTop: i ? `1px solid ${C.bg}` : 'none' }}>
+      <div key={i} className={`uitem${c.done ? ' done' : ''}`}>
         <button
+          type="button"
           onClick={() => setCheck(rowId, k, { done: !c.done })}
           disabled={!rowId}
           aria-label="처리 완료"
-          style={{
-            width: 24, height: 24, borderRadius: 7, flexShrink: 0, marginTop: 1, cursor: rowId ? 'pointer' : 'default',
-            border: c.done ? 'none' : `2px solid ${C.line}`, background: c.done ? DONE : '#fff', color: '#fff',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 900,
-          }}
-        >{c.done ? '✓' : ''}</button>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {(f.standardArticle || f.standardTitle1) && (
-            <div style={{ fontSize: 12, fontWeight: 700, color: c.done ? DONE : C.inkDim, marginBottom: 2 }}>
-              {f.standardArticle} {f.standardTitle1}
-            </div>
+          aria-pressed={c.done}
+          className={`ck${c.done ? ' done' : ''}`}
+        >
+          {c.done && (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
           )}
-          <div style={{ fontSize: 13.5, lineHeight: 1.5, color, fontWeight: 600, transition: 'color .15s' }}>{formatFailText(f)}</div>
+        </button>
+        <div className="uit">
+          {(f.standardArticle || f.standardTitle1) && (
+            <div className="uia">{f.standardArticle} {f.standardTitle1}</div>
+          )}
+          <div className="uid">{formatFailText(f)}</div>
           <input
+            className="uinput"
             value={c.note}
             onChange={(e) => setCheck(rowId, k, { note: e.target.value })}
             disabled={!rowId}
             placeholder="비고 · 처리 내용"
-            style={{
-              marginTop: 8, width: '100%', height: 36, borderRadius: 9, padding: '0 11px', fontSize: 13, outline: 'none',
-              border: `1px solid ${c.done ? `${DONE}55` : C.line}`, background: c.done ? `${DONE}08` : '#fff', color: c.done ? DONE : C.ink,
-              boxSizing: 'border-box',
-            }}
           />
-          {c.done && c.at && <div style={{ fontSize: 11, color: DONE, marginTop: 4 }}>처리 {new Date(c.at).toLocaleDateString('ko-KR')}</div>}
+          {c.done && c.at && <div className="uidone">처리 {new Date(c.at).toLocaleDateString('ko-KR')}</div>}
         </div>
       </div>
     );
   };
 
-  const renderUnit = (r: (typeof condRows)[number]) => {
+  // 호기 카드 아코디언 — 첫 호기 카드만 기본 펼침, 나머지는 한 줄(호기 · 등급 · 처리수/전체 + 진행 막대)로 접힘
+  const toggleUnit = (id: string, defaultOpen: boolean) => {
+    setUnitOpen((prev) => ({ ...prev, [id]: !(prev[id] ?? defaultOpen) }));
+  };
+  const renderUnit = (r: (typeof condRows)[number], idx: number) => {
     const allDone = r.done === r.fails.length;
     const id = r.src?.id;
+    const uid = String(r.elev.id);
+    const open = unitOpen[uid] ?? (idx === 0);
+    const pct = r.fails.length ? Math.round((r.done / r.fails.length) * 100) : 0;
+    const toggle = () => toggleUnit(uid, idx === 0);
     return (
-      <div key={r.elev.id} style={{ ...card, borderColor: allDone ? `${DONE}55` : C.line, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: allDone ? `${DONE}0a` : LF.surface2, borderBottom: `1px solid ${LF.border}` }}>
-          <button onClick={() => handleElevClick(r.elev)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 15, fontWeight: 800, color: C.ink }}>
-            {unitLabel(r.elev)}
-          </button>
-          {chip(r.latest?.disp_words)}
-          <span style={sub}>{fmtYmd(r.src?.inspct_de)} {r.src?.inspct_kind_nm || ''}</span>
-          <span style={{ marginLeft: 'auto', fontSize: 12.5, fontWeight: 800, color: allDone ? DONE : C.inkDim }}>{r.done}/{r.fails.length}</span>
-          {id && dirty[id] && (
-            <button onClick={() => saveRowChecks(id, r.fails.length)} disabled={savingRow === id} style={{ ...btn(true), height: 30, padding: '0 12px', fontSize: 12 }}>
-              {savingRow === id ? '저장 중' : '저장'}
-            </button>
-          )}
+      <article key={uid} className={`ucard${open ? ' open' : ''}${allDone ? ' all-done' : ''}`}>
+        <div
+          className="uhead"
+          role="button"
+          tabIndex={0}
+          aria-expanded={open}
+          onClick={toggle}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+          }}
+        >
+          <span className="uhl">
+            <span className="uhr1">
+              <button
+                type="button"
+                className="un"
+                title="호기 상세 이력 보기"
+                onClick={(e) => { e.stopPropagation(); handleElevClick(r.elev); }}
+              >{unitLabel(r.elev)}</button>
+              {chip(r.latest?.disp_words)}
+            </span>
+            <span className="udt">{fmtInspDate(r.src?.inspct_de)} {r.src?.inspct_kind_nm || ''}</span>
+          </span>
+          <span className="uhr2">
+            {id && dirty[id] && (
+              <button
+                type="button"
+                className="usave"
+                onClick={(e) => { e.stopPropagation(); saveRowChecks(id, r.fails.length); }}
+                disabled={savingRow === id}
+              >{savingRow === id ? '저장 중' : '저장'}</button>
+            )}
+            <span className={`pr${allDone ? ' all' : ''}`}>{r.done}/{r.fails.length}</span>
+            <span className="mini" aria-hidden><i style={{ width: `${pct}%` }} /></span>
+            <svg className="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+          </span>
         </div>
-        <div style={{ padding: '2px 16px 6px' }}>
-          {r.fails.map((f: any, i: number) => renderItem(id, f, i))}
-        </div>
-      </div>
+        {open && (
+          <div className="ubody">
+            {r.fails.map((f: any, i: number) => renderItem(id, f, i))}
+          </div>
+        )}
+      </article>
     );
   };
 
@@ -1293,7 +1376,7 @@ export default function InspectPage() {
 
       {printMode === 'elev' && selectedElev ? printElev : selectedSite ? printSite : null}
 
-      <div className="ins-screen" style={{ background: LF.bg, minHeight: '100vh', paddingBottom: 120, color: LF.text }}>
+      <div className="ins-screen lf-inspt" style={{ background: LF.bg, minHeight: '100vh', paddingBottom: 120, color: LF.text }}>
         {/* 헤더 */}
         <header style={{
           position: 'sticky', top: 0, zIndex: 20, background: LF.surface,
@@ -1303,7 +1386,7 @@ export default function InspectPage() {
             {selectedElev ? (
               <button
                 onClick={() => { setSelectedElev(null); setApiError(''); }}
-                style={{ height: 34, padding: '0 10px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.text, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.text, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
               >‹ 지적사항</button>
             ) : null}
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -1320,8 +1403,8 @@ export default function InspectPage() {
                 disabled={overviewLoading}
                 aria-label="검사 예정 목록 새로고침"
                 style={{
-                  height: 34, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: LFH.tonalText,
-                  fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', flexShrink: 0,
+                  height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: '#1F3245',
+                  fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', flexShrink: 0,
                   cursor: overviewLoading ? 'default' : 'pointer', opacity: overviewLoading ? 0.65 : 1,
                 }}
               >
@@ -1334,7 +1417,7 @@ export default function InspectPage() {
             {selectedSite && !selectedElev && (
               <button
                 onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
-                style={{ height: 32, padding: '0 10px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.muted, fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.muted, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
               >현장 변경</button>
             )}
           </div>
@@ -1345,7 +1428,7 @@ export default function InspectPage() {
           <div style={{ background: LF.surface, borderBottom: `1px solid ${LF.border}` }}>
             <div style={{ maxWidth: 920, margin: '0 auto', padding: '10px 16px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.inkDim, marginBottom: 8 }}>
-                <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: apiError ? C.red : (apiLoading || siteReportLoading) ? C.amber : C.green }} />
+                <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: apiError ? '#B42318' : (apiLoading || siteReportLoading) ? '#B45309' : '#2B4257' }} />
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {selectedElev
                     ? (apiLoading ? '조회 중...'
@@ -1368,7 +1451,7 @@ export default function InspectPage() {
                   onClick={() => (selectedElev ? handleElevClick(selectedElev, true) : loadSiteReport(selectedSite, elevators))}
                   disabled={refreshDisabled}
                   style={{
-                    height: 44, borderRadius: 12, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: LFH.tonalText,
+                    height: 44, borderRadius: 12, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: '#1F3245',
                     fontSize: 14, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
                     cursor: refreshDisabled ? 'default' : 'pointer', opacity: refreshDisabled ? 0.55 : 1,
                   }}
@@ -1383,7 +1466,7 @@ export default function InspectPage() {
                   disabled={printDisabled}
                   style={{
                     height: 44, borderRadius: 12, border: 'none', background: LF.accent, color: '#fff',
-                    fontSize: 14, fontWeight: 800, boxShadow: '0 4px 12px rgba(37,99,235,0.26)',
+                    fontSize: 14, fontWeight: 800, boxShadow: '0 4px 12px rgba(43,66,87,0.22)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
                     cursor: printDisabled ? 'default' : 'pointer', opacity: printDisabled ? 0.5 : 1,
                   }}
@@ -1398,14 +1481,14 @@ export default function InspectPage() {
           </div>
         )}
 
-        <main style={{ maxWidth: 920, margin: '0 auto', padding: '18px 16px' }}>
+        <main className="lf-inspt-main">
           {selectedSite && dirtyCount > 0 && (
             <div style={{ ...card, background: '#fffbeb', borderColor: '#fde68a', padding: '10px 12px 10px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', minWidth: 0 }}>저장하지 않은 체크/비고 {dirtyCount}건</span>
               <button
                 onClick={saveAllDirty}
                 disabled={!!savingRow}
-                style={{ marginLeft: 'auto', height: 34, padding: '0 12px', borderRadius: 9, border: 'none', background: C.primary, color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, boxShadow: '0 3px 8px rgba(37,99,235,0.22)', opacity: savingRow ? 0.6 : 1 }}
+                style={{ marginLeft: 'auto', height: 34, padding: '0 12px', borderRadius: 9, border: 'none', background: '#2B4257', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, boxShadow: '0 3px 8px rgba(43,66,87,0.22)', opacity: savingRow ? 0.6 : 1 }}
               >모두 저장 ({dirtyCount})</button>
             </div>
           )}
@@ -1420,11 +1503,11 @@ export default function InspectPage() {
 
           {/* ── 현장 선택 전 ── */}
           {!selectedSite && (
-            <div style={{ maxWidth: 620, margin: '6px auto 0' }}>
+            <div className="home-wrap">
               <SearchBar
                 value={siteSearch}
                 onChange={setSiteSearch}
-                placeholder="현장명 · 주소로 검색"
+                placeholder="현장명 · 주소로 검색해 지적사항 보기"
                 autoFocus
               />
               {siteSearch && (
@@ -1446,83 +1529,104 @@ export default function InspectPage() {
                 </div>
               )}
 
-              {/* 긴급 요약 필터 3종 — 누르면 해당 조건만, 다시 누르면 전체 */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8, marginTop: 12 }}>
+              {/* 요약 타일 3종 — 기한초과 / 30일 이내 / 90일 이내 (서로 겹치지 않는 3구간, 합 = 전체). 누르면 해당 조건만, 다시 누르면 전체 */}
+              <div className="tiles">
                 {([
-                  ['overdue', '기한초과', overdueCount, LFH.danger, LFH.dangerSoft, LFH.dangerLine],
-                  ['d30', '30일 이내', d30Count, LFH.warn, '#fffbeb', '#fcd34d'],
-                  ['d90', '90일 이내', d90Count, LFH.accent, LFH.accentSoft, LFH.accentLine],
-                ] as const).map(([key, label, count, color, activeBg, activeBorder]) => {
+                  ['overdue', '기한초과', overdueCount, '기한이 지났어요'],
+                  ['d30', '30일 이내', d30Count, 'D-1 ~ 30'],
+                  ['d90', '90일 이내', d90Count, 'D-31 ~ 90'],
+                ] as const).map(([key, label, count, subText]) => {
                   const active = overviewFilter === key;
                   return (
                     <button
                       key={key}
+                      type="button"
                       onClick={() => setOverviewFilter(active ? 'all' : key)}
                       aria-pressed={active}
-                      style={{
-                        textAlign: 'left', padding: '11px 12px', borderRadius: 12, minWidth: 0, cursor: 'pointer',
-                        border: active ? `1.5px solid ${activeBorder}` : `1px solid ${LF.border}`,
-                        background: active ? activeBg : LF.surface,
-                        display: 'flex', flexDirection: 'column', gap: 4,
-                      }}
+                      className={`tile ${key}${active ? ' on' : ''}`}
                     >
-                      <span style={{ fontSize: 12, fontWeight: 700, color, whiteSpace: 'nowrap' }}>{label}</span>
-                      <span style={{ fontSize: 20, fontWeight: 800, color, letterSpacing: -0.4, lineHeight: 1.1 }}>
-                        {count}<span style={{ fontSize: 12, fontWeight: 700, marginLeft: 2 }}>대</span>
-                      </span>
+                      <span className="tl">{label}</span>
+                      <span className="tn">{count}<span className="tu">대</span></span>
+                      <span className="td">{subText}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div style={{ marginTop: 18 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <b style={{ fontSize: 15, color: C.ink }}>검사 예정 목록</b>
-                  <button
-                    onClick={() => setOverviewFilter('all')}
-                    style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: LF.accent, fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}
-                  >
-                    {overviewFilter === 'all'
-                      ? `전체 보기 · ${overviewList.length}대`
-                      : `${overviewFilterLabel} ${overviewFiltered.length}대 · 전체 보기`}
-                  </button>
-                </div>
-                {overviewVerifying && (
-                  <div style={{ fontSize: 12, fontWeight: 600, color: C.amber, marginBottom: 8 }}>{overviewVerifying}</div>
+              <div className="sumline">
+                <b>{overviewFilter === 'all' ? '검사 예정' : overviewFilterLabel} {overviewFiltered.length}대</b>
+                <span>· {siteGroups.length}개 현장</span>
+                {overviewFilter !== 'all' && (
+                  <button type="button" className="sumline-clear" onClick={() => setOverviewFilter('all')}>전체 보기</button>
                 )}
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {overviewLoading && <div style={{ ...card, padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>불러오는 중...</div>}
-                  {!overviewLoading && overviewList.length === 0 && (
-                    <div style={{ ...card, padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>90일 이내 예정된 검사가 없습니다</div>
-                  )}
-                  {!overviewLoading && overviewList.length > 0 && overviewFiltered.length === 0 && (
-                    <div style={{ ...card, padding: 28, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>해당하는 검사가 없습니다</div>
-                  )}
-                  {!overviewLoading && overviewFiltered.map((r: any) => {
-                    const diff = r.dday.diffDays ?? 0;
-                    const accent = diff < 0 ? LFH.danger : diff <= 30 ? LFH.warn : LFH.accent;
-                    const dueDateStr = ymdDash(r.elev.dueDate);
-                    const pillLabel = diff < 0 ? '기한초과' : `D-${diff}`;
+                <span className="hint">현장을 누르면 호기가 펼쳐져요</span>
+              </div>
+
+              <div className="sechead">
+                <b>현장별 검사 예정</b>
+                <span className="cnt">{siteGroups.length}곳</span>
+                {siteGroups.length > 0 && (
+                  <button type="button" className="link" onClick={toggleAllSites} aria-pressed={allSitesOpen}>
+                    {allSitesOpen ? '모두 접기' : '모두 펼치기'}
+                  </button>
+                )}
+              </div>
+
+              {overviewVerifying && (
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#B45309', marginBottom: 8 }}>{overviewVerifying}</div>
+              )}
+              {overviewLoading && <div className="empty-card">불러오는 중...</div>}
+              {!overviewLoading && overviewList.length === 0 && (
+                <div className="empty-card">90일 이내 예정된 검사가 없습니다</div>
+              )}
+              {!overviewLoading && overviewList.length > 0 && siteGroups.length === 0 && (
+                <div className="empty-card">해당하는 검사가 없습니다</div>
+              )}
+              {!overviewLoading && siteGroups.length > 0 && (
+                <div className="sites">
+                  {siteGroups.map((g) => {
+                    const open = !!openSites[g.siteId];
+                    const rep = g.units[0];
+                    const subText = g.units.length > 1
+                      ? `${g.units.length}대 · ${unitLabel(rep.elev)} 외 ${g.units.length - 1}대`
+                      : `1대 · ${unitLabel(rep.elev)}`;
                     return (
-                      <button key={r.elev.id} onClick={() => goToElevator(r.site, r.elev)} style={{
-                        width: '100%', textAlign: 'left', padding: 0, borderRadius: 14, border: `1px solid ${LF.border}`,
-                        background: LF.surface, overflow: 'hidden', cursor: 'pointer', display: 'flex', alignItems: 'stretch',
-                      }}>
-                        <span style={{ width: 5, flexShrink: 0, background: accent }} />
-                        <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
-                          <span style={{ minWidth: 0, flex: 1, display: 'block' }}>
-                            <span style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.site.siteName || r.site.name}</span>
-                            <span style={{ display: 'block', fontSize: 12, color: C.inkDim, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {unitLabel(r.elev)}{dueDateStr ? ` · ${dueDateStr} ${diff < 0 ? '만료' : '예정'}` : ''}
-                            </span>
+                      <article key={g.siteId} className={`scard${open ? ' open' : ''}`}>
+                        <button
+                          type="button"
+                          className="shead"
+                          aria-expanded={open}
+                          onClick={() => setOpenSites((prev) => ({ ...prev, [g.siteId]: !prev[g.siteId] }))}
+                        >
+                          <span className={`sbar ${g.badgeCls}`} />
+                          <span className="smain">
+                            <span className="sname">{g.siteName}</span>
+                            <span className="ssub">{subText}</span>
                           </span>
-                          <span style={{ ...r.dday.style, fontSize: 12, fontWeight: 800, padding: '4px 10px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0 }}>{pillLabel}</span>
-                        </span>
-                      </button>
+                          <span className={`pill ${g.badgeCls}`}>{g.badge}</span>
+                          <svg className="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+                        </button>
+                        {open && (
+                          <div className="sbody">
+                            {g.units.map((r: any) => {
+                              const diff = r.dday.diffDays ?? 0;
+                              const dueDateStr = ymdDash(r.elev.dueDate);
+                              return (
+                                <button key={r.elev.id} type="button" className="urow" onClick={() => goToElevator(r.site, r.elev)}>
+                                  <span className="ul">{unitLabel(r.elev)}</span>
+                                  <span className="ud">{dueDateStr ? `${dueDateStr} ${diff < 0 ? '만료' : '예정'}` : ''}</span>
+                                  <span className={`pill ${ddayCls(diff)}`}>{diff < 0 ? '기한초과' : `D-${diff}`}</span>
+                                  <span className="uarr" aria-hidden>›</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </article>
                     );
                   })}
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -1539,62 +1643,47 @@ export default function InspectPage() {
               {!elevsLoading && !siteReportLoading && unitRows.length > 0 && (
                 <>
                   {/* 요약 */}
-                  <div style={{ ...card, padding: '16px 18px', marginBottom: 12 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
-                      {[
-                        ['전체 호기', unitRows.length, '대', C.ink],
-                        ['조건부·불합격', condRows.length, '대', condRows.length ? C.amber : C.ink],
-                        ['지적 처리', doneItems, `/${totalItems}`, doneItems === totalItems && totalItems ? DONE : C.ink],
-                        ['남은 항목', totalItems - doneItems, '건', totalItems - doneItems ? C.red : C.ink],
-                      ].map(([k, v, u, c]) => (
-                        <div key={k as string} style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 12, color: C.inkFaint, whiteSpace: 'nowrap' }}>{k}</div>
-                          <div style={{ fontSize: 22, fontWeight: 800, color: c as string, letterSpacing: -0.4, whiteSpace: 'nowrap' }}>
-                            {v}<span style={{ fontSize: 13, color: C.inkFaint, fontWeight: 600, marginLeft: 1 }}>{u}</span>
-                          </div>
-                        </div>
-                      ))}
+                  <div className="summary">
+                    <div className="stats">
+                      <div><div className="st-k">전체 호기</div><div className="st-v">{unitRows.length}<small>대</small></div></div>
+                      <div><div className="st-k">조건부·불합격</div><div className={`st-v${condRows.length ? ' warn' : ''}`}>{condRows.length}<small>대</small></div></div>
+                      <div><div className="st-k">지적 처리</div><div className="st-v navy">{doneItems}<small>/{totalItems}</small></div></div>
+                      <div><div className="st-k">남은 항목</div><div className={`st-v${totalItems - doneItems ? ' danger' : ''}`}>{totalItems - doneItems}<small>건</small></div></div>
                     </div>
                     {totalItems > 0 && (
-                      <div style={{ height: 6, borderRadius: 3, background: C.bg, overflow: 'hidden', marginTop: 12 }}>
-                        <div style={{ width: `${(doneItems / totalItems) * 100}%`, height: '100%', background: DONE, borderRadius: 3, transition: 'width .2s' }} />
-                      </div>
+                      <div className="prog"><i style={{ width: `${(doneItems / totalItems) * 100}%` }} /></div>
                     )}
                   </div>
 
                   {/* 필터 */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 10, flexWrap: 'wrap' }}>
+                  <div className="filters">
                     {([['open', '미처리', condRows.filter((r) => r.done < r.fails.length).length], ['done', '처리완료', condRows.filter((r) => r.done === r.fails.length).length], ['all', '전체', condRows.length]] as const).map(([k, label, n]) => (
-                      <button key={k} onClick={() => { keepOpenRef.current = new Set(); setCondFilter(k); }} style={{
-                        height: 32, padding: '0 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: 13,
-                        background: condFilter === k ? C.line : 'transparent', color: condFilter === k ? C.ink : C.inkDim, fontWeight: condFilter === k ? 800 : 600,
-                      }}>{label} <span style={{ color: C.inkFaint, fontWeight: 500 }}>{n}</span></button>
+                      <button key={k} type="button" className={`fchip${condFilter === k ? ' on' : ''}`} onClick={() => { keepOpenRef.current = new Set(); setUnitOpen({}); setCondFilter(k); }}>
+                        <b>{label}</b> <span className="n">{n}</span>
+                      </button>
                     ))}
-                    <button onClick={() => setShowAllUnits((v) => !v)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.inkDim, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                    <button type="button" className="allunits" onClick={() => setShowAllUnits((v) => !v)}>
                       전체 호기 보기 {showAllUnits ? '▴' : '▾'}
                     </button>
                   </div>
 
                   {/* 전체 호기 (펼침) */}
                   {showAllUnits && (
-                    <div style={{ ...card, padding: 12, marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    <div className="allunits-card">
                       {unitRows.map((r) => (
-                        <button key={r.elev.id} onClick={() => handleElevClick(r.elev)} style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 10px', borderRadius: 8,
-                          border: `1px solid ${C.line}`, background: '#fff', cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: C.inkSoft,
-                        }}>
-                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: resultColor(r.latest?.disp_words) }} />
+                        <button key={r.elev.id} type="button" className="unit-chip" onClick={() => handleElevClick(r.elev)}>
+                          <span className={`udot ${pillCls(r.latest?.disp_words)}`} />
                           {unitLabel(r.elev)}
                         </button>
                       ))}
                     </div>
                   )}
 
-                  {/* 지적사항 */}
-                  <div style={{ display: 'grid', gap: 12 }}>
-                    {shownCond.map((r) => renderUnit(r))}
+                  {/* 지적사항 — 첫 호기 카드만 펼침, 나머지는 한 줄 아코디언 */}
+                  <div className="units">
+                    {shownCond.map((r, idx) => renderUnit(r, idx))}
                     {shownCond.length === 0 && (
-                      <div style={{ ...card, padding: 40, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>
+                      <div className="empty-card">
                         {condRows.length === 0 ? '조건부·불합격 지적사항이 없습니다' : condFilter === 'open' ? '모든 지적사항을 처리했어요' : '해당 항목이 없습니다'}
                       </div>
                     )}
@@ -1623,23 +1712,31 @@ export default function InspectPage() {
                 const rowId = md.docId;
                 const done = fails.filter((f, fi) => getCheck(rowId, itemKey(f, fi)).done).length;
                 return (
-                  <div key={i} style={{ ...card, overflow: 'hidden' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: LF.surface2, borderBottom: `1px solid ${LF.border}`, flexWrap: 'wrap' }}>
-                      <b style={{ fontSize: 14.5 }}>{fmtYmd(h.inspctDe)}</b>
-                      <span style={sub}>{h.inspctKindNm}</span>
-                      {chip(h.dispWords)}
-                      {fails.length > 0 && <span style={{ marginLeft: 'auto', fontSize: 12.5, fontWeight: 800, color: done === fails.length ? DONE : C.inkDim }}>{done}/{fails.length}</span>}
-                      {rowId && dirty[rowId] && (
-                        <button onClick={() => saveRowChecks(rowId, fails.length)} disabled={savingRow === rowId} style={{ ...btn(true), height: 30, padding: '0 12px', fontSize: 12 }}>
-                          {savingRow === rowId ? '저장 중' : '저장'}
-                        </button>
-                      )}
+                  <article key={i} className="ucard open">
+                    <div className="uhead hhead">
+                      <span className="uhl">
+                        <span className="uhr1">
+                          <span className="un">{fmtYmd(h.inspctDe)}</span>
+                          {chip(h.dispWords)}
+                        </span>
+                        <span className="udt">{h.inspctKindNm}</span>
+                      </span>
+                      <span className="uhr2">
+                        {rowId && dirty[rowId] && (
+                          <button type="button" className="usave" onClick={() => saveRowChecks(rowId, fails.length)} disabled={savingRow === rowId}>
+                            {savingRow === rowId ? '저장 중' : '저장'}
+                          </button>
+                        )}
+                        {fails.length > 0 && <span className={`pr${done === fails.length ? ' all' : ''}`}>{done}/{fails.length}</span>}
+                      </span>
                     </div>
-                    <div style={{ padding: '4px 16px 12px' }}>
-                      <div style={{ ...sub, padding: '8px 0 2px' }}>{h.inspctInsttNm} · 유효기간 {fmtYmd(h.applcBeDt)} ~ {fmtYmd(h.applcEnDt)}</div>
-                      {fails.map((f, fi) => renderItem(rowId, f, fi))}
-                    </div>
-                  </div>
+                    <div className="hinfo">{h.inspctInsttNm} · 유효기간 {fmtYmd(h.applcBeDt)} ~ {fmtYmd(h.applcEnDt)}</div>
+                    {fails.length > 0 && (
+                      <div className="ubody">
+                        {fails.map((f, fi) => renderItem(rowId, f, fi))}
+                      </div>
+                    )}
+                  </article>
                 );
               })}
             </div>
