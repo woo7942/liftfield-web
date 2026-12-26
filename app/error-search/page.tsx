@@ -1,18 +1,19 @@
 'use client';
 
 /**
- * app/error-search/page.tsx — 에러검색 (에러집 + 현장 처리기록 한 화면)
- *  - 슬레이트 네이비 리뉴얼(.lf-err, app/globals.css) — 코드 입력 1칸 · 필터 3칩(시트) · 자주 나는 에러 · 먼저 확인 카드 · 코드 카드
- *  - 현장 기록 범위: [전체 회사] 앱을 쓰는 모든 회사 고장기록(다른 회사는 현장명·호기·담당자 가림) / [우리 회사]
- *    → supabase/fault_records_shared.sql 실행 필요 (없으면 자동으로 우리 회사만)
+ * app/error-search/page.tsx — 에러검색 (에러집 + 과거 처리기록 비율 한 화면 · 2차 개편)
+ *  - 슬레이트 네이비 리뉴얼(.lf-err, app/globals.css) — 코드 입력 1칸 · 필터 2칩(시트) · 자주 나는 에러 · 먼저 확인 카드 · 코드 카드
+ *  - 과거 고장기록은 항상 전 회사 공유(fetchCodedFaults(_, 'all'))로 불러와 % 비율만 보여줌
+ *    (원문 사례·재발 호기·회사 구분·건수는 화면에 표시하지 않음 → faultAnalysis.ts 의 반환 필드는 그대로 유지)
  *  - 에러코드를 여러 개 한 번에 입력 (스페이스·쉼표·엔터로 구분)
- *  - 코드마다: 매뉴얼(error_code_book) 뜻·원인·처리 + 우리 회사 고장처리 기록(원인 %, 처리, 재발 호기, 사례)
+ *  - 코드마다: 매뉴얼(error_code_book) 뜻·원인·처리 + 현장 처리 비율(원인 %, 처리 %) + 전체 공유 익명 코멘트(error_code_comments)
+ *  - 코멘트 테이블이 아직 없으면(42P01/PGRST205/schema cache) 코멘트 섹션만 조용히 숨김 — 나머지 화면은 그대로 동작
  *  - 판단 요약(먼저 확인): 코드별 한 줄 + 여러 코드가 함께 뜬 기록의 주 원인
  *  - 코드 없이: 이 제조사/모델에서 자주 나는 에러 TOP (눌러서 추가)
  *  - 한글을 치면 증상으로 에러집 검색 → 눌러서 코드 추가
  *  - 동양은 티케이에 포함 (칩에서 제외, 기록의 '동양'도 티케이로 집계)
  *  - 제조사·모델 칩은 error_code_book_catalog 뷰 기준 → 새 제조사 자료를 넣으면 자동으로 켜짐
- *  - 로직(파싱·판단·통계·기종별 매뉴얼·최근 검색 저장·URL 동기화)은 기존 그대로, 배치만 변경
+ *  - 로직(파싱·판단·통계·기종별 매뉴얼·최근 검색 저장·URL 동기화)은 기존 그대로, 표시만 퍼센티지 전용
  */
 
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -22,7 +23,7 @@ import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
 import { LF } from '@/lib/ui-tokens';
 import { MAKERS, normalizeMaker } from '@/components/fault/MakerModelPicker';
-import { analyze, fetchCodedFaults, normCode, parseCodes, shortDate, cleanAction, topTexts, sourceMix, type FaultRow, type FaultScope } from '@/components/fault/faultAnalysis';
+import { analyze, fetchCodedFaults, normCode, parseCodes, cleanAction, topTexts, type FaultRow } from '@/components/fault/faultAnalysis';
 
 interface BookRow {
   id: string; maker: string; model: string | null; code: string; code_norm: string;
@@ -58,16 +59,32 @@ const splitTitle = (t?: string | null): [string, string] => {
   return p.length > 1 ? [p.slice(1).join(' / ').replace(/^-\s*/, ''), p[0]] : [t || '', ''];
 };
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
-// 기록 묶음 출처 짧게: '우리 13 · 다른 회사 23곳 25'
-const mixText = (rows: FaultRow[]) => {
-  const s = sourceMix(rows);
-  return s.others ? `우리 ${s.mine} · 다른 회사 ${s.companies}곳 ${s.others}` : `우리 ${s.mine}`;
-};
 const numKo = (n: number) => (n === 2 ? '두' : n === 3 ? '세' : n === 4 ? '네' : String(n));
 
-type FirstAnswer = { text: string; action?: string; n: number; d: number; why: string; src: string; level: 1 | 2 | 3; code: string; combo: boolean };
+// ── 에러코드 공유 코멘트 (전체 회사 공유 · 익명 표시) ──
+type CodeComment = { id: string; body: string; author_id: string; created_at: string; updated_at?: string | null };
+type CmtState = 'loading' | 'ok' | 'unavailable' | 'error';
+const COMMENT_COLS = 'id, body, author_id, created_at, updated_at';
+// 테이블 미생성(42P01) · PostgREST 스키마 캐시 미반영(PGRST205) → 조용히 섹션 숨김
+const isMissingCommentTable = (e: unknown) => {
+  const err = e as { code?: string; message?: string } | null;
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205'
+    || msg.includes('schema cache')
+    || (msg.includes('error_code_comments') && msg.includes('does not exist'));
+};
+const cmtMmdd = (v?: string | null) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return '';
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const CMT_SAVE_FAIL = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.';
 
-function loadLS(): { maker?: string; model?: string; recent?: string[]; scope?: FaultScope } {
+type FirstAnswer = { text: string; action?: string; n: number; d: number; why: string; level: 1 | 2 | 3; code: string; combo: boolean };
+
+function loadLS(): { maker?: string; model?: string; recent?: string[] } {
   try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
 }
 function saveLS(p: object) { try { localStorage.setItem(LS_KEY, JSON.stringify({ ...loadLS(), ...p })); } catch {} }
@@ -110,7 +127,7 @@ function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle
 }
 
 /** '먼저 확인' 네이비 요약 카드 + 복사 버튼 */
-function AnswerCard({ basis, cause, meta, sub, copyText }: { basis: string; cause: string; meta: ReactNode; sub: string; copyText: string }) {
+function AnswerCard({ basis, cause, meta, sub, copyText }: { basis: string; cause: string; meta: ReactNode; sub?: string; copyText: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
@@ -140,7 +157,7 @@ function AnswerCard({ basis, cause, meta, sub, copyText }: { basis: string; caus
       </div>
       <p className="acause">{cause}</p>
       <p className="ameta">{meta}</p>
-      <p className="asub">{sub}</p>
+      {sub ? <p className="asub">{sub}</p> : null}
     </section>
   );
 }
@@ -149,10 +166,10 @@ function ErrorSearchInner() {
   const router = useRouter();
   const params = useSearchParams();
   const [companyId, setCompanyId] = useState('');
+  const [myUid, setMyUid] = useState('');
+  const [superAdmin, setSuperAdmin] = useState(false);
   const [records, setRecords] = useState<FaultRow[] | null>(null);
   const [cat, setCat] = useState<Catalog | null>(null);
-  const [scope, setScope] = useState<FaultScope>(() => (params.get('scope') === 'mine' ? 'mine' : 'all'));
-  const [sharedOk, setSharedOk] = useState(true); // 공유 함수 설치 여부
 
   const [maker, setMaker] = useState(mergeMaker(params.get('maker')) || '');
   const [model, setModel] = useState(params.get('model') || '');
@@ -172,9 +189,11 @@ function ErrorSearchInner() {
     (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.push('/login'); return; }
-      const { data: me } = await supabase.from('users').select('company_id').eq('id', session.user.id).single();
+      setMyUid(session.user.id);
+      const { data: me } = await supabase.from('users').select('company_id, super_admin').eq('id', session.user.id).single();
       if (!me?.company_id) { router.push('/'); return; }
       setCompanyId(me.company_id);
+      setSuperAdmin(!!(me as { super_admin?: boolean }).super_admin);
     })();
     (async () => {
       const { data, error } = await supabase.from('error_code_book_catalog').select('maker, model, cnt');
@@ -190,23 +209,17 @@ function ErrorSearchInner() {
     })();
     const s = loadLS();
     setRecent(s.recent || []);
-    if (!params.get('scope') && s.scope) setScope(s.scope);
     if (!params.get('maker') && s.maker) { setMaker(s.maker); setModel(s.model || ''); }
     else if (!params.get('maker')) setMaker('티케이');
   }, []);
 
-  // 현장 기록 (범위 바뀌면 다시)
+  // 과거 고장 기록 — 항상 전 회사 공유 기준으로 불러와 비율 계산
   useEffect(() => {
     if (!companyId) return;
     let alive = true; setRecords(null);
-    fetchCodedFaults(companyId, scope).then((r) => {
-      if (!alive) return;
-      setRecords(r);
-      if (scope === 'all') setSharedOk(r.some((x) => x.mine === false) || r.every((x) => x.company_key !== 'mine'));
-    });
-    saveLS({ scope });
+    fetchCodedFaults(companyId, 'all').then((r) => { if (alive) setRecords(r); });
     return () => { alive = false; };
-  }, [companyId, scope]);
+  }, [companyId]);
 
   // 현장 모델명(TAC50K 등)이 넘어오면 에러집 모델로 맞춤
   useEffect(() => {
@@ -232,10 +245,9 @@ function ErrorSearchInner() {
     if (maker) q.set('maker', maker);
     if (model) q.set('model', model);
     if (codes.length) q.set('code', codes.join(','));
-    if (scope === 'mine') q.set('scope', 'mine');
     window.history.replaceState(null, '', `/error-search${q.toString() ? `?${q}` : ''}`);
     if (maker) saveLS({ maker, model });
-  }, [maker, model, codes.join(','), scope]);
+  }, [maker, model, codes.join(',')]);
 
   // 최근 검색 저장
   useEffect(() => {
@@ -314,46 +326,46 @@ function ErrorSearchInner() {
     let pool = both(recs.filter((r) => r.maker === maker && (!model || r.model === model)));
     if (pool.length < 2 && model) { pool = both(recs.filter((r) => r.maker === maker)); level = 2; }
     if (pool.length < 2) { pool = both(recs); level = 3; }
-    return { pool, level, causes: topTexts(pool, 'fault_cause', 3), actions: topTexts(pool, 'fault_action', 3), mix: sourceMix(pool) };
+    return { pool, level, causes: topTexts(pool, 'fault_cause', 3), actions: topTexts(pool, 'fault_action', 3) };
   }, [recs, codes.join('|'), maker, model]);
 
-  // ── 먼저 확인할 곳 (우리 기록 기준) ──
+  // ── 먼저 확인할 곳 (과거 처리기록 비율 기준 · 건수/회사 표시 없음) ──
   const first = useMemo<FirstAnswer | null>(() => {
     if (combo && combo.pool.length >= 2 && combo.causes[0])
-      return { text: combo.causes[0].text, action: combo.actions[0]?.text, n: combo.causes[0].count, d: combo.pool.length, why: '함께 뜬 기록', src: mixText(combo.pool), level: combo.level, code: '', combo: true };
+      return { text: combo.causes[0].text, action: combo.actions[0]?.text, n: combo.causes[0].count, d: combo.pool.length, why: '함께 뜬 기록', level: combo.level, code: '', combo: true };
     let best: FirstAnswer | null = null;
     perCode.forEach(({ code, a }) => {
       const c = a?.causes[0]; if (!a || !c || a.pool.length < 2) return;
       if (!best || c.count / a.pool.length > best.n / best.d)
-        best = { text: c.text, action: a.actions[0]?.text, n: c.count, d: a.pool.length, why: code, src: mixText(a.pool), level: a.level, code, combo: false };
+        best = { text: c.text, action: a.actions[0]?.text, n: c.count, d: a.pool.length, why: code, level: a.level, code, combo: false };
     });
     return best;
   }, [combo, perCode]);
 
-  // ── '먼저 확인' 카드 문구 · 복사 문구 ──
+  // ── '먼저 확인' 카드 문구 · 복사 문구 (퍼센티지 전용) ──
   const answer = useMemo(() => {
     if (!first) return null;
     const p = pct(first.n, first.d);
     const isCombo = first.combo;
     const basis = isCombo
-      ? `함께 뜬 기록 ${first.d}건 · ${levelText(first.level)}`
-      : `${codes.length > 1 ? `${first.code} · ` : ''}${levelText(first.level)} · ${first.d}건 기준`;
-    const meta = (<>{first.d}건 중 {first.n}건 ({p}%){first.action && <> · 주로 <b>{cleanAction(first.action)}</b></>}</>);
-    const sub = isCombo ? `${first.src} · ${numKo(codes.length)} 코드가 한 기록에 함께 뜬 경우` : first.src;
+      ? `함께 뜬 기록 · ${levelText(first.level)}`
+      : `${codes.length > 1 ? `${first.code} · ` : ''}${levelText(first.level)}`;
+    const meta = (<>원인 {p}%{first.action && <> · 주로 <b>{cleanAction(first.action)}</b></>}</>);
+    const sub = isCombo ? `${numKo(codes.length)} 코드가 한 기록에 함께 뜬 경우` : undefined;
     let copyText: string;
     if (isCombo) {
-      copyText = `[${codes.join(' + ')}] 함께 뜬 기록 ${first.d}건 — 먼저 확인: ${first.text} (${p}%)${first.action ? ` / 주로 ${cleanAction(first.action)}` : ''}`;
+      copyText = `[${codes.join(' + ')}] 함께 뜬 기록 — 먼저 확인: ${first.text} (${p}%)${first.action ? ` / 주로 ${cleanAction(first.action)}` : ''}`;
     } else {
       const fm = perCode.find((x) => x.code === first.code)?.m0;
       const title = fm ? splitTitle(fm.title)[0] : '';
-      copyText = `[${first.code}] ${title ? `${title} ` : ''}(${levelText(first.level)}) — 원인: ${first.text} (${p}%)${first.action ? ` / 처리: ${cleanAction(first.action)}` : ''} · ${first.d}건 중 ${first.n}건`;
+      copyText = `[${first.code}] ${title ? `${title} ` : ''}(${levelText(first.level)}) — 원인: ${first.text} (${p}%)${first.action ? ` / 처리: ${cleanAction(first.action)}` : ''}`;
     }
     return { basis, cause: first.text, meta, sub, copyText };
   }, [first, codes.join('|'), perCode]);
 
-  // ── 코드 없을 때: 자주 나는 에러 ──
+  // ── 코드 없을 때: 자주 나는 에러 (기록 대비 % 표시) ──
   const topCodes = useMemo(() => {
-    if (!recs || codes.length) return [];
+    if (!recs || codes.length) return { list: [], total: 0 };
     const inScope = recs.filter((r) => (!maker || r.maker === maker) && (!model || r.model === model));
     const cnt: Record<string, { code: string; count: number; cause: Record<string, number> }> = {};
     inScope.forEach((r) => (r.error_codes || []).forEach((c) => {
@@ -361,12 +373,13 @@ function ErrorSearchInner() {
       cnt[k] ||= { code: k, count: 0, cause: {} }; cnt[k].count++;
       const cs = (r.fault_cause || '').trim(); if (cs) cnt[k].cause[cs] = (cnt[k].cause[cs] || 0) + 1;
     }));
-    return Object.values(cnt).sort((a, b) => b.count - a.count).slice(0, 12)
+    const list = Object.values(cnt).sort((a, b) => b.count - a.count).slice(0, 12)
       .map((x) => ({ ...x, topCause: Object.entries(x.cause).sort((a, b) => b[1] - a[1])[0]?.[0] || '' }));
+    return { list, total: inScope.length };
   }, [recs, maker, model, codes.length]);
 
   // 자주 나는 에러 줄의 에러집 제목 (기록 원인 문구와 다를 때 함께 보여 주려고)
-  const topKey = topCodes.map((c) => c.code).join(',');
+  const topKey = topCodes.list.map((c) => c.code).join(',');
   useEffect(() => {
     if (codes.length || !topKey || !maker) return;
     let alive = true;
@@ -385,17 +398,16 @@ function ErrorSearchInner() {
     return () => { alive = false; };
   }, [topKey, maker, model, codes.length]);
 
-  const recMix = useMemo(() => recs ? sourceMix(recs) : null, [recs]);
   const hasBook = (m: string) => !!cat?.[m];
   const makerOrder = useMemo(() => [...PICK_MAKERS].sort((a, b) => Number(hasBook(b)) - Number(hasBook(a))), [cat]);
 
-  const eyebrow = `${maker || '제조사'}${model ? ` ${model}` : ''} · ${scope === 'all' ? '전체 회사' : '우리 회사'} 기록 ${recs ? recs.length.toLocaleString() : '…'}건`;
+  const eyebrow = `${maker || '제조사'}${model ? ` ${model}` : ''}`;
 
   return (
     <div className="lf-err" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
       <PageHeader maxWidth={920} title="에러검색" eyebrow={eyebrow} />
       <main className="wrap">
-        {/* 검색: 코드 입력 1칸 + 필터 3칩 */}
+        {/* 검색: 코드 입력 1칸 + 필터 2칩 */}
         <section className="search">
           <div className="codebox" onClick={() => inputRef.current?.focus()}>
             <span className="ic">
@@ -427,12 +439,8 @@ function ErrorSearchInner() {
           <div className="pills">
             <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v ko">{maker || '제조사'}</span><span className="car">▼</span></button>
             <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v">{model || '모델 전체'}</span><span className="car">▼</span></button>
-            <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v ko">{scope === 'all' ? '전체 회사' : '우리 회사'}</span><span className="car">▼</span></button>
           </div>
-          {!recs ? <p className="meta">기록을 불러오는 중...</p>
-            : scope === 'all' && !sharedOk ? <p className="meta warn">전체 회사 기록을 못 불러와 우리 회사 기록만 보여줘요 (관리자: fault_records_shared.sql 실행)</p>
-            : scope === 'all' && recMix ? <p className="meta">기록 {recs.length.toLocaleString()}건 · 우리 {recMix.mine.toLocaleString()} + 다른 회사 {recMix.companies}곳 {recMix.others.toLocaleString()}</p>
-            : <p className="meta">기록 {recs.length.toLocaleString()}건 · 우리 회사만</p>}
+          {!recs ? <p className="meta">과거 처리기록 불러오는 중...</p> : null}
           {!codes.length && !text && recent.length > 0 && (
             <div className="recent">
               <span className="rl-t">최근</span>
@@ -471,11 +479,11 @@ function ErrorSearchInner() {
               <span className="sub">누르면 바로 검색</span>
             </div>
             {!recs ? <p className="msg">기록을 불러오는 중...</p>
-              : topCodes.length === 0 ? <p className="msg">에러코드가 입력된 기록이 아직 없어요.</p>
+              : topCodes.list.length === 0 ? <p className="msg">에러코드가 입력된 기록이 아직 없어요.</p>
               : (
                 <>
                   <div className="toplist">
-                    {topCodes.map((c, i) => {
+                    {topCodes.list.map((c, i) => {
                       const b = topBook[c.code] || variants(c.code).map((v) => topBook[v]).find(Boolean);
                       const title = (b ? splitTitle(b.title)[0] : '') || c.topCause || '원인 미기재';
                       const why = c.topCause && c.topCause !== title ? c.topCause : '';
@@ -484,14 +492,14 @@ function ErrorSearchInner() {
                           <span className="code">{c.code}</span>
                           <span className="ttl">{title}</span>
                           {why && <span className="why">{why}</span>}
-                          <span className="cnt">{c.count}건</span>
+                          <span className="cnt">{pct(c.count, topCodes.total)}%</span>
                         </button>
                       );
                     })}
                   </div>
-                  {topCodes.length > TOP_LIMIT && (
+                  {topCodes.list.length > TOP_LIMIT && (
                     <button type="button" className="morebtn" aria-expanded={allTop} onClick={() => setAllTop((v) => !v)}>
-                      <span>{allTop ? '접기' : `나머지 ${topCodes.length - TOP_LIMIT}개 더 보기`}</span>
+                      <span>{allTop ? '접기' : `나머지 ${topCodes.list.length - TOP_LIMIT}개 더 보기`}</span>
                       <span className="car" aria-hidden>▼</span>
                     </button>
                   )}
@@ -509,7 +517,7 @@ function ErrorSearchInner() {
                 <div className="prows">
                   {combo && combo.pool.length === 0 && <div className="prow-combo">이 코드들이 한 번에 뜬 기록은 아직 없어요.</div>}
                   {combo && combo.pool.length > 0 && !first?.combo && (
-                    <div className="prow-combo">함께 뜬 기록 {combo.pool.length}건 · {levelText(combo.level)} · {mixText(combo.pool)}</div>
+                    <div className="prow-combo">함께 뜬 기록 · {levelText(combo.level)}</div>
                   )}
                   {perCode.map(({ code, m0, a }) => {
                     const ko = m0 ? splitTitle(m0.title)[0] : '';
@@ -532,7 +540,8 @@ function ErrorSearchInner() {
             <div className={`ccards${codes.length > 1 ? ' two' : ''}`}>
               {perCode.map((p) => (
                 <CodeCard key={p.code} code={p.code} manual={p.manual} pick0={p.pick0} fallback={p.fallback} a={p.a}
-                  scope={scope} model={model} bookLoading={book === null} hasBookMaker={!!cat?.[maker]} levelText={levelText} />
+                  maker={maker} model={model} bookLoading={book === null} hasBookMaker={!!cat?.[maker]} levelText={levelText}
+                  myUid={myUid} superAdmin={superAdmin} />
               ))}
             </div>
           </>
@@ -541,13 +550,6 @@ function ErrorSearchInner() {
       <TabBar active="errorsearch" />
       {sheet === 'filter' && (
         <Sheet title="검색 조건" onClose={() => setSheet(null)}>
-          <div className="pgroup">
-            <div className="pgl">기록 범위</div>
-            <div className="schips">
-              <button type="button" className={`schip${scope === 'all' ? ' on' : ''}`} onClick={() => setScope('all')}>전체 회사 기록</button>
-              <button type="button" className={`schip${scope === 'mine' ? ' on' : ''}`} onClick={() => setScope('mine')}>우리 회사만</button>
-            </div>
-          </div>
           <div className="pgroup">
             <div className="pgl">제조사 {cat && <span>에러집 {Object.keys(cat).length}개사</span>}</div>
             <div className="schips">
@@ -572,10 +574,7 @@ function ErrorSearchInner() {
             </div>
           )}
           <div className="pnote">
-            {!recs ? '기록을 불러오는 중...'
-              : scope === 'all' && !sharedOk ? <span className="warn">전체 회사 기록을 못 불러와 우리 회사 기록만 보여줘요. (관리자: fault_records_shared.sql 실행)</span>
-              : scope === 'all' && recMix ? <>에러코드 기록 {recs.length.toLocaleString()}건 · 우리 {recMix.mine.toLocaleString()}건 + 다른 회사 {recMix.companies}곳 {recMix.others.toLocaleString()}건.<br />다른 회사 기록은 현장명·호기·담당자가 가려져요.</>
-              : <>우리 회사 에러코드 기록 {recs.length.toLocaleString()}건.</>}
+            에러코드별 매뉴얼과 과거 처리기록의 원인·처리 비율을 보여줘요.
           </div>
         </Sheet>
       )}
@@ -583,12 +582,12 @@ function ErrorSearchInner() {
   );
 }
 
-function CodeCard({ code, manual, pick0, fallback, a, scope, model, bookLoading, hasBookMaker, levelText }: {
+function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading, hasBookMaker, levelText, myUid, superAdmin }: {
   code: string; manual: BookRow[]; pick0: number; fallback: boolean; a: ReturnType<typeof analyze> | null;
-  scope: FaultScope; model: string; bookLoading: boolean; hasBookMaker: boolean; levelText: (lv: number) => string;
+  maker: string; model: string; bookLoading: boolean; hasBookMaker: boolean; levelText: (lv: number) => string;
+  myUid: string; superAdmin: boolean;
 }) {
   const [pick, setPick] = useState(pick0);
-  const [allCases, setAllCases] = useState(false);
   const [mSheet, setMSheet] = useState(false);
   // 매뉴얼 목록이 새로 오면(모델 필터 변경 등) 기본 기종으로 되돌림
   useEffect(() => { setPick(pick0); }, [manual, pick0]);
@@ -596,9 +595,130 @@ function CodeCard({ code, manual, pick0, fallback, a, scope, model, bookLoading,
   const m = manual[idx];
   const [ko, en] = splitTitle(m?.title);
   const cause = paras(m?.cause), action = paras(m?.action);
-  // 우리 회사 사례를 먼저 (담당자에게 물어볼 수 있음), 그 다음 다른 회사 — 각각 최신순
-  const sorted = useMemo(() => a ? [...a.pool].sort((x, y) => Number(y.mine !== false) - Number(x.mine !== false) || (y.created_at > x.created_at ? 1 : -1)) : [], [a]);
-  const cases = allCases ? sorted : sorted.slice(0, 3);
+
+  // ── 전체 공유 익명 코멘트 ──
+  const [comments, setComments] = useState<CodeComment[]>([]);
+  const [cmtState, setCmtState] = useState<CmtState>('loading');
+  const [cmtText, setCmtText] = useState('');
+  const [cmtBusy, setCmtBusy] = useState(false);
+  const [cmtErr, setCmtErr] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [delBusyId, setDelBusyId] = useState<string | null>(null);
+
+  // 쓰기 키: 매뉴얼에 같은 코드가 있으면 그 code_norm 우선(표기 변형 035/35 통일), 없으면 normCode
+  const writeCodeNorm = m?.code_norm || manual[0]?.code_norm || normCode(code);
+
+  useEffect(() => {
+    if (!maker) { setCmtState('loading'); return; }
+    let alive = true;
+    setCmtState('loading'); setCmtErr('');
+    setComments([]); setEditId(null); setEditText('');
+    (async () => {
+      try {
+        const { data, error } = await supabase.from('error_code_comments')
+          .select(COMMENT_COLS)
+          .eq('maker', maker)
+          .in('code_norm', variants(code))
+          .order('created_at', { ascending: false })
+          .limit(200);
+        if (!alive) return;
+        if (error) {
+          if (isMissingCommentTable(error)) { setCmtState('unavailable'); return; }
+          console.warn('[에러집] 코멘트 조회 실패:', error.message);
+          setCmtState('error'); return;
+        }
+        setComments((data || []) as CodeComment[]);
+        setCmtState('ok');
+      } catch (e) {
+        if (!alive) return;
+        if (isMissingCommentTable(e)) { setCmtState('unavailable'); return; }
+        setCmtState('error');
+      }
+    })();
+    return () => { alive = false; };
+  }, [code, maker]);
+
+  const reloadComments = async () => {
+    try {
+      const { data, error } = await supabase.from('error_code_comments')
+        .select(COMMENT_COLS)
+        .eq('maker', maker)
+        .in('code_norm', variants(code))
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) {
+        if (isMissingCommentTable(error)) { setCmtState('unavailable'); return; }
+        setCmtState('error');
+        return;
+      }
+      setComments((data || []) as CodeComment[]);
+      setCmtState('ok');
+    } catch {
+      setCmtState('error');
+    }
+  };
+
+  const onCommentError = (error: unknown) => {
+    if (isMissingCommentTable(error)) { setCmtState('unavailable'); return; }
+    console.warn('[에러집] 코멘트 저장 실패:', (error as { message?: string })?.message);
+    setCmtErr(CMT_SAVE_FAIL);
+  };
+
+  const submitComment = async () => {
+    const body = cmtText.trim();
+    if (!body || cmtBusy) return;
+    if (body.length > 2000) { setCmtErr('코멘트는 2000자까지 쓸 수 있어요.'); return; }
+    setCmtBusy(true); setCmtErr('');
+    try {
+      const { error } = await supabase.from('error_code_comments').insert({ maker, code_norm: writeCodeNorm, body });
+      if (error) { onCommentError(error); return; }
+      setCmtText('');
+      await reloadComments();
+    } catch (e) {
+      onCommentError(e);
+    } finally {
+      setCmtBusy(false);
+    }
+  };
+
+  const startEdit = (c: CodeComment) => {
+    setEditId(c.id); setEditText(c.body); setCmtErr('');
+  };
+
+  const saveEdit = async (id: string) => {
+    const body = editText.trim();
+    if (!body || editBusy) return;
+    if (body.length > 2000) { setCmtErr('코멘트는 2000자까지 쓸 수 있어요.'); return; }
+    setEditBusy(true); setCmtErr('');
+    try {
+      const { error } = await supabase.from('error_code_comments').update({ body }).eq('id', id);
+      if (error) { onCommentError(error); return; }
+      setEditId(null); setEditText('');
+      await reloadComments();
+    } catch (e) {
+      onCommentError(e);
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const removeComment = async (id: string) => {
+    if (delBusyId) return;
+    if (typeof window !== 'undefined' && !window.confirm('이 코멘트를 삭제할까요?')) return;
+    setDelBusyId(id); setCmtErr('');
+    try {
+      const { error } = await supabase.from('error_code_comments').delete().eq('id', id);
+      if (error) { onCommentError(error); return; }
+      if (editId === id) { setEditId(null); setEditText(''); }
+      await reloadComments();
+    } catch (e) {
+      onCommentError(e);
+    } finally {
+      setDelBusyId(null);
+    }
+  };
 
   return (
     <>
@@ -636,12 +756,12 @@ function CodeCard({ code, manual, pick0, fallback, a, scope, model, bookLoading,
               )}
           </div>
 
-          {/* 현장 처리기록 */}
+          {/* 현장 처리 비율 — 퍼센티지만 */}
           <div className="sect mrec">
             <div className="sect-t">
-              {scope === 'all' ? '현장 처리기록' : '우리 회사 처리기록'}
+              현장 처리 비율
               {a && a.pool.length > 0 && (
-                <span className="sub">{levelText(a.level)} {a.pool.length}건 · {mixText(a.pool)}{a.level === 3 ? ' · 같은 제조사 기록이 부족해 넓혔어요' : ''}</span>
+                <span className="sub">{levelText(a.level)} 기준{a.level === 3 ? ' · 같은 제조사 기록이 부족해 넓혔어요' : ''}</span>
               )}
             </div>
             {!a ? <p className="msg">기록을 불러오는 중...</p>
@@ -653,7 +773,7 @@ function CodeCard({ code, manual, pick0, fallback, a, scope, model, bookLoading,
                       <h5>자주 나온 원인</h5>
                       {a.causes.slice(0, 3).map((c, i) => (
                         <div key={i}>
-                          <div className="brow"><span className="tx" title={c.text}>{c.text}</span><span className="pc">{pct(c.count, a.pool.length)}% · {c.count}</span></div>
+                          <div className="brow"><span className="tx" title={c.text}>{c.text}</span><span className="pc">{pct(c.count, a.pool.length)}%</span></div>
                           <div className="bar"><i style={{ width: `${pct(c.count, a.pool.length)}%` }} /></div>
                         </div>
                       ))}
@@ -662,50 +782,82 @@ function CodeCard({ code, manual, pick0, fallback, a, scope, model, bookLoading,
                       <h5>주로 한 처리</h5>
                       {a.actions.slice(0, 3).map((x, i) => (
                         <div key={i}>
-                          <div className="brow"><span className="tx" title={x.text}>{x.text}</span><span className="pc">{pct(x.count, a.pool.length)}% · {x.count}</span></div>
+                          <div className="brow"><span className="tx" title={x.text}>{x.text}</span><span className="pc">{pct(x.count, a.pool.length)}%</span></div>
                           <div className="bar act"><i style={{ width: `${pct(x.count, a.pool.length)}%` }} /></div>
                         </div>
                       ))}
                     </div>
                   </div>
-
-                  {a.repeatUnits.length > 0 && (
-                    <div className="repeat">
-                      <b>재발 호기</b> · 같은 호기 2회 이상
-                      <div className="rl">
-                        {a.repeatUnits.slice(0, 3).map((u, i) => (
-                          u.mine
-                            ? <span key={i}><span className="nm">{u.site} {u.hogi}</span> {u.count}회</span>
-                            : <span key={i}>다른 회사 {u.count}회</span>
-                        ))}
-                        {a.repeatUnits.length > 3 && <span>외 {a.repeatUnits.length - 3}대</span>}
-                      </div>
-                    </div>
-                  )}
-
-                  <details className="cases">
-                    <summary><span>최근 사례 {a.pool.length}건 보기</span><span className="car" aria-hidden>▼</span></summary>
-                    {cases.map((r) => (
-                      <div key={r.id} className="case">
-                        <div className="cm">
-                          <span>{shortDate(r.created_at)}</span><span>·</span>
-                          <span className={`tagm${r.mine === false ? ' other' : ''}`}>{r.mine === false ? '다른 회사' : '우리 회사'}</span>
-                          <span className="mm">{[r.maker, r.model].filter(Boolean).join(' ')}</span>
-                        </div>
-                        <p className="cl"><b>원인</b>{r.fault_cause}</p>
-                        <p className="cl"><b>처리</b>{cleanAction(r.fault_action)}</p>
-                        {(r.error_codes || []).length > 1 && <p className="ccodes">함께 뜬 에러 {(r.error_codes || []).join(', ')}</p>}
-                      </div>
-                    ))}
-                    {a.pool.length > 3 && (
-                      <button type="button" className="casemore" onClick={() => setAllCases((v) => !v)}>
-                        {allCases ? '접기' : `사례 ${a.pool.length - 3}건 더 보기`}
-                      </button>
-                    )}
-                  </details>
+                  {a.pool.length < 3 && <p className="lowpool">표본이 적어 비율은 참고용이에요.</p>}
                 </>
               )}
           </div>
+
+          {/* 코멘트 — 전체 공유 · 익명. 테이블 미생성(unavailable)이면 조용히 숨김 */}
+          {cmtState !== 'unavailable' && (
+            <div className="sect cmt">
+              <div className="sect-t">
+                코멘트
+                {cmtState === 'ok' && comments.length > 0 && <span className="ccount">{comments.length}</span>}
+                <span className="sub">전체 공유 · 익명</span>
+              </div>
+              {cmtState === 'loading' ? <p className="cmsg">코멘트를 불러오는 중...</p>
+                : cmtState === 'error' ? <p className="cmsg">코멘트를 불러오지 못했어요.</p>
+                : (
+                  <>
+                    {comments.length === 0 ? (
+                      <p className="cmsg">아직 코멘트가 없어요. 이 코드에 대한 메모를 남겨 보세요.</p>
+                    ) : (
+                      <ul className="clist">
+                        {comments.map((c) => {
+                          const mine = !!myUid && c.author_id === myUid;
+                          const editable = mine || superAdmin;
+                          const editing = editId === c.id;
+                          return (
+                            <li key={c.id} className="citem">
+                              <div className="cmeta">
+                                <b>{mine ? '익명 (나)' : '익명'}</b>
+                                <span aria-hidden>·</span>
+                                <span>{cmtMmdd(c.created_at)}</span>
+                                {editable && !editing && (
+                                  <span className="cacts">
+                                    <button type="button" className="cact" onClick={() => startEdit(c)}>수정</button>
+                                    <button type="button" className="cact danger" onClick={() => removeComment(c.id)} disabled={delBusyId === c.id}>삭제</button>
+                                  </span>
+                                )}
+                              </div>
+                              {editing ? (
+                                <div className="cform">
+                                  <textarea className="cinput" value={editText} maxLength={2000} rows={3} aria-label="코멘트 수정"
+                                    onChange={(e) => setEditText(e.target.value)} />
+                                  <div className="cfoot">
+                                    <span className="cchar">{editText.length}/2000</span>
+                                    <button type="button" className="cbtn ghost" onClick={() => { setEditId(null); setEditText(''); setCmtErr(''); }} disabled={editBusy}>취소</button>
+                                    <button type="button" className="cbtn" onClick={() => saveEdit(c.id)} disabled={editBusy || !editText.trim()}>{editBusy ? '저장 중...' : '저장'}</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="ctext">{c.body}</p>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <div className="cform">
+                      <textarea className="cinput" value={cmtText} maxLength={2000} rows={3} aria-label="코멘트 입력"
+                        placeholder="이 에러코드에 대한 메모를 남겨 보세요. (익명으로 표시돼요)"
+                        onChange={(e) => { setCmtText(e.target.value); if (cmtErr) setCmtErr(''); }} />
+                      <div className="cfoot">
+                        <span className="cchar">{cmtText.length}/2000</span>
+                        <button type="button" className="cbtn" onClick={submitComment} disabled={cmtBusy || !cmtText.trim()}>{cmtBusy ? '등록 중...' : '등록'}</button>
+                      </div>
+                      {cmtErr && <p className="cerr">{cmtErr}</p>}
+                    </div>
+                  </>
+                )}
+            </div>
+          )}
         </div>
       </section>
 
