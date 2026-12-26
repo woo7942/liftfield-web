@@ -143,7 +143,10 @@ function JoinContent() {
   }, [router, searchParams]);
 
   // ── 내 개인 데이터 건수 미리보기 (9개 테이블 count) ──
-  const loadPreview = async (workspaceId: string) => {
+  //   ※ 실DB의 public.quotes 에는 company_id 컬럼이 없다 (site_id → sites.company_id 경유, RLS quotes_auth).
+  //     그래서 quotes 만은 합류 RPC(lf_personal_join_company) 와 같은 기준으로 센다:
+  //     created_by = 내 uid  또는  site_id in (내 개인 워크스페이스 현장 id들).
+  const loadPreview = async (workspaceId: string, myUid: string) => {
     setPreviewLoading(true);
     const next: PreviewCounts = {};
     if (!workspaceId) {
@@ -154,6 +157,34 @@ function JoinContent() {
     }
     await Promise.all(MOVE_TABLES.map(async (t) => {
       try {
+        if (t.key === 'quotes') {
+          // 내 개인 현장 id들 (sites.company_id = 내 워크스페이스)
+          const { data: siteRows, error: siteError } = await supabase
+            .from('sites')
+            .select('id')
+            .eq('company_id', workspaceId);
+          if (siteError) { next[t.key] = null; return; }
+          const siteIds = (siteRows || [])
+            .map((s: any) => s?.id)
+            .filter((id: any) => id !== null && id !== undefined && String(id) !== '');
+
+          const filters: string[] = [];
+          if (myUid) filters.push(`created_by.eq.${myUid}`);
+          if (siteIds.length > 0) {
+            const inList = siteIds
+              .map((id: any) => `"${String(id).replace(/"/g, '\\"')}"`)
+              .join(',');
+            filters.push(`site_id.in.(${inList})`);
+          }
+          if (filters.length === 0) { next[t.key] = 0; return; }
+
+          const { count, error: cntError } = await supabase
+            .from('quotes')
+            .select('id', { count: 'exact', head: true })
+            .or(filters.join(','));
+          next[t.key] = cntError ? null : (count ?? 0);
+          return;
+        }
         const { count, error: cntError } = await supabase
           .from(t.key)
           .select('id', { count: 'exact', head: true })
@@ -213,7 +244,7 @@ function JoinContent() {
       });
       setMoveChoice('move');
       setStep('confirm');
-      void loadPreview(userInfo?.companyId || '');
+      void loadPreview(userInfo?.companyId || '', userInfo?.uid || '');
     } catch (e) {
       console.error(e);
       setError('초대코드 확인 중 오류가 발생했어요. 다시 시도해주세요.');

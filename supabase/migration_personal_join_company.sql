@@ -145,6 +145,20 @@ begin
   --    · 필터도 company_id::text = v_old 로 맞춘다.
   if v_move and v_old <> '' then
 
+    -- quotes — [실DB 스키마 보정] 이 DB의 public.quotes 에는 company_id 컬럼이 없다.
+    --   (RLS: quotes_auth — site_id IN (내 회사 현장) 경유. 원본 파일의 company_id update 는 42703 오류로 전체 롤백됨)
+    --   → 견적의 회사 이관은 아래 sites.company_id 변경으로 자동으로 따라오고,
+    --     여기서는 team_id 만 초대 팀명으로 보정한다.
+    --   ※ sites 를 옮기기 전에 실행해야 '내 개인 현장(sites.company_id = v_old)'으로 내 견적을 정확히 찾을 수 있다.
+    execute format(
+      'update public.quotes set team_id = %L
+        where created_by::text = %L
+           or site_id in (select id from public.sites where company_id::text = %L)',
+      v_team, v_uid, v_old);
+    get diagnostics v_cnt = row_count;
+    v_moved := jsonb_set(v_moved, '{quotes}', to_jsonb(v_cnt));
+
+
     -- sites — team 을 초대 팀명으로 보정 (개인 현장은 team='')
     execute format(
       'update public.sites set company_id = %L, team = %L where company_id::text = %L',
@@ -172,17 +186,6 @@ begin
       v_new, v_team, v_old);
     get diagnostics v_cnt = row_count;
     v_moved := jsonb_set(v_moved, '{material_requests}', to_jsonb(v_cnt));
-
-    -- quotes — team_id 보정
-    --   개인 견적 insert 에는 company_id 가 없다(DB 기본값/트리거로 채워지는 구조).
-    --   혹시 company_id 가 비어 있으면 본인이 만든 견적(created_by = auth.uid())도 함께 옮긴다.
-    execute format(
-      'update public.quotes set company_id = %L, team_id = %L
-        where company_id::text = %L
-           or (company_id is null and created_by::text = %L)',
-      v_new, v_team, v_old, v_uid);
-    get diagnostics v_cnt = row_count;
-    v_moved := jsonb_set(v_moved, '{quotes}', to_jsonb(v_cnt));
 
     -- site_inspections — site_id 유지
     execute format(
