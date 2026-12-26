@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import { accountTypeOf } from '@/lib/account';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
@@ -260,18 +261,20 @@ export default function MaterialPage() {
     chanRef.current = chan;
   };
 
-  // ─── 권한 (관리자 또는 해당 팀 팀원) ───
+  // ─── 권한 (관리자 또는 해당 팀 팀원 / 개인은 내 기록 전체를 혼자 처리) ───
   const isAdmin = !!userInfo && (userInfo.role === 'admin' || userInfo.super_admin === true);
+  const isPersonal = accountTypeOf(userInfo) === 'personal';
   const myTeam = (userInfo?.team || '').trim();
   const sameTeam = (item: MaterialRequest) => {
     const t = (item.team || '').trim();
     return !!t && !!myTeam && t === myTeam;
   };
-  const canDispatch = (item: MaterialRequest) => isAdmin;
-  const canReceive = (item: MaterialRequest) => isAdmin || sameTeam(item);
-  const canReject = (item: MaterialRequest) => isAdmin;
-  const canUndoReplace = (item: MaterialRequest) => isAdmin && item.status === '교체완료';
-  const canDeleteItem = (item: MaterialRequest) => isAdmin || (!!userInfo && item.requester_uid === userInfo.id && item.status === '신청중');
+  const canDispatch = (item: MaterialRequest) => isAdmin || isPersonal;
+  const canReceive = (item: MaterialRequest) => isAdmin || isPersonal || sameTeam(item);
+  // 개인은 승인/반려 개념이 없다 (혼자 쓰는 기록)
+  const canReject = (item: MaterialRequest) => isAdmin && !isPersonal;
+  const canUndoReplace = (item: MaterialRequest) => (isAdmin || isPersonal) && item.status === '교체완료';
+  const canDeleteItem = (item: MaterialRequest) => isAdmin || isPersonal || (!!userInfo && item.requester_uid === userInfo.id && item.status === '신청중');
 
   // 상세는 항상 requests 의 최신 행을 본다 (실시간/처리 후 자동 최신화)
   const detailItem = useMemo(
@@ -447,11 +450,13 @@ export default function MaterialPage() {
     setRegisterLoading(true);
     try {
       const site = sites.find(s => s.id === regSiteId);
+      const nowIso = new Date().toISOString();
+      // 개인은 승인 단계 없이 바로 '접수'로 저장 → 수령·교체완료만 누르면 된다.
       const { error } = await supabase.from('material_requests').insert({
         company_id: userInfo?.company_id,
         site_id: regSiteId,
         site_name: site?.site_name || '',
-        team: site?.team || null,
+        team: isPersonal ? null : (site?.team || null),
         contract_type: site?.contract_type || null,
         hogi_no: regHogi,
         material_name: regMaterial.trim(),
@@ -462,14 +467,15 @@ export default function MaterialPage() {
         reason: regReason || null,
         requester_name: userInfo?.name || userInfo?.email,
         requester_uid: userInfo?.id,
-        status: '신청중',
-        request_at: new Date().toISOString(),
+        status: isPersonal ? '접수' : '신청중',
+        ...(isPersonal ? { dispatched_at: nowIso } : {}),
+        request_at: nowIso,
       });
       if (error) throw error;
       setRegisterModal(false);
       resetRegisterForm();
       await loadAll(undefined, undefined, { silent: true });
-      showToast('자재신청이 등록되었습니다.');
+      showToast(isPersonal ? '자재기록이 등록되었습니다.' : '자재신청이 등록되었습니다.');
     } catch (e) {
       console.error('등록 실패:', e);
       showToast('자재신청 등록에 실패했습니다.', 'error');
@@ -734,6 +740,8 @@ export default function MaterialPage() {
   );
 
   const qtyInvalid = !Number.isInteger(Number(regQuantity)) || Number(regQuantity) < 1;
+  // 개인은 반려 단계가 없다
+  const visibleStatusKeys = isPersonal ? STATUS_KEYS.filter(k => k !== '반려') : STATUS_KEYS;
 
   const historySteps = detailItem ? [
     { key: 'req', label: '신청', at: detailItem.request_at || detailItem.created_at },
@@ -747,12 +755,12 @@ export default function MaterialPage() {
       {/* 헤더 */}
       <PageHeader
         maxWidth={1180}
-        eyebrow="자재 신청 현황"
-        title="자재신청 관리"
+        eyebrow={isPersonal ? '자재 기록 현황' : '자재 신청 현황'}
+        title={isPersonal ? '자재기록' : '자재신청 관리'}
         right={
           <>
             <UiButton variant="tonal" height={44} icon={Icon.fileText(14)} onClick={() => setPdfModal(true)}>PDF</UiButton>
-            <UiButton variant="primary" height={44} onClick={() => setRegisterModal(true)}>+ 자재신청</UiButton>
+            <UiButton variant="primary" height={44} onClick={() => setRegisterModal(true)}>{isPersonal ? '+ 자재기록' : '+ 자재신청'}</UiButton>
           </>
         }
       />
@@ -768,7 +776,7 @@ export default function MaterialPage() {
 
         {/* 상태 요약 타일 */}
         <div className="lf-mat-tiles">
-          {STATUS_KEYS.map(s => {
+          {visibleStatusKeys.map(s => {
             const cnt = monthlyRequests.filter(r => r.status === s).length;
             const active = statusFilter === s;
             return (
@@ -803,10 +811,11 @@ export default function MaterialPage() {
             style={{ ...lfSelectStyle, height: 48, borderRadius: 12 }}
           >
             <option value="전체">전체 상태</option>
-            {STATUS_KEYS.map(k => (
+            {visibleStatusKeys.map(k => (
               <option key={k} value={k}>{labelOf(k)}</option>
             ))}
           </select>
+          {!isPersonal && (
           <select
             className="lf-select"
             value={teamFilter}
@@ -816,6 +825,7 @@ export default function MaterialPage() {
           >
             {teams.map(t => <option key={t} value={t}>{t === '전체' ? '전체 팀' : t}</option>)}
           </select>
+          )}
           <span className="lf-mat-count">총 {filtered.length}건</span>
         </div>
 
@@ -945,7 +955,7 @@ export default function MaterialPage() {
                 <div><span className="lf-mat-dl">현장</span><p className="lf-mat-dv">{detailItem.site_name}</p></div>
                 <div><span className="lf-mat-dl">호기</span><p className="lf-mat-dv">{formatHogi(detailItem.hogi_no)}</p></div>
                 <div><span className="lf-mat-dl">계약종류</span><p className="lf-mat-dv">{detailItem.contract_type || '-'}</p></div>
-                <div><span className="lf-mat-dl">팀</span><p className="lf-mat-dv">{detailItem.team || '-'}</p></div>
+                {!isPersonal && <div><span className="lf-mat-dl">팀</span><p className="lf-mat-dv">{detailItem.team || '-'}</p></div>}
                 <div><span className="lf-mat-dl">자재명</span><p className="lf-mat-dv">{detailItem.material_name}</p></div>
                 <div><span className="lf-mat-dl">수량</span><p className="lf-mat-dv">{detailItem.quantity}{detailItem.unit}</p></div>
                 {detailItem.spec && <div><span className="lf-mat-dl">규격</span><p className="lf-mat-dv">{detailItem.spec}</p></div>}
@@ -1028,7 +1038,7 @@ export default function MaterialPage() {
                 <label className="lf-mat-lbl" htmlFor="lf-mat-pdf-status">상태 필터</label>
                 <select id="lf-mat-pdf-status" className="lf-mat-sel" value={pdfStatus} onChange={e => setPdfStatus(e.target.value)}>
                   <option value="전체">전체 상태</option>
-                  {STATUS_KEYS.map(k => <option key={k} value={k}>{labelOf(k)}</option>)}
+                  {visibleStatusKeys.map(k => <option key={k} value={k}>{labelOf(k)}</option>)}
                 </select>
               </div>
             </div>

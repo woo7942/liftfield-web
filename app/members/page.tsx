@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
+import { accountTypeOf } from '@/lib/account';
 
 interface Member {
   id: string;
@@ -43,6 +44,8 @@ export default function MembersPage() {
 
       if (error || !userData) { router.push('/login'); return; }
       if (!userData.company_id) { router.push('/'); return; }
+      // 개인 계정은 팀원 관리 화면이 없다 → 작업 홈으로
+      if (accountTypeOf(userData) === 'personal') { router.replace('/work'); return; }
 
       setUserInfo({ uid: session.user.id, ...userData });
       await loadData(userData.company_id);

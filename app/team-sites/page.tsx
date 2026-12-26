@@ -10,6 +10,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
+import { fetchUserProfile } from '@/lib/account';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -21,6 +22,7 @@ interface UserInfo {
   team: string;
   role: string;
   superAdmin?: boolean;
+  accountType?: 'personal' | 'company';
 }
 
 interface SiteItem {
@@ -314,6 +316,7 @@ export default function TeamSitesPage() {
 
   const isAdmin = userInfo?.role === 'admin';
   const isSuperAdmin = userInfo?.superAdmin === true;
+  const isPersonal = userInfo?.accountType === 'personal';
   const canEdit = isAdmin || isSuperAdmin;
   const hasTeam = !!(userInfo?.team && userInfo.team.trim());
   const canAddSite = canEdit || hasTeam;
@@ -342,11 +345,10 @@ export default function TeamSitesPage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.push('/login'); return; }
 
-      const { data: userData, error } = await supabase
-        .from('users')
-        .select('name, email, company_id, company_display_name, team, role, super_admin')
-        .eq('id', session.user.id)
-        .single();
+      const { data: userData, error, accountType } = await fetchUserProfile(
+        session.user.id,
+        'name, email, company_id, company_display_name, team, role, super_admin'
+      );
 
       if (error || !userData) { router.push('/login'); return; }
       if (!userData.company_id) { router.push('/'); return; }
@@ -360,6 +362,7 @@ export default function TeamSitesPage() {
         team: userData.team || '',
         role: userData.role || 'member',
         superAdmin: userData.super_admin || false,
+        accountType,
       });
       setLoading(false);
     };
@@ -452,17 +455,21 @@ export default function TeamSitesPage() {
 
     setSites(list);
 
-    const { data: teamRows } = await supabase
-      .from('users')
-      .select('team')
-      .eq('company_id', cid)
-      .or('super_admin.is.null,super_admin.eq.false')
-      .not('team', 'is', null);
+    if (userInfo?.accountType !== 'personal') {
+      const { data: teamRows } = await supabase
+        .from('users')
+        .select('team')
+        .eq('company_id', cid)
+        .or('super_admin.is.null,super_admin.eq.false')
+        .not('team', 'is', null);
 
-    const teamSet = new Set<string>();
-    (teamRows || []).forEach(r => { const t = (r.team || '').trim(); if (t) teamSet.add(t); });
-    list.forEach(s => { const t = (s.teamName || '').trim(); if (t) teamSet.add(t); });
-    setTeams(Array.from(teamSet).sort());
+      const teamSet = new Set<string>();
+      (teamRows || []).forEach(r => { const t = (r.team || '').trim(); if (t) teamSet.add(t); });
+      list.forEach(s => { const t = (s.teamName || '').trim(); if (t) teamSet.add(t); });
+      setTeams(Array.from(teamSet).sort());
+    } else {
+      setTeams([]);
+    }
 
     const siteIds = list.map(s => s.id);
     if (siteIds.length > 0) {
@@ -846,7 +853,7 @@ export default function TeamSitesPage() {
         return;
       }
 
-      const teamToSave = canEdit ? (addForm.teamName || '') : (userInfo.team || '');
+      const teamToSave = isPersonal ? '' : (canEdit ? (addForm.teamName || '') : (userInfo.team || ''));
 
       const cleanedPhones = (addForm.phones || []).map(p => p.trim()).filter(p => p !== '');
       const cleanedEmergencyPhones = (addForm.emergencyPhones || []).map(p => p.trim()).filter(p => p !== '');
@@ -980,7 +987,7 @@ export default function TeamSitesPage() {
 
       const newRows = cacheResults.filter((r, idx) => selectedCacheKeys.has(cacheRowKey(r, idx)) && !isRegistered(r));
       const totalElev = existingElevs.length + newRows.length;
-      const teamValue = canEdit ? (addForm.teamName || '') : undefined;
+      const teamValue = isPersonal ? '' : (canEdit ? (addForm.teamName || '') : undefined);
       const nextElevCount = totalElev || addForm.elevatorCount || 0;
 
       const payload = {
@@ -994,7 +1001,7 @@ export default function TeamSitesPage() {
         contract_start: addForm.contractStart || null,
         contract_end: addForm.contractEnd || null,
         elevator_count: nextElevCount,
-        ...(canEdit ? { team: teamValue } : {}),
+        ...(canEdit && !isPersonal ? { team: teamValue } : {}),
         manager_name: addForm.managerName || '',
         memo: addForm.memo || '',
         access_code: addForm.password || '',
@@ -1141,7 +1148,7 @@ export default function TeamSitesPage() {
       <PageHeader
         maxWidth={1180}
         eyebrow={`총 ${filteredSites.length}개 현장`}
-        title="팀별 현장"
+        title={isPersonal ? '내 현장' : '팀별 현장'}
         right={
           canAddSite ? (
             <UiButton
@@ -1173,10 +1180,11 @@ export default function TeamSitesPage() {
           <SearchBar
             value={searchText}
             onChange={setSearchText}
-            placeholder="현장명 · 주소 · 팀명 · 담당자 · 전화번호 · 비통번호 검색"
+            placeholder={isPersonal ? '현장명 · 주소 · 담당자 · 전화번호 · 비통번호 검색' : '현장명 · 주소 · 팀명 · 담당자 · 전화번호 · 비통번호 검색'}
             style={{ flex: '1 1 260px' }}
           />
 
+          {!isPersonal && (
           <select
             className="lf-select lf-ts-select"
             value={selectedTeam}
@@ -1187,6 +1195,7 @@ export default function TeamSitesPage() {
             <option value="전체">전체 팀</option>
             {teams.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
+          )}
 
           {canEdit && (
             <>
@@ -1249,7 +1258,7 @@ export default function TeamSitesPage() {
                 )}
               </>
             ) : (
-              <p className="lf-ts-empty-t">팀별 현장이 없어요</p>
+              <p className="lf-ts-empty-t">{isPersonal ? '등록된 현장이 없어요' : '팀별 현장이 없어요'}</p>
             )}
           </div>
         ) : groupByContract ? (
@@ -1553,7 +1562,7 @@ export default function TeamSitesPage() {
               {/* 04 계약 · 팀 */}
               <section className="lf-tsm-card">
                 <h3 className="lf-tsm-cardh">
-                  <span className="lf-tsm-cardt">{TsMIcon.cal}04 계약 · 팀</span>
+                  <span className="lf-tsm-cardt">{TsMIcon.cal}04 계약{isPersonal ? '' : ' · 팀'}</span>
                 </h3>
                 <div className="lf-tsm-grid2 keep2">
                   <div className="lf-tsm-fld">
@@ -1568,6 +1577,7 @@ export default function TeamSitesPage() {
                       {CONTRACT_TYPES.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
+                  {!isPersonal && (
                   <div className="lf-tsm-fld">
                     <label className="lf-tsm-lbl" htmlFor="lf-tsm-team">팀 배정</label>
                     {canEdit ? (
@@ -1590,6 +1600,7 @@ export default function TeamSitesPage() {
                       />
                     )}
                   </div>
+                  )}
                   <div className="lf-tsm-fld">
                     <label className="lf-tsm-lbl" htmlFor="lf-tsm-start">계약 시작일</label>
                     <input
@@ -1690,10 +1701,12 @@ export default function TeamSitesPage() {
                       <span className="lf-tsm-cardt">{TsMIcon.user}기본 정보</span>
                     </h3>
                     <div className="lf-tsm-tiles">
+                      {!isPersonal && (
                       <div className="lf-tsm-tile">
                         <div className="lf-tsm-tilel">배정 팀</div>
                         <div className="lf-tsm-tilev">{selectedSite.teamName || '-'}</div>
                       </div>
+                      )}
                       <div className="lf-tsm-tile">
                         <div className="lf-tsm-tilel">담당자</div>
                         <div className="lf-tsm-tilev">{selectedSite.managerName || '-'}</div>

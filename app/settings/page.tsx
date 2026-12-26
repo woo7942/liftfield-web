@@ -8,6 +8,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import UiCard from "@/components/ui/UiCard";
 import UiButton from "@/components/ui/UiButton";
 import { LF } from "@/lib/ui-tokens";
+import { fetchUserProfile } from "@/lib/account";
 
 const C = {
   bg: "#f3f5f9",
@@ -71,6 +72,7 @@ export default function SettingsPage() {
   const [companyId, setCompanyId] = useState<string>("");
   const [role, setRole] = useState<string>("");
   const [superAdmin, setSuperAdmin] = useState(false);
+  const [accountType, setAccountType] = useState<'personal' | 'company'>('company');
 
   const [name, setName] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
@@ -90,9 +92,7 @@ export default function SettingsPage() {
       setUid(session.user.id);
       setEmail(session.user.email || "");
 
-      const { data } = await supabase.from("users")
-        .select("name, role, company_id, team, super_admin, is_active")
-        .eq("id", session.user.id).single();
+      const { data, accountType } = await fetchUserProfile(session.user.id, "name, role, company_id, team, super_admin, is_active");
 
       if (!data) { router.push("/login"); return; }
       if (data.is_active === false) {
@@ -105,12 +105,14 @@ export default function SettingsPage() {
       setRole(data.role || "");
       setCompanyId(data.company_id || "");
       setSuperAdmin(data.super_admin === true);
+      setAccountType(accountType);
       setLoading(false);
     };
     init();
   }, [router]);
 
   const isAdmin = role === "admin" || superAdmin;
+  const isPersonal = accountType === 'personal';
 
   const handleSaveName = async () => {
     if (!name.trim()) { alert("이름을 입력해주세요."); return; }
@@ -148,7 +150,8 @@ export default function SettingsPage() {
 
     setWithdrawing(true);
     try {
-      if (isAdmin) {
+      // 회사 계정만 "유일한 관리자" 탈퇴 가드를 적용 — 개인은 1인 워크스페이스라 바로 탈퇴 가능
+      if (isAdmin && !isPersonal) {
         const { count, error: cntErr } = await supabase
           .from("users")
           .select("id", { count: "exact", head: true })
@@ -189,6 +192,29 @@ export default function SettingsPage() {
       <PageHeader backHref="/work" title="설정" maxWidth={480} />
 
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "14px 16px 0" }}>
+
+        {/* 계정 유형 */}
+        <Card title="계정 유형" icon={Icon.user(14)}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              data-account-type={accountType}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                padding: "5px 10px", borderRadius: 999, fontSize: 12.5, fontWeight: 800,
+                background: isPersonal ? "#EEF2F6" : "#EFF6FF",
+                color: isPersonal ? "#2B4257" : "#1D4ED8",
+                border: `1px solid ${isPersonal ? "#CBD5E1" : "#BFDBFE"}`,
+              }}
+            >
+              {isPersonal ? "👤 개인 계정" : "🏢 회사 계정"}
+            </span>
+          </div>
+          <p style={{ fontSize: 12.5, color: LF.muted, marginTop: 10, lineHeight: 1.5 }}>
+            {isPersonal
+              ? "혼자 쓰는 1인 작업공간이에요. 회사 설정·팀원 초대·휴가 관리 없이 내 현장과 기록만 사용합니다."
+              : "회사와 팀 단위로 함께 쓰는 계정이에요. 팀원 초대·권한 관리·승인 기능을 사용합니다."}
+          </p>
+        </Card>
 
         {/* 개인정보 변경 */}
         <Card title="개인정보" icon={Icon.user(14)}>

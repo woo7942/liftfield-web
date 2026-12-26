@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { C, Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
+import { accountTypeOf } from "@/lib/account";
 import TabBar from "@/components/TabBar";
 import PageHeader from "@/components/ui/PageHeader";
 import UiCard from "@/components/ui/UiCard";
@@ -430,14 +431,14 @@ export default function WorkPage() {
     setUserRaw(userData);
 
     const team = pick(userData, ["team", "team_name"], "");
+    // 개인 계정: 팀 대신 내 워크스페이스(company_id) 기준으로 조회한다
+    const personal = accountTypeOf(userData) === "personal";
+    const companyId = pick(userData, ["company_id"], null);
 
-    // 2) 고장 (team 컬럼 확정됨)
-    const { data: faultData, error: faultErr } = await supabase
-      .from("fault_reports")
-      .select("*")
-      .eq("team", team)
-      .order("created_at", { ascending: true })
-      .limit(30);
+    // 2) 고장 (회사: team 컬럼 / 개인: company_id)
+    let faultQuery = supabase.from("fault_reports").select("*").order("created_at", { ascending: true }).limit(30);
+    faultQuery = personal ? faultQuery.eq("company_id", companyId ?? "") : faultQuery.eq("team", team);
+    const { data: faultData, error: faultErr } = await faultQuery;
     if (faultErr) console.error("FAULT QUERY ERROR:", faultErr.message);
     const openFaults = (faultData ?? []).filter((f) => pick(f, ["status"], "접수대기") !== "완료");
     setFaults(openFaults);
@@ -450,24 +451,33 @@ export default function WorkPage() {
       ).length
     );
 
-    // 3) 자재 (team 컬럼 확정됨)
-    const { data: materialData, error: matErr } = await supabase
-      .from("material_requests")
-      .select("*")
-      .eq("team", team)
-      .order("requested_at", { ascending: true })
-      .limit(30);
+    // 3) 자재 (회사: team 컬럼 / 개인: company_id)
+    let materialQuery = supabase.from("material_requests").select("*").order("requested_at", { ascending: true }).limit(30);
+    materialQuery = personal ? materialQuery.eq("company_id", companyId ?? "") : materialQuery.eq("team", team);
+    const { data: materialData, error: matErr } = await materialQuery;
     if (matErr) console.error("MATERIAL QUERY ERROR:", matErr.message);
     const pendingMaterials = (materialData ?? []).filter((m) => pick(m, ["status"]) !== "교체완료");
     setMaterials(pendingMaterials);
 
-    // 4) 현장 목록(팀 기준) → 검사 필터 및 담당 현장 수
+    // 4) 현장 목록(개인: company_id 전체 / 회사: 팀 기준) → 검사 필터 및 담당 현장 수
     const userTeamName = pick(userData, ["team"], "");
-    const userCompanyId = pick(userData, ["company_id"], null);
+    const userCompanyId = companyId;
 
     let siteIds: string[] = [];
 
-    if (userTeamName) {
+    if (personal && userCompanyId) {
+      const { data: siteRows, error: siteErr } = await supabase
+        .from("sites")
+        .select("id")
+        .eq("company_id", userCompanyId);
+      if (siteErr) {
+        console.error("SITE QUERY ERROR:", siteErr.message);
+      } else {
+        siteIds = (siteRows ?? [])
+          .map((s: { id: string }) => s.id)
+          .filter((id: string | null | undefined): id is string => Boolean(id));
+      }
+    } else if (userTeamName) {
       let siteQuery = supabase.from("sites").select("id").eq("team", userTeamName);
       if (userCompanyId) {
         siteQuery = siteQuery.eq("company_id", userCompanyId);
@@ -560,6 +570,7 @@ export default function WorkPage() {
     .map((s) => `${s} ${materialCounts[s]}`)
     .join(" · ");
 
+  const personal = accountTypeOf(userRaw) === "personal";
   const userName = pick(userRaw, ["name", "user_name", "full_name", "username"], "이름없음");
   const companyName = pick(userRaw, ["company_display_name", "company_name", "company", "corp_name"], "-");
   const teamName = pick(userRaw, ["team", "team_name"], "-");
@@ -567,7 +578,11 @@ export default function WorkPage() {
   const _now = new Date();
   const _weekday = ["일", "월", "화", "수", "목", "금", "토"][_now.getDay()];
   const dateLabel = `${_now.getMonth() + 1}월 ${_now.getDate()}일 ${_weekday}요일`;
-  const headerEyebrow = [dateLabel, teamName && teamName !== "-" ? teamName : "", companyName && companyName !== "-" ? companyName : ""]
+  const headerEyebrow = [
+    dateLabel,
+    !personal && teamName && teamName !== "-" ? teamName : "",
+    !personal && companyName && companyName !== "-" ? companyName : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   const headerTitle = userName && userName !== "이름없음" ? `${userName}님 작업 홈` : "작업 홈";
@@ -681,7 +696,7 @@ export default function WorkPage() {
               label="담당 현장"
               value={activeSites}
               unit="곳"
-              sub={teamName && teamName !== "-" ? `${teamName} · 담당 ${activeSites}곳` : `담당 ${activeSites}곳`}
+              sub={!personal && teamName && teamName !== "-" ? `${teamName} · 담당 ${activeSites}곳` : `담당 ${activeSites}곳`}
               color={C.primary}
               icon={Icon.building}
             />

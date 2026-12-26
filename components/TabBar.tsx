@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import AdminAlerts from "@/components/AdminAlerts";
 import FaultAlerts from "@/components/FaultAlerts";
 import AnnouncementBar from "@/components/AnnouncementBar";
+import { fetchUserProfile } from "@/lib/account";
 
 // ─────────────────────────────────────────────
 // 메뉴 정의 (팀원 하단바 / 관리자 사이드바 공용)
@@ -62,6 +63,26 @@ const ADMIN_PATH_OVERRIDE: Record<string, string> = {
   home: "/dashboard",   // 새 관리자 홈 (예전 화면: /dashboard-old)
 };
 
+// ─────────────────────────────────────────────
+// 개인 계정 메뉴 (1인 작업공간 — 휴가·팀원·관리자 대시보드 없음)
+//   회사 메뉴(TABS)에서 휴가신청을 빼고, 라벨 3개를 개인용으로 바꾸고, 설정을 더한다.
+// ─────────────────────────────────────────────
+const PERSONAL_LABEL_OVERRIDE: Record<string, string> = {
+  sites: "내 현장",
+  fault: "고장기록",
+  material: "자재기록",
+};
+const PERSONAL_TAB_KEYS = ["home", "sites", "fault", "inspection", "inspect", "material", "errorsearch", "manual", "quote", "docs"];
+const PERSONAL_TABS: Tab[] = [
+  ...PERSONAL_TAB_KEYS.map((k) => {
+    const t = TABS.find((x) => x.key === k)!;
+    return PERSONAL_LABEL_OVERRIDE[k] ? { ...t, label: PERSONAL_LABEL_OVERRIDE[k] } : t;
+  }),
+  { key: "settings", path: "/settings", icon: Icon.settings, label: "설정" },
+];
+
+export type AccountMode = "personal" | "company_admin" | "company_member";
+
 // 관리자 사이드바 그룹 구성 (key만 나열 — 순서/묶음 자유롭게 수정)
 const SIDE_GROUPS: { title: string; keys: string[] }[] = [
   { title: "운영",      keys: ["home", "inspection", "inspect", "fault", "errorsearch"] },
@@ -75,65 +96,68 @@ const SIDE_W_MINI = 72;  // 접은 폭
 const DESKTOP_MIN = 768; // 이 폭 이상 + 관리자일 때만 사이드바
 
 // ─────────────────────────────────────────────
-// 관리자 여부 (페이지 이동마다 재조회하지 않도록 캐시)
+// 계정 모드 판별: personal | company_admin | company_member
+// (페이지 이동마다 재조회하지 않도록 로그인 사용자 id 와 함께 캐시)
 // ─────────────────────────────────────────────
-// ※ 캐시는 "로그인한 사용자 id" 와 함께 저장 → 같은 브라우저에서 관리자→팀원으로
-//    계정을 바꿔도 이전 관리자 판정이 남지 않음 (이전 버전의 버그 수정)
-const CACHE_KEY = "lf_admin_v2";
-let adminCache: { uid: string; admin: boolean } | null = null;
+// ※ 캐시는 "로그인한 사용자 id" 와 함께 저장 → 같은 브라우저에서 계정을 바꿔도
+//    이전 판정이 남지 않음. account_type 컬럼이 아직 DB에 없어도 fetchUserProfile 이 재시도한다.
+const CACHE_KEY = "lf_account_mode_v1";
+let modeCache: { uid: string; mode: AccountMode } | null = null;
 
-function readCache(): { uid: string; admin: boolean } | null {
-  if (adminCache) return adminCache;
+function readCache(): { uid: string; mode: AccountMode } | null {
+  if (modeCache) return modeCache;
   if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(CACHE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 }
-function writeCache(v: { uid: string; admin: boolean } | null) {
-  adminCache = v;
+function writeCache(v: { uid: string; mode: AccountMode } | null) {
+  modeCache = v;
   if (typeof window === "undefined") return;
   if (v) sessionStorage.setItem(CACHE_KEY, JSON.stringify(v));
   else sessionStorage.removeItem(CACHE_KEY);
 }
 
-function useIsAdmin() {
+function useAccountMode(): AccountMode | null {
   // 첫 렌더는 무조건 "판별 전(null)" → 팀원 화면에 사이드바가 깜빡 보이는 일 없음
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [mode, setMode] = useState<AccountMode | null>(null);
 
   useEffect(() => {
     let alive = true;
     sessionStorage.removeItem("lf_is_admin"); // 이전 버전 캐시 정리
+    sessionStorage.removeItem("lf_admin_v2");
 
     const resolve = async () => {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) { writeCache(null); if (alive) setIsAdmin(false); return; }
+      if (!session) { writeCache(null); if (alive) setMode("company_member"); return; }
       const uid = session.user.id;
 
       const c = readCache();
-      if (c && c.uid === uid) { if (alive) setIsAdmin(c.admin); return; }
+      if (c && c.uid === uid) { if (alive) setMode(c.mode); return; }
 
-      const { data } = await supabase
-        .from("users")
-        .select("role, super_admin")
-        .eq("id", uid)
-        .single();
-      const admin = !!data && (data.role === "admin" || data.super_admin === true);
-      writeCache({ uid, admin });
-      if (alive) setIsAdmin(admin);
+      const { data, accountType } = await fetchUserProfile(uid, "role, super_admin");
+      const m: AccountMode =
+        accountType === "personal"
+          ? "personal"
+          : data && (data.role === "admin" || data.super_admin === true)
+            ? "company_admin"
+            : "company_member";
+      writeCache({ uid, mode: m });
+      if (alive) setMode(m);
     };
     resolve();
 
     // 로그아웃 / 다른 계정 로그인 시 다시 판별
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") { writeCache(null); if (alive) setIsAdmin(false); return; }
+      if (event === "SIGNED_OUT") { writeCache(null); if (alive) setMode("company_member"); return; }
       const c = readCache();
       if (session && (!c || c.uid !== session.user.id)) { writeCache(null); resolve(); }
     });
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);
 
-  return isAdmin;
+  return mode;
 }
 
 function useIsDesktop() {
@@ -153,14 +177,17 @@ function useIsDesktop() {
 // 각 페이지의 <TabBar active="..." /> 는 그대로 두면 됩니다.
 // ─────────────────────────────────────────────
 export default function TabBar({ active }: { active: string }) {
-  const isAdmin = useIsAdmin();
+  const mode = useAccountMode();
   const isDesktop = useIsDesktop();
 
-  if (isAdmin === null) return null; // 첫 판별 전 깜빡임 방지
+  if (mode === null) return null; // 첫 판별 전 깜빡임 방지
+  // 개인(1인 작업공간): 항상 하단바(개인 메뉴 11개) · 승인 알림(AdminAlerts)·팀 고장 알림 없음
+  if (mode === "personal") return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} /></>;
+  const isAdmin = mode === "company_admin";
   // 관리자는 어느 화면에 있든 자재·견적·휴가 신청 알림을 받음
   // 고장 알림(FaultAlerts)은 팀원·관리자 모두, 신청 알림(AdminAlerts)은 관리자만
   if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} /><AdminAlerts /><FaultAlerts /></>;
-  return <><AnnouncementBar /><BottomTabBar active={active} isAdmin={isAdmin} />{isAdmin && <AdminAlerts />}<FaultAlerts /></>;
+  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} />{isAdmin && <AdminAlerts />}<FaultAlerts /></>;
 }
 
 // ─────────────────────────────────────────────
@@ -380,17 +407,18 @@ const FAULT_RED = "#ef4444";
 // ★ 하단바 스타일 선택: "indicator" (B · 옆으로 밀어서 전체 메뉴) | "center" (C · 가운데 고장접수)
 const BAR_STYLE: "indicator" | "center" = "indicator";
 
-// 관리자가 모바일(하단바)로 볼 때: 휴가신청 → 연차/휴가 관리, 홈 → 관리자 홈
-function tabsFor(isAdmin: boolean): Tab[] {
-  if (!isAdmin) return TABS;
+// 하단바 메뉴 결정 — 개인 / 회사 관리자(모바일) / 회사 팀원
+function tabsFor(mode: AccountMode): Tab[] {
+  if (mode === "personal") return PERSONAL_TABS;
+  if (mode !== "company_admin") return TABS;
   return TABS.map((t) =>
     t.key === "myleave" ? { ...t, key: "leave", path: "/leave", label: "연차/휴가" } :
     t.key === "home" ? { ...t, path: ADMIN_PATH_OVERRIDE.home || t.path } : t
   );
 }
 
-function BottomTabBar({ active, isAdmin }: { active: string; isAdmin: boolean }) {
-  const tabs = tabsFor(isAdmin);
+function BottomTabBar({ active, mode }: { active: string; mode: AccountMode }) {
+  const tabs = tabsFor(mode);
   return BAR_STYLE === "indicator" ? <BottomTabBarIndicator active={active} tabs={tabs} /> : <BottomTabBarCenter active={active} tabs={tabs} />;
 }
 

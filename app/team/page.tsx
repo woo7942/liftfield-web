@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { fetchUserProfile } from '@/lib/account';
 
 interface UserInfo {
   uid: string;
@@ -89,13 +90,12 @@ export default function TeamPage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.push('/login'); return; }
 
-      const { data: userData, error: userError } = await supabase
-        .from('users')
-        .select('name, email, role, team, company_id, company_display_name, super_admin, max_members, subscription')
-        .eq('id', session.user.id)
-        .single();
+      const { data: userData, error: userError, accountType } = await fetchUserProfile(session.user.id, 'name, email, role, team, company_id, company_display_name, super_admin, max_members, subscription');
 
       if (userError || !userData) { router.push('/login'); return; }
+
+      // 개인 계정은 팀·초대 화면이 없다 → 작업 홈으로
+      if (accountType === 'personal') { router.replace('/work'); return; }
 
       const isSuperAdmin = userData.super_admin === true;
       const isAdmin      = userData.role === 'admin';

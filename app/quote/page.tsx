@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import { fetchUserProfile } from '@/lib/account';
 import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
@@ -45,6 +46,7 @@ export default function QuotePage() {
   const [loading, setLoading] = useState(true);
   const [userInfo, setUserInfo] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isPersonal, setIsPersonal] = useState(false);
   const [company, setCompany] = useState<any>(null);
 
   const [tab, setTab] = useState<'list' | 'company'>('list');
@@ -108,20 +110,21 @@ export default function QuotePage() {
     const init = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.user) { router.push('/login'); return; }
-      const { data } = await supabase.from('users')
-        .select('name, role, company_id, team, super_admin')
-        .eq('id', session.user.id).single();
+      const { data, accountType } = await fetchUserProfile(session.user.id, 'name, role, company_id, team, super_admin');
       if (!data?.company_id) { router.push('/'); return; }
       const admin = data.role === 'admin' || data.super_admin === true;
-      setUserInfo({ ...data, uid: session.user.id });
+      const personal = accountType === 'personal';
+      setUserInfo({ ...data, uid: session.user.id, accountType });
       setIsAdmin(admin);
+      setIsPersonal(personal);
 
+      // 개인은 companies 행이 아직 없을 수 있어 maybeSingle 로 읽는다 (저장 시 upsert)
       const { data: companyData } = await supabase.from('companies')
-        .select('*').eq('id', data.company_id).single();
+        .select('*').eq('id', data.company_id).maybeSingle();
       setCompany(companyData || null);
       setCompanyForm(companyData || {});
 
-      if (admin) {
+      if (admin && !personal) {
         const { data: teamData } = await supabase.from('teams')
           .select('id, name').eq('company_id', data.company_id);
         setTeams(teamData || []);
@@ -132,8 +135,8 @@ export default function QuotePage() {
   }, [router]);
 
   useEffect(() => {
-    if (userInfo && !isAdmin) setCreateTeam(userInfo.team);
-  }, [userInfo, isAdmin]);
+    if (userInfo && !isAdmin && !isPersonal) setCreateTeam(userInfo.team);
+  }, [userInfo, isAdmin, isPersonal]);
 
   const loadQuotes = async () => {
     if (!userInfo) return;
@@ -191,12 +194,12 @@ export default function QuotePage() {
 
   useEffect(() => {
     if (!showCreate || !siteSearch.trim() || !userInfo) { setSiteResults([]); return; }
-    if (isAdmin && !createTeam) { setSiteResults([]); return; }
+    if (isAdmin && !isPersonal && !createTeam) { setSiteResults([]); return; }
     const t = setTimeout(async () => {
       let q = supabase.from('sites').select('id, name, site_name, address, phone, manager_name, team')
         .eq('company_id', userInfo.company_id);
-      if (!isAdmin) q = q.eq('team', userInfo.team);
-      else if (createTeam) q = q.eq('team', createTeam);
+      if (!isAdmin && !isPersonal) q = q.eq('team', userInfo.team);
+      else if (!isPersonal && createTeam) q = q.eq('team', createTeam);
       const { data } = await q;
       const kw = siteSearch.toLowerCase();
       const filtered = (data || []).filter((s: any) =>
@@ -206,7 +209,7 @@ export default function QuotePage() {
       setSiteResults(filtered.slice(0, 20));
     }, 300);
     return () => clearTimeout(t);
-  }, [siteSearch, showCreate, userInfo, isAdmin, createTeam]);
+  }, [siteSearch, showCreate, userInfo, isAdmin, isPersonal, createTeam]);
 
   const addMaterialRow = () => setMaterials(prev => [...prev, { name: '', unit: '', qty: 1, unit_price: 0, note: '' }]);
   const removeMaterialRow = (idx: number) => setMaterials(prev => prev.filter((_, i) => i !== idx));
@@ -262,13 +265,13 @@ export default function QuotePage() {
     setTotalManual(false); setTotalManualValue(0);
     setRemarks('');
     setEditingQuoteId(null);
-    setCreateTeam(isAdmin ? '' : (userInfo?.team || ''));
+    setCreateTeam(isAdmin && !isPersonal ? '' : (userInfo?.team || ''));
   };
 
   const openEdit = (q: any) => {
     const items = q.items || {};
     setEditingQuoteId(q.id);
-    setCreateTeam(q.team_id || (isAdmin ? '' : userInfo?.team || ''));
+    setCreateTeam(q.team_id || (isAdmin && !isPersonal ? '' : userInfo?.team || ''));
     setSelectedSite({
       id: q.site_id,
       site_name: items.site_name || (items.client_name || '').replace(' 귀중', ''),
@@ -413,8 +416,9 @@ ${docHTML}
 };
 
   const handleSaveQuote = async () => {
-    const effectiveTeam = isAdmin ? createTeam : userInfo.team;
-    if (isAdmin && !effectiveTeam) { alert('담당 팀을 선택해주세요.'); return; }
+    // 개인: 담당 팀 선택 없이 저장과 동시에 자동 승인
+    const effectiveTeam = isPersonal ? '' : (isAdmin ? createTeam : userInfo.team);
+    if (isAdmin && !isPersonal && !effectiveTeam) { alert('담당 팀을 선택해주세요.'); return; }
     if (!selectedSite) { alert('현장을 선택해주세요.'); return; }
     if (!title.trim()) { alert('제목을 입력해주세요.'); return; }
     setSaving(true);
@@ -443,6 +447,11 @@ ${docHTML}
         breakdown: calc,
       };
 
+      const nowIso = new Date().toISOString();
+      const autoStatus = isPersonal ? '승인' : '승인대기';
+      const autoApprovedBy = isPersonal ? (userInfo.name || '') : null;
+      const autoApprovedAt = isPersonal ? nowIso : null;
+
       if (editingQuoteId) {
         const { error } = await supabase.from('quotes').update({
           site_id: selectedSite.id,
@@ -450,11 +459,11 @@ ${docHTML}
           title: finalTitle,
           amount: calc.total,
           items: itemsPayload,
-          status: '승인대기',
-          approved_by: null,
-          approved_at: null,
+          status: autoStatus,
+          approved_by: autoApprovedBy,
+          approved_at: autoApprovedAt,
           rejected_reason: null,
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         }).eq('id', editingQuoteId);
         if (error) throw error;
       } else {
@@ -462,11 +471,13 @@ ${docHTML}
           site_id: selectedSite.id,
           title: finalTitle,
           amount: calc.total,
-          status: '승인대기',
+          status: autoStatus,
           team_id: effectiveTeam,
           created_by: userInfo.uid,
           items: itemsPayload,
-          created_at: new Date().toISOString(),
+          approved_by: autoApprovedBy,
+          approved_at: autoApprovedAt,
+          created_at: nowIso,
         });
         if (error) throw error;
       }
@@ -558,7 +569,9 @@ ${docHTML}
   const saveCompanyInfo = async () => {
     setCompanySaving(true);
     try {
-      const { error } = await supabase.from('companies').update({
+      // 개인은 companies 행이 없을 수 있으므로 update 대신 upsert (id = 내 워크스페이스 company_id)
+      const { error } = await supabase.from('companies').upsert({
+        id: userInfo.company_id,
         company_name: companyForm.company_name,
         ceo_name: companyForm.ceo_name,
         biz_no: companyForm.biz_no,
@@ -573,9 +586,10 @@ ${docHTML}
         profit_rate: Number(companyForm.profit_rate) || 0.10,
         vat_rate: Number(companyForm.vat_rate) || 0.10,
         updated_at: new Date().toISOString(),
-      }).eq('id', userInfo.company_id);
+      }, { onConflict: 'id' });
       if (error) throw error;
       setCompany(companyForm);
+      setCompanyForm((prev: any) => ({ ...prev, id: userInfo.company_id }));
       alert('저장되었습니다.');
     } catch (e: any) {
       alert('저장 실패: ' + e.message);
@@ -664,7 +678,7 @@ ${docHTML}
               right={
                 <>
                   {isAdmin && (
-                    <UiButton variant="ghost" height={34} onClick={() => setTab('company')}>회사정보 설정</UiButton>
+                    <UiButton variant="ghost" height={34} onClick={() => setTab('company')}>{isPersonal ? '견적 정보 설정' : '회사정보 설정'}</UiButton>
                   )}
                   <UiButton variant="primary" height={34} onClick={() => { resetCreateForm(); setShowCreate(true); }}>+ 새 견적서</UiButton>
                 </>
@@ -700,7 +714,7 @@ ${docHTML}
                   options={FILTERS.map(([k, n]) => ({ key: k, label: k, count: n }))}
                 />
                 <div style={{ flex: 1 }} />
-                {isAdmin && (
+                {isAdmin && !isPersonal && (
                   <select className="lf-select" value={filterTeam} onChange={e => setFilterTeam(e.target.value)} aria-label="팀 필터"
                     style={{ ...lfSelectStyle, height: 40 }}>
                     <option value="all">전체 팀</option>
@@ -725,7 +739,10 @@ ${docHTML}
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
                     <thead>
                       <tr>
-                        {[['공사명', 'left'], ['팀', 'left'], ['일자', 'left'], ['상태', 'left'], ['금액', 'right'], ['', 'right']].map(([h, al], i) => (
+                        {(isPersonal
+                          ? [['공사명', 'left'], ['일자', 'left'], ['상태', 'left'], ['금액', 'right'], ['', 'right']]
+                          : [['공사명', 'left'], ['팀', 'left'], ['일자', 'left'], ['상태', 'left'], ['금액', 'right'], ['', 'right']]
+                        ).map(([h, al], i) => (
                           <th key={i} style={{ padding: '11px 18px', textAlign: al as any, fontSize: 12, fontWeight: 600, color: LF.muted, borderBottom: `1px solid ${LF.border}`, whiteSpace: 'nowrap' }}>{h}</th>
                         ))}
                       </tr>
@@ -740,7 +757,9 @@ ${docHTML}
                               <div style={{ fontWeight: 600, color: LF.text }}>{t.name}</div>
                               {t.site && <div style={{ fontSize: 12.5, color: LF.faint, marginTop: 2 }}>{t.site}</div>}
                             </td>
-                            <td style={{ padding: '14px 18px', borderBottom: bd, color: LF.muted, whiteSpace: 'nowrap' }}>{q.team_id || '-'}</td>
+                            {!isPersonal && (
+                              <td style={{ padding: '14px 18px', borderBottom: bd, color: LF.muted, whiteSpace: 'nowrap' }}>{q.team_id || '-'}</td>
+                            )}
                             <td style={{ padding: '14px 18px', borderBottom: bd, color: LF.muted, whiteSpace: 'nowrap' }}>{fmtDate(q.created_at)}</td>
                             <td style={{ padding: '14px 18px', borderBottom: bd }}>
                               {status(q.status)}
@@ -773,7 +792,7 @@ ${docHTML}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12.5, color: LF.faint }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
-                            {[t.site, q.team_id, fmtDate(q.created_at)].filter(Boolean).join(' · ')}
+                            {[t.site, isPersonal ? '' : q.team_id, fmtDate(q.created_at)].filter(Boolean).join(' · ')}
                           </span>
                           <span style={{ marginLeft: 'auto' }}>{status(q.status)}</span>
                         </div>
@@ -889,7 +908,7 @@ ${docHTML}
             </div>
 
             <div className="form-section">
-              {isAdmin && (
+              {isAdmin && !isPersonal && (
                 <div className="form-item">
                   <label className="form-label">담당 팀 <span className="req">*</span></label>
                   <select className="form-select" value={createTeam}
@@ -900,7 +919,7 @@ ${docHTML}
                 </div>
               )}
 
-              {isAdmin && !createTeam ? (
+              {isAdmin && !isPersonal && !createTeam ? (
                 <div style={{ padding: '40px 10px', textAlign: 'center', color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: 13 }}>
                   담당 팀을 먼저 선택해주세요.
                 </div>
@@ -1098,9 +1117,12 @@ ${docHTML}
                   </p>
 
                   <div className="qm-foot">
+                    {isPersonal && (
+                      <p className="qm-note" style={{ marginBottom: 10 }}>개인 계정은 저장과 동시에 바로 승인돼요. 승인·반려 절차 없이 인쇄하면 됩니다.</p>
+                    )}
                     <button className="btn-primary" style={{ width: '100%' }}
                       onClick={handleSaveQuote} disabled={saving}>
-                      {saving ? '저장 중...' : editingQuoteId ? '수정 저장 (재승인 요청)' : '견적서 저장 (승인요청)'}
+                      {saving ? '저장 중...' : editingQuoteId ? (isPersonal ? '수정 저장' : '수정 저장 (재승인 요청)') : (isPersonal ? '견적서 저장 (자동 승인)' : '견적서 저장 (승인요청)')}
                     </button>
                   </div>
                 </>
@@ -1169,14 +1191,14 @@ ${docHTML}
             {/* ══ 문서 끝 ══ */}
 
 
-            {isAdmin && selectedQuote.status === '승인대기' && !showRejectInput && (
+            {isAdmin && !isPersonal && selectedQuote.status === '승인대기' && !showRejectInput && (
               <div className="action-panel qv2-modal-actions-panel">
                 <button className="btn-primary accent" style={{ background: 'var(--ok)', borderColor: 'var(--ok)' }} onClick={() => handleApprove(selectedQuote)}>승인</button>
                 <button className="btn-primary" style={{ background: 'var(--rej)', borderColor: 'var(--rej)' }} onClick={() => setShowRejectInput(true)}>반려</button>
               </div>
             )}
 
-            {isAdmin && showRejectInput && (
+            {isAdmin && !isPersonal && showRejectInput && (
               <div className="qv2-modal-rejectform">
                 <textarea className="form-textarea" rows={2} value={rejectReasonInput}
                   onChange={e => setRejectReasonInput(e.target.value)} placeholder="반려 사유를 입력하세요"

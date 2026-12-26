@@ -53,6 +53,8 @@ create index if not exists schedule_events_company_start
   on public.schedule_events (company_id, start_date);
 
 -- 4) RLS 정책 (같은 회사 사람끼리 공유 — 기존 테이블들과 같은 수준)
+-- ⚠️ 개인/회사 분리 이후: 회사 격리 정책은 supabase/migration_personal_company.sql 2) 로 교체됨.
+--    이 블록을 다시 실행하면 예전 using (true) 정책이 되살아나므로, 이후에는 migration 파일을 사용할 것.
 alter table public.schedule_events enable row level security;
 
 drop policy if exists "schedule read"   on public.schedule_events;

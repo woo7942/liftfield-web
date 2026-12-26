@@ -11,14 +11,22 @@ interface InvitePreview {
   remaining: number;
 }
 
+type AccountChoice = 'personal' | 'company';
+
 function SignupContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const codeParam = (searchParams.get('code') || '').toUpperCase();
+  const typeParam = searchParams.get('type');
 
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [inviteError, setInviteError] = useState('');
   const [checkingInvite, setCheckingInvite] = useState(!!codeParam);
+
+  // 개인 / 회사 선택 (초대코드가 있으면 쓰지 않음 — 초대 합류는 기존 흐름 그대로)
+  const [accountChoice, setAccountChoice] = useState<AccountChoice | null>(
+    typeParam === 'personal' || typeParam === 'company' ? (typeParam as AccountChoice) : null
+  );
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -31,6 +39,11 @@ function SignupContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
+
+  const isInvite = !!codeParam;
+  const isPersonal = !isInvite && accountChoice === 'personal';
+  const isCompany = !isInvite && accountChoice === 'company';
+  const showForm = isInvite || accountChoice !== null;
 
   useEffect(() => {
     if (!codeParam) { setCheckingInvite(false); return; }
@@ -72,33 +85,39 @@ function SignupContent() {
     e.preventDefault();
     setError('');
 
+    if (!isInvite && !accountChoice) { setError('개인 또는 회사 중 하나를 선택해주세요.'); return; }
     if (!name.trim()) { setError('이름을 입력해주세요.'); return; }
     if (!email.trim()) { setError('이메일을 입력해주세요.'); return; }
     if (password.length < 6) { setError('비밀번호는 6자 이상 입력해주세요.'); return; }
     if (password !== password2) { setError('비밀번호가 일치하지 않아요.'); return; }
-    if (!codeParam && !companyName.trim()) { setError('회사명을 입력해주세요.'); return; }
-    if (codeParam && inviteError) { setError(inviteError); return; }
+    if (isCompany && !companyName.trim()) { setError('회사명을 입력해주세요.'); return; }
+    if (isInvite && inviteError) { setError(inviteError); return; }
 
     setLoading(true);
     try {
-       if (!codeParam) {
-    const { data: existingCompany, error: companyCheckError } = await supabase
-      .from('companies')
-      .select('id')
-      .ilike('name', companyName.trim())
-      .maybeSingle();
+      // 회사 관리자 가입(초대코드 없음 + 회사로 시작)만 회사명 중복 확인 (기존과 동일)
+      if (isCompany) {
+        const { data: existingCompany, error: companyCheckError } = await supabase
+          .from('companies')
+          .select('id')
+          .ilike('name', companyName.trim())
+          .maybeSingle();
 
-    if (companyCheckError) {
-      setError('회사명 확인 중 오류가 발생했어요. 다시 시도해주세요.');
-      setLoading(false);
-      return;
-    }
-    if (existingCompany) {
-      setError('이미 등록된 회사명이에요. 같은 회사에 합류하려면 관리자에게 초대코드를 요청해주세요.');
-      setLoading(false);
-      return;
-    }
-  }
+        if (companyCheckError) {
+          setError('회사명 확인 중 오류가 발생했어요. 다시 시도해주세요.');
+          setLoading(false);
+          return;
+        }
+        if (existingCompany) {
+          setError('이미 등록된 회사명이에요. 같은 회사에 합류하려면 관리자에게 초대코드를 요청해주세요.');
+          setLoading(false);
+          return;
+        }
+      }
+
+      const pendingAccountType: AccountChoice | null = isInvite ? null : accountChoice;
+      const pendingCompanyName = isCompany ? companyName.trim() : null;
+
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -106,7 +125,8 @@ function SignupContent() {
           data: {
             name: name.trim(),
             pending_invite_code: codeParam || null,
-            pending_company_name: !codeParam ? companyName.trim() : null,
+            pending_company_name: pendingCompanyName,
+            pending_account_type: pendingAccountType,
             pending_phone: phone.trim() || null,
             pending_agree_marketing: agreeMarketing,
           },
@@ -122,7 +142,7 @@ function SignupContent() {
         return;
       }
 
-       // Supabase는 이미 가입 + 인증 완료된 이메일로 signUp을 호출해도
+      // Supabase는 이미 가입 + 인증 완료된 이메일로 signUp을 호출해도
       // 에러 없이 성공한 것처럼 응답하면서 identities를 빈 배열로 돌려준다.
       if (data.user && data.user.identities && data.user.identities.length === 0) {
         setError('이미 가입된 이메일이에요. 로그인해주세요.');
@@ -141,11 +161,13 @@ function SignupContent() {
         name: name.trim(),
         phone: phone.trim(),
         pending_invite_code: codeParam || null,
-        pending_company_name: !codeParam ? companyName.trim() : null,
+        pending_company_name: pendingCompanyName,
+        pending_account_type: pendingAccountType,
         agree_marketing: agreeMarketing,
       });
 
-      router.push('/dashboard');
+      // 개인은 회사 대시보드 없이 작업 홈(/work)으로, 회사·초대 합류는 기존처럼 /dashboard
+      router.push(pendingAccountType === 'personal' ? '/work' : '/dashboard');
     } catch (e: any) {
       setError(e.message || '가입 처리 중 오류가 발생했어요.');
     } finally {
@@ -154,159 +176,218 @@ function SignupContent() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-lg w-full max-w-md p-8">
+    <div className="lf-su">
+      <div className="lf-su-card">
 
-        <div className="text-center mb-6">
-          <div className="text-4xl mb-3">🛗</div>
-          <h1 className="text-2xl font-bold text-gray-900">LiftField 회원가입</h1>
-          <p className="text-gray-500 text-sm mt-1">
-            {codeParam ? '초대받은 팀에 합류해요' : '새 회사 계정을 만들어요'}
+        <div className="lf-su-head">
+          <div className="lf-su-logo" aria-hidden>🛗</div>
+          <h1 className="lf-su-title">LiftField 회원가입</h1>
+          <p className="lf-su-sub">
+            {isInvite
+              ? '초대받은 팀에 합류해요'
+              : isPersonal
+                ? '혼자 쓰는 개인 작업공간을 만들어요'
+                : isCompany
+                  ? '새 회사 계정을 만들어요'
+                  : '개인으로 시작할지, 회사로 시작할지 골라주세요'}
           </p>
         </div>
 
         {checkingInvite && (
-          <div className="bg-gray-50 rounded-xl p-3 mb-4 text-center text-sm text-gray-400">
-            초대코드 확인 중...
-          </div>
+          <div className="lf-su-note">초대코드 확인 중...</div>
         )}
 
-        {!checkingInvite && codeParam && invitePreview && (
-          <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 mb-5 space-y-1.5">
-            <p className="text-xs text-blue-500 font-semibold">✅ 유효한 초대코드예요</p>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">회사명</span>
-              <span className="font-bold text-gray-900">{invitePreview.companyDisplayName}</span>
+        {!checkingInvite && isInvite && invitePreview && (
+          <div className="lf-su-invite">
+            <p className="lf-su-invite-t">✅ 유효한 초대코드예요</p>
+            <div className="lf-su-row">
+              <span>회사명</span>
+              <b>{invitePreview.companyDisplayName}</b>
             </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">팀명</span>
-              <span className="font-bold text-blue-700">{invitePreview.teamName}</span>
+            <div className="lf-su-row">
+              <span>팀명</span>
+              <b className="lf-su-invite-team">{invitePreview.teamName}</b>
             </div>
           </div>
         )}
 
-        {!checkingInvite && codeParam && inviteError && (
-          <div className="bg-red-50 border border-red-100 rounded-xl p-3 mb-5">
-            <p className="text-sm text-red-600">⚠️ {inviteError}</p>
-          </div>
+        {!checkingInvite && isInvite && inviteError && (
+          <div className="lf-su-err" role="alert">⚠️ {inviteError}</div>
         )}
 
         {needsEmailConfirm ? (
-          <div className="bg-green-50 border border-green-100 rounded-xl p-5 text-center">
-            <p className="text-2xl mb-2">📧</p>
-            <p className="text-sm text-gray-700 font-semibold mb-1">인증 메일을 보냈어요!</p>
-            <p className="text-xs text-gray-500">
-              {email}로 전송된 링크를 눌러 인증을 완료하시면{codeParam ? ' 자동으로 팀에 합류돼요.' : ' 바로 로그인해서 시작할 수 있어요.'}
+          <div className="lf-su-done">
+            <p className="lf-su-done-ic">📧</p>
+            <p className="lf-su-done-t">인증 메일을 보냈어요!</p>
+            <p className="lf-su-done-d">
+              {email}로 전송된 링크를 눌러 인증을 완료하시면
+              {isInvite
+                ? ' 자동으로 팀에 합류돼요.'
+                : isPersonal
+                  ? ' 바로 로그인해서 개인 작업공간을 시작할 수 있어요.'
+                  : ' 바로 로그인해서 시작할 수 있어요.'}
             </p>
             <button
+              type="button"
               onClick={() => router.push('/login')}
-              className="w-full mt-4 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors"
+              className="lf-su-btn"
             >
               로그인 화면으로
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSignup} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">이름 *</label>
-              <input
-                type="text"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-
-            {!codeParam && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">회사명 *</label>
-                <input
-                  type="text"
-                  value={companyName}
-                  onChange={e => setCompanyName(e.target.value)}
-                  placeholder="예: 우정승강기"
-                  className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                />
+          <>
+            {/* ── 개인 / 회사 선택 카드 (초대코드 없을 때만) ── */}
+            {!isInvite && !accountChoice && (
+              <div className="lf-su-choose" role="group" aria-label="계정 유형 선택">
+                <button
+                  type="button"
+                  className="lf-su-opt"
+                  data-type="personal"
+                  onClick={() => setAccountChoice('personal')}
+                >
+                  <span className="lf-su-opt-ic" aria-hidden>👤</span>
+                  <span className="lf-su-opt-tx">
+                    <span className="lf-su-opt-t">개인으로 시작</span>
+                    <span className="lf-su-opt-d">혼자 쓰는 1인 작업공간 · 회사명·팀원 초대 없이 바로 사용</span>
+                  </span>
+                  <span className="lf-su-opt-ar" aria-hidden>›</span>
+                </button>
+                <button
+                  type="button"
+                  className="lf-su-opt"
+                  data-type="company"
+                  onClick={() => setAccountChoice('company')}
+                >
+                  <span className="lf-su-opt-ic" aria-hidden>🏢</span>
+                  <span className="lf-su-opt-tx">
+                    <span className="lf-su-opt-t">회사로 시작</span>
+                    <span className="lf-su-opt-d">회사 관리자 계정 · 회사 설정 후 팀원 초대</span>
+                  </span>
+                  <span className="lf-su-opt-ar" aria-hidden>›</span>
+                </button>
               </div>
             )}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">이메일 *</label>
-              <input
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">휴대폰</label>
-              <input
-                type="tel"
-                value={phone}
-                onChange={e => setPhone(e.target.value)}
-                placeholder="선택 입력"
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">비밀번호 *</label>
-              <input
-                type="password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="6자 이상"
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">비밀번호 확인 *</label>
-              <input
-                type="password"
-                value={password2}
-                onChange={e => setPassword2(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-
-            <label className="flex items-center gap-2 text-xs text-gray-500">
-              <input
-                type="checkbox"
-                checked={agreeMarketing}
-                onChange={e => setAgreeMarketing(e.target.checked)}
-              />
-              마케팅 정보 수신에 동의합니다 (선택)
-            </label>
-
-            {error && (
-              <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-                <p className="text-red-600 text-sm">{error}</p>
+            {!isInvite && accountChoice && (
+              <div className={`lf-su-pick ${accountChoice}`}>
+                <span className="lf-su-pick-ic" aria-hidden>{accountChoice === 'personal' ? '👤' : '🏢'}</span>
+                <span className="lf-su-pick-t">{accountChoice === 'personal' ? '개인으로 시작' : '회사로 시작'}</span>
+                <button type="button" className="lf-su-change" onClick={() => { setAccountChoice(null); setError(''); }}>
+                  변경
+                </button>
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading || (!!codeParam && (checkingInvite || !!inviteError))}
-              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-3 rounded-xl transition-colors"
-            >
-              {loading ? '가입 처리 중...' : '가입하기'}
-            </button>
-          </form>
+            {showForm && (
+              <form onSubmit={handleSignup} className="lf-su-form" noValidate>
+                <div className="lf-su-field">
+                  <label className="lf-su-lbl" htmlFor="lf-su-name">이름 *</label>
+                  <input
+                    id="lf-su-name"
+                    type="text"
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    className="lf-su-inp"
+                    required
+                  />
+                </div>
+
+                {isCompany && (
+                  <div className="lf-su-field">
+                    <label className="lf-su-lbl" htmlFor="lf-su-company">회사명 *</label>
+                    <input
+                      id="lf-su-company"
+                      type="text"
+                      value={companyName}
+                      onChange={e => setCompanyName(e.target.value)}
+                      placeholder="예: 우정승강기"
+                      className="lf-su-inp"
+                      required
+                    />
+                  </div>
+                )}
+
+                <div className="lf-su-field">
+                  <label className="lf-su-lbl" htmlFor="lf-su-email">이메일 *</label>
+                  <input
+                    id="lf-su-email"
+                    type="email"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    className="lf-su-inp"
+                    required
+                  />
+                </div>
+
+                <div className="lf-su-field">
+                  <label className="lf-su-lbl" htmlFor="lf-su-phone">휴대폰</label>
+                  <input
+                    id="lf-su-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={e => setPhone(e.target.value)}
+                    placeholder="선택 입력"
+                    className="lf-su-inp"
+                  />
+                </div>
+
+                <div className="lf-su-field">
+                  <label className="lf-su-lbl" htmlFor="lf-su-pw">비밀번호 *</label>
+                  <input
+                    id="lf-su-pw"
+                    type="password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder="6자 이상"
+                    className="lf-su-inp"
+                    required
+                  />
+                </div>
+
+                <div className="lf-su-field">
+                  <label className="lf-su-lbl" htmlFor="lf-su-pw2">비밀번호 확인 *</label>
+                  <input
+                    id="lf-su-pw2"
+                    type="password"
+                    value={password2}
+                    onChange={e => setPassword2(e.target.value)}
+                    className="lf-su-inp"
+                    required
+                  />
+                </div>
+
+                <label className="lf-su-agree">
+                  <input
+                    type="checkbox"
+                    checked={agreeMarketing}
+                    onChange={e => setAgreeMarketing(e.target.checked)}
+                  />
+                  마케팅 정보 수신에 동의합니다 (선택)
+                </label>
+
+                {error && (
+                  <div className="lf-su-err" role="alert">{error}</div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading || (isInvite && (checkingInvite || !!inviteError))}
+                  className="lf-su-btn"
+                >
+                  {loading ? '가입 처리 중...' : isPersonal ? '개인으로 가입하기' : isCompany ? '회사로 가입하기' : '가입하기'}
+                </button>
+              </form>
+            )}
+          </>
         )}
 
-        <p className="text-center text-xs text-gray-400 mt-6">
+        <p className="lf-su-foot">
           이미 계정이 있으신가요?{' '}
           <button
+            type="button"
             onClick={() => router.push(codeParam ? `/login?redirect=${encodeURIComponent(`/join?code=${codeParam}`)}` : '/login')}
-            className="text-blue-500 hover:underline"
+            className="lf-su-link"
           >
             로그인
           </button>
@@ -319,8 +400,8 @@ function SignupContent() {
 export default function SignupPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <div className="lf-su lf-su-loading">
+        <div className="lf-su-spin" />
       </div>
     }>
       <SignupContent />

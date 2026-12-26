@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { fetchUserProfile, accountTypeOf } from '@/lib/account';
 
 /* ------------------------------------------------------------------
    LiftField Home v2 · Product-info landing
@@ -22,6 +23,7 @@ type UserInfo = {
   company_display_name?: string | null;
   team?: string | null;
   super_admin?: boolean;
+  account_type?: 'personal' | 'company';
   subscription?: { plan?: string } | null;
 };
 
@@ -35,14 +37,16 @@ export default function HomePage() {
     const init = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
-        const { data: userData } = await supabase
-          .from('users')
-          .select('name, role, company_id, company_display_name, team, super_admin, subscription')
-          .eq('id', session.user.id)
-          .single();
+        const { data: userData, accountType } = await fetchUserProfile(session.user.id, 'name, role, company_id, company_display_name, team, super_admin, subscription');
 
         if (userData) {
-          setUserInfo({ ...(userData as UserInfo), uid: session.user.id });
+          setUserInfo({ ...(userData as UserInfo), uid: session.user.id, account_type: accountType });
+
+          // 개인 계정은 회사 랜딩 대신 개인 작업 홈으로
+          if (accountType === 'personal') {
+            router.push('/work');
+            return;
+          }
 
           if (userData.company_id && userData.role !== 'admin' && !userData.super_admin) {
             router.push('/work');
@@ -66,14 +70,15 @@ export default function HomePage() {
         setAuthLoading(false);
       }
       if (event === 'SIGNED_IN' && session) {
-        const { data: userData } = await supabase
-          .from('users')
-          .select('name, role, company_id, company_display_name, team, super_admin, subscription')
-          .eq('id', session.user.id)
-          .single();
+        const { data: userData, accountType } = await fetchUserProfile(session.user.id, 'name, role, company_id, company_display_name, team, super_admin, subscription');
 
         if (userData) {
-          setUserInfo({ ...(userData as UserInfo), uid: session.user.id });
+          setUserInfo({ ...(userData as UserInfo), uid: session.user.id, account_type: accountType });
+          if (accountType === 'personal') {
+            router.push('/work');
+            setAuthLoading(false);
+            return;
+          }
           const subPlan = userData.subscription?.plan || 'trial';
           const hasCompany = userData.company_id && String(userData.company_id).trim() !== '';
           if (!hasCompany && (subPlan === 'pro' || subPlan === 'company')) {
@@ -90,6 +95,7 @@ export default function HomePage() {
   const hasCompany = !!(userInfo?.company_id && String(userInfo.company_id).trim() !== '');
   const isSuperAdmin = userInfo?.super_admin === true;
   const isAdmin = userInfo?.role === 'admin';
+  const isPersonal = accountTypeOf(userInfo) === 'personal';
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -184,12 +190,22 @@ export default function HomePage() {
                   <span className="text-xs font-bold text-[color:var(--color-brand)]">
                     {isSuperAdmin
                       ? 'SuperAdmin'
-                      : hasCompany && userInfo?.company_display_name
-                        ? `${userInfo.company_display_name}${userInfo.team ? ` · ${userInfo.team}` : ''}`
-                        : hasCompany ? 'Pro' : '체험판'}
+                      : isPersonal
+                        ? '개인'
+                        : hasCompany && userInfo?.company_display_name
+                          ? `${userInfo.company_display_name}${userInfo.team ? ` · ${userInfo.team}` : ''}`
+                          : hasCompany ? 'Pro' : '체험판'}
                   </span>
                 </div>
-                {((hasCompany && isAdmin) || isSuperAdmin) && (
+                {isPersonal && (
+                  <button
+                    onClick={() => router.push('/work')}
+                    className="text-sm font-bold bg-[color:var(--color-brand)] hover:bg-[color:var(--color-brand-deep)] text-white px-3 py-2 rounded-xl transition-colors"
+                  >
+                    작업 홈
+                  </button>
+                )}
+                {!isPersonal && ((hasCompany && isAdmin) || isSuperAdmin) && (
                   <button
                     onClick={() => router.push('/dashboard')}
                     className="text-sm font-bold bg-[color:var(--color-brand)] hover:bg-[color:var(--color-brand-deep)] text-white px-3 py-2 rounded-xl transition-colors"
@@ -230,7 +246,7 @@ export default function HomePage() {
   onSignup={() => router.push('/signup')}
   onLogin={() => {
     if (!userInfo) { router.push('/login'); return; }
-    if (isAdmin || isSuperAdmin) { router.push('/dashboard'); } else { router.push('/work'); }
+    if (isPersonal) { router.push('/work'); } else if (isAdmin || isSuperAdmin) { router.push('/dashboard'); } else { router.push('/work'); }
   }}
 />
 

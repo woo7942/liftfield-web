@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import { fetchUserProfile } from '@/lib/account';
 
 // ── 타입 ─────────────────────────────────────
 interface Me { uid: string; name: string; companyId: string; companyName: string; }
@@ -75,12 +76,10 @@ export default function OpsHomePage() {
     (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.push('/login'); return; }
-      const { data: u } = await supabase
-        .from('users')
-        .select('name, company_id, company_display_name, role, super_admin')
-        .eq('id', session.user.id)
-        .single();
+      const { data: u, accountType } = await fetchUserProfile(session.user.id, 'name, company_id, company_display_name, role, super_admin');
       if (!u) { router.push('/login'); return; }
+      // 개인 계정은 운영 대시보드가 없다 → 작업 홈으로
+      if (accountType === 'personal') { router.replace('/work'); return; }
       if (!(u.role === 'admin' || u.super_admin === true)) { router.push('/work'); return; }
       setMe({ uid: session.user.id, name: u.name || '', companyId: u.company_id || '', companyName: u.company_display_name || '' });
     })();
@@ -351,7 +350,7 @@ export default function OpsHomePage() {
         )}
 
         {/* 계약 / 최근 고장 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 14, marginBottom: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))', gap: 14, marginBottom: 14 }}>
           <div style={card}>
             <div style={cardH}>
               <h3 style={h3}>계약 현황</h3>
@@ -431,7 +430,7 @@ export default function OpsHomePage() {
         </div>
 
         {/* 월별 / 팀원 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 14 }}>
           <div style={card}>
             <div style={cardH}><h3 style={h3}>월별 점검 완료율</h3><span style={sub}>최근 6개월</span></div>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, height: 180, padding: '18px 18px 12px' }}>

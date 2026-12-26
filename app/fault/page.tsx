@@ -12,6 +12,7 @@ import FilterChips from '@/components/ui/FilterChips';
 import UiCard from '@/components/ui/UiCard';
 import UiButton from '@/components/ui/UiButton';
 import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
+import { accountTypeOf } from '@/lib/account';
 import {
   isEscalatorType,
   ELEVATOR_CAUSE_GROUPS,
@@ -207,6 +208,8 @@ export default function FaultPage() {
   }, []);
   useEffect(() => {
     if (!userInfo) return;
+    // 개인 계정은 팀·푸시 알림이 없다
+    if (accountTypeOf(userInfo) === 'personal') return;
     if (typeof window === 'undefined' || !('Notification' in window)) return;
 
     if (Notification.permission === 'granted') {
@@ -363,7 +366,8 @@ export default function FaultPage() {
 
     setIsSubmitting(true);
     try {
-      const siteTeam = sites.find(s => s.id === form.siteId)?.team || '';
+      const personal = accountTypeOf(userInfo) === 'personal';
+      const siteTeam = personal ? '' : (sites.find(s => s.id === form.siteId)?.team || '');
       const now = new Date().toISOString();
       const { error } = await supabase.from('fault_reports').insert({
         site_id: form.siteId, site_name: form.siteName,
@@ -378,6 +382,15 @@ export default function FaultPage() {
         fault_cause: '', fault_action: '', fault_note: '',
       });
       if (error) throw error;
+
+      if (personal) {
+        // 개인: 팀원 선택·푸시 알림 없이 내 기록으로만 저장
+        await loadData(userInfo);
+        setReportModal(false);
+        resetForm();
+        alert('고장기록이 저장되었습니다.');
+        return;
+      }
 
       // ── 알림 수신 대상 결정 ──
       const recipients = pickMembers
@@ -728,7 +741,8 @@ export default function FaultPage() {
     if (!v) return false; const d = new Date(v);
     return !isNaN(d.getTime()) && d.getFullYear() === y && d.getMonth() + 1 === m;
   };
-  const teamFaults = faults.filter(f => teamFilter === ALL_TEAMS || f.team === teamFilter);
+  const isPersonal = accountTypeOf(userInfo) === 'personal';
+  const teamFaults = faults.filter(f => isPersonal || teamFilter === ALL_TEAMS || f.team === teamFilter);
   // 이번 달을 볼 때는 지난 달에 접수됐지만 아직 미처리인 건(이월)도 함께 표시
   const isCarry = (f: FaultReport) => isThisMonth && f.status !== '완료' && !!f.created_at && new Date(f.created_at) < monthStart;
   const monthFaults = teamFaults.filter(f => inMonthOf(f.created_at, ym.y, ym.m) || isCarry(f));
@@ -838,8 +852,8 @@ const groupedElevators = useMemo(() => {
       {/* 상단 헤더 (통일 PageHeader) */}
       <PageHeader
         maxWidth={920}
-        eyebrow={`고장접수 · ${ym.y}년 ${ym.m}월${teamFilter !== ALL_TEAMS ? ` · ${teamLabel(teamFilter)}` : ''}`}
-        title="고장 관리"
+        eyebrow={isPersonal ? `고장기록 · ${ym.y}년 ${ym.m}월` : `고장접수 · ${ym.y}년 ${ym.m}월${teamFilter !== ALL_TEAMS ? ` · ${teamLabel(teamFilter)}` : ''}`}
+        title={isPersonal ? '고장기록' : '고장 관리'}
         right={
           <>
             <UiButton
@@ -973,6 +987,7 @@ const groupedElevators = useMemo(() => {
             placeholder="현장명 · 호기 · 담당자 · 내용 검색"
             style={{ flex: '1 1 220px' }}
           />
+          {!isPersonal && (
           <select
             className="lf-select"
             value={teamFilter}
@@ -984,6 +999,7 @@ const groupedElevators = useMemo(() => {
               <option key={t} value={t}>{t === ALL_TEAMS ? '전체 팀' : teamLabel(t)}</option>
             ))}
           </select>
+          )}
         </div>
 
         {/* 목록 */}
@@ -1251,6 +1267,7 @@ const composedHogi = hogiDisplay.trim();
                 </div>
               </div>
 
+              {!isPersonal && (
               <div className="border-t pt-3">
                 <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 cursor-pointer">
                   <input
@@ -1314,6 +1331,7 @@ const composedHogi = hogiDisplay.trim();
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             <div className="sticky bottom-0 bg-white border-t px-5 py-3 flex gap-2">

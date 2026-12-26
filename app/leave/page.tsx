@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import { accountTypeOf } from '@/lib/account';
 
 interface Member { id: string; name: string; team: string; annual_leave: number; }
 interface LeaveRequest {
@@ -109,6 +110,8 @@ export default function LeavePage() {
       const { data: userData, error } = await supabase.from('users').select('*').eq('id', session.user.id).single();
       if (error || !userData) { router.push('/login'); return; }
       if (!userData.company_id) { router.push('/'); return; }
+      // 개인 계정은 연차/휴가 관리가 없다 → 작업 홈으로
+      if (accountTypeOf(userData) === 'personal') { router.replace('/work'); return; }
       // 관리자 전용 화면 — 팀원은 본인 휴가 신청 화면으로
       if (!(userData.role === 'admin' || userData.super_admin === true)) { router.replace('/my-leave'); return; }
       setUserInfo({ uid: session.user.id, ...userData });

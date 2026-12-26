@@ -18,6 +18,9 @@ export default function RecoveryRedirect() {
     if (pathname.indexOf('/auth/callback') === 0) return;
     // lf-err-url-code: 에러검색 탭의 ?code=1007 은 에러코드입니다 (비밀번호 재설정 코드가 아님)
     if (pathname.indexOf('/error-search') === 0) return;
+    // lf-invite-code: 초대 가입 링크(/signup?code=, /join?code=)의 code 는 회사 초대코드입니다
+    // (비밀번호 재설정 코드가 아니므로 /auth/reset 으로 보내면 초대 가입 화면이 열리지 않음)
+    if (pathname.indexOf('/signup') === 0 || pathname.indexOf('/join') === 0) return;
 
     const h = new URLSearchParams(hash.replace(/^#/, ''));
     const q = new URLSearchParams(search);

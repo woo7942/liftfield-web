@@ -1,10 +1,12 @@
 import { supabase } from '@/lib/supabase';
+import { isMissingAccountTypeColumn } from '@/lib/account';
 
 interface OnboardingMeta {
   name?: string;
   phone?: string;
   pending_invite_code?: string | null;
   pending_company_name?: string | null;
+  pending_account_type?: 'personal' | 'company' | null;
   agree_marketing?: boolean;
 }
 
@@ -70,6 +72,49 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
     return { ok: true, companyId: inv.company_id, team: inv.team_name };
   }
 
+  // ── 초대코드 없음 + 개인으로 시작 → 1인 워크스페이스 (회사·팀·초대 없음) ──
+  //    기존 회사와 똑같이 company_id 하나를 발급해 모든 테이블의 company_id 격리를 그대로 쓴다.
+  //    role='admin' 은 "내 워크스페이스 전체의 주인"이라는 뜻 (회사 전용 화면은 account_type 으로 막는다).
+  if (meta.pending_account_type === 'personal') {
+    const workspaceId = crypto.randomUUID();
+    const personalRow: Record<string, any> = {
+      id: uid,
+      email,
+      name: meta.name || '',
+      phone: meta.phone || '',
+      role: 'admin',
+      team: '',
+      status: 'approved',
+      permissions: {},
+      company_id: workspaceId,
+      company_display_name: '',
+      super_admin: false,
+      account_type: 'personal',
+      subscription_plan: 'personal',
+      subscription_status: 'active',
+      subscription: 'personal',
+      max_members: 1,
+      joined_at: now,
+      created_at: now,
+      updated_at: now,
+      agree_marketing: meta.agree_marketing || false,
+      created_from: 'web_signup',
+    };
+
+    let { error: insertError } = await supabase.from('users').insert(personalRow);
+    if (insertError && isMissingAccountTypeColumn(insertError)) {
+      // users.account_type 컬럼이 아직 DB에 없을 때 — 그 컬럼만 빼고 다시 저장한다.
+      // (subscription_plan='personal' 로 개인 계정을 판별하므로 화면 동작은 그대로 유지)
+      const fallbackRow = { ...personalRow };
+      delete fallbackRow.account_type;
+      const retry = await supabase.from('users').insert(fallbackRow);
+      insertError = retry.error;
+    }
+    if (insertError) throw insertError;
+
+    return { ok: true, companyId: workspaceId, team: '', accountType: 'personal' as const };
+  }
+
   // ── 초대코드 없음 → 신규 회사 관리자로 가입 ──
   const companyName = (meta.pending_company_name || '').trim();
   if (!companyName) {
@@ -107,5 +152,5 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
   });
   if (insertError) throw insertError;
 
-  return { ok: true, companyId: newCompanyId, team: '' };
+  return { ok: true, companyId: newCompanyId, team: '', accountType: 'company' as const };
 }
