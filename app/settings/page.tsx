@@ -48,6 +48,13 @@ const Icon = {
       <path d="M12 9v4M12 17h.01" />
     </svg>
   ),
+  building: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M3 21h18" />
+      <path d="M5 21V7l7-4 7 4v14" />
+      <path d="M9 10h.01M15 10h.01M9 14h.01M15 14h.01M9 18h.01M15 18h.01" />
+    </svg>
+  ),
 };
 
 function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
@@ -215,6 +222,25 @@ export default function SettingsPage() {
               : "회사와 팀 단위로 함께 쓰는 계정이에요. 팀원 초대·권한 관리·승인 기능을 사용합니다."}
           </p>
         </Card>
+
+        {/* 초대코드로 회사 합류 — 개인 계정 전용 진입점 */}
+        {isPersonal && (
+          <Card title="회사 합류" icon={Icon.building(14)}>
+            <p style={{ fontSize: 12.5, color: LF.muted, marginBottom: 14, lineHeight: 1.5 }}>
+              관리자에게 받은 초대코드가 있다면 회사·팀 계정으로 전환할 수 있어요.<br />
+              내 현장과 기록을 함께 옮기거나, 빈 회사 계정으로 합류할 수 있습니다.
+            </p>
+            <UiButton
+              variant="primary"
+              fullWidth
+              height={44}
+              data-testid="settings-join-company"
+              onClick={() => router.push("/join")}
+            >
+              초대코드로 회사 합류
+            </UiButton>
+          </Card>
+        )}
 
         {/* 개인정보 변경 */}
         <Card title="개인정보" icon={Icon.user(14)}>

@@ -3009,3 +3009,81 @@ select.lf-tsm-inp {
 .lf-lo-jtx { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .lf-lo-jt { font-size: 13.5px; font-weight: 800; color: #1E293B; }
 .lf-lo-jd { font-size: 11.5px; color: #64748B; }
+
+/* ══════════════════════════════════════════════════════════════
+   초대코드 회사 합류 (/join) — 개인 → 회사 전환 (슬레이트 네이비)
+   ══════════════════════════════════════════════════════════════ */
+.lf-jn-user {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  margin-bottom: 16px; padding: 10px 12px; border-radius: 12px;
+  background: var(--su-soft); border: 1px solid var(--su-line);
+}
+.lf-jn-av {
+  width: 34px; height: 34px; border-radius: 50%; background: var(--su-navy); color: #fff;
+  font-size: 13.5px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.lf-jn-utx { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.lf-jn-uname { font-size: 13.5px; font-weight: 800; color: #1E293B; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-jn-uemail { font-size: 11.5px; color: #64748B; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-jn-plan {
+  margin-left: auto; flex-shrink: 0; font-size: 11px; font-weight: 800; color: var(--su-navy);
+  background: #fff; border: 1px solid var(--su-line); padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+}
+.lf-jn-code {
+  min-height: 54px; text-align: center; font-size: 22px; font-weight: 800; letter-spacing: 4px; text-transform: uppercase;
+}
+.lf-jn-spin {
+  display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px;
+  border: 2px solid rgba(255, 255, 255, .45); border-top-color: #fff; border-radius: 50%;
+  animation: lfSuSpin .8s linear infinite;
+}
+.lf-su-btn--ghost .lf-jn-spin { border-color: rgba(43, 66, 87, .3); border-top-color: var(--su-navy); }
+.lf-jn-sec { margin-bottom: 12px; }
+.lf-jn-sect { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.lf-jn-sect > span { font-size: 12.5px; font-weight: 800; color: #334155; }
+.lf-jn-sect > b { font-size: 12px; font-weight: 800; color: var(--su-navy); white-space: nowrap; }
+.lf-jn-pgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lf-jn-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
+  padding: 8px 4px; border-radius: 10px; border: 1px solid var(--su-line); background: #F7F9FB;
+}
+.lf-jn-tile-n { font-size: 15px; font-weight: 800; color: var(--su-navy); line-height: 1.15; }
+.lf-jn-tile-l { font-size: 11px; font-weight: 700; color: #64748B; white-space: nowrap; }
+.lf-jn-choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.lf-jn-choice {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 12px;
+  text-align: left; border-radius: 14px; border: 1.5px solid var(--su-line); background: #fff;
+  cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; font-family: inherit;
+}
+.lf-jn-choice:hover { border-color: #99A4AE; background: #F7F9FB; }
+.lf-jn-choice:focus-visible { outline: none; border-color: var(--su-navy); box-shadow: 0 0 0 3px #CBD5E1; }
+.lf-jn-choice[aria-checked="true"] { border-color: var(--su-navy); background: #F4F7FA; box-shadow: inset 0 0 0 1px var(--su-navy); }
+.lf-jn-radio {
+  width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid #94A3B8;
+  flex-shrink: 0; display: grid; place-items: center; background: #fff;
+}
+.lf-jn-choice[aria-checked="true"] .lf-jn-radio { border-color: var(--su-navy); }
+.lf-jn-choice[aria-checked="true"] .lf-jn-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--su-navy); }
+.lf-jn-ctx { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.lf-jn-ct { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 800; color: #1E293B; line-height: 1.35; }
+.lf-jn-ct em.lf-jn-badge {
+  font-style: normal; font-size: 10.5px; font-weight: 800; color: #fff; background: var(--su-navy);
+  padding: 2px 7px; border-radius: 999px; line-height: 1.3;
+}
+.lf-jn-cd { font-size: 11.5px; color: #64748B; line-height: 1.45; overflow-wrap: anywhere; }
+.lf-jn-note {
+  margin-bottom: 10px; padding: 10px 12px; border-radius: 12px; font-size: 12px; line-height: 1.5;
+  overflow-wrap: anywhere; border: 1px solid var(--su-line); background: var(--su-soft); color: #334155;
+}
+.lf-jn-note.is-empty { background: #F8FAFC; color: #475569; }
+.lf-jn-warn {
+  margin-bottom: 10px; padding: 10px 12px; border-radius: 12px; font-size: 11.5px; line-height: 1.5;
+  background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; overflow-wrap: anywhere;
+}
+.lf-jn-notice {
+  margin-bottom: 12px; padding: 12px; border-radius: 12px; font-size: 12px; line-height: 1.55;
+  background: #FFF7ED; border: 1px solid #FDBA74; color: #9A3412; overflow-wrap: anywhere;
+}
+.lf-jn-notice b { font-weight: 800; }
+.lf-jn-btnrow { display: flex; gap: 8px; }
+.lf-jn-btnrow > .lf-su-btn { flex: 1 1 0; width: auto; min-width: 0; padding: 0 8px; white-space: nowrap; }

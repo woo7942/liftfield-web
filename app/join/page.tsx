@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { fetchUserProfile, type AccountType } from '@/lib/account';
 
 interface UserInfo {
   uid: string;
@@ -11,11 +12,14 @@ interface UserInfo {
   companyId: string;
   team: string;
   role: string;
-  subscription: { plan: string; status: string };
+  accountType: AccountType;
+  isPro: boolean;
+  planLabel: string;
 }
 
 interface InviteInfo {
   docId: string;
+  code: string;
   companyId: string;
   companyDisplayName: string;
   teamName: string;
@@ -23,6 +27,32 @@ interface InviteInfo {
   maxMembers: number;
   status: string;
   expireAt: Date | null;
+}
+
+type MoveChoice = 'move' | 'empty';
+
+// 개인 워크스페이스 → 회사/팀으로 함께 옮길 수 있는 9개 테이블
+const MOVE_TABLES = [
+  { key: 'sites', label: '현장' },
+  { key: 'elevators', label: '호기' },
+  { key: 'fault_reports', label: '고장기록' },
+  { key: 'material_requests', label: '자재신청' },
+  { key: 'quotes', label: '견적서' },
+  { key: 'site_inspections', label: '점검기록' },
+  { key: 'site_inspection_units', label: '점검호기' },
+  { key: 'schedule_events', label: '일정' },
+  { key: 'safety_inspections', label: '검사이력' },
+] as const;
+
+type PreviewCounts = Record<string, number | null>;
+
+// RPC( lf_personal_join_company ) 가 아직 DB에 없을 때(PostgREST PGRST202 / PostgreSQL 42883)
+function isRpcMissingError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const text = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`;
+  if (code === 'PGRST202' || code === '42883') return true;
+  return /could not find the function|function .* does not exist/i.test(text);
 }
 
 // ── 메인 컨텐츠 ──────────────────────────────────
@@ -38,7 +68,10 @@ function JoinContent() {
   const [verifying, setVerifying]     = useState(false);
   const [joining, setJoining]         = useState(false);
   const [error, setError]             = useState('');
-  const [migrateStatus, setMigrateStatus] = useState('');
+  const [rpcMissing, setRpcMissing]   = useState(false);
+  const [moveChoice, setMoveChoice]   = useState<MoveChoice>('move');
+  const [preview, setPreview]         = useState<PreviewCounts>({});
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   // ── URL 파라미터 자동 입력 ──
   useEffect(() => {
@@ -56,29 +89,47 @@ function JoinContent() {
         return;
       }
 
-      const { data: userData, error: userError } = await supabase
-        .from('users')
-        .select('name, email, company_id, team, role, subscription, status')  // ← status 추가
-        .eq('id', session.user.id)
-        .single();
+      // account_type · subscription_plan 포함 조회 (컬럼이 아직 없어도 재시도 — lib/account.ts)
+      const { data: userData, accountType, error: userError } = await fetchUserProfile(
+        session.user.id,
+        'name, email, company_id, team, role, subscription, subscription_plan, status'
+      );
 
       if (userError || !userData) { router.push('/login'); return; }
 
-      // ★★★ 여기에 새로 추가 ★★★
-      if (userData.company_id && userData.status === 'approved') {
+      const subObj = (userData.subscription && typeof userData.subscription === 'object')
+        ? (userData.subscription as { plan?: string; status?: string })
+        : null;
+      const subStr = typeof userData.subscription === 'string' ? userData.subscription : '';
+      const isPersonal = accountType === 'personal';
+      const isPro = !isPersonal && (
+        userData.subscription_plan === 'pro' ||
+        subObj?.plan === 'pro'
+      );
+
+      // ★ 회사 계정만 차단 (기존 동작 그대로) ★
+      //   개인 계정과 기존 Pro 1인 워크스페이스는 초대코드 입력·합류 확인 화면까지 진행한다.
+      if (!isPersonal && !isPro && userData.company_id && userData.status === 'approved') {
         router.replace('/dashboard');
         return;
       }
-      // ★★★ 추가 끝 ★★★
+
+      const planLabel = isPersonal
+        ? '👤 개인 계정'
+        : isPro
+          ? 'PRO'
+          : (String(userData.subscription_plan || 'FREE')).toUpperCase();
 
       setUserInfo({
         uid:          session.user.id,
         name:         userData.name         || '',
-        email:        session.user.email    || '',
+        email:        session.user.email    || userData.email || '',
         companyId:    userData.company_id   || '',
         team:         userData.team         || '',
         role:         userData.role         || 'member',
-        subscription: userData.subscription || { plan: 'trial', status: 'active' },
+        accountType,
+        isPro,
+        planLabel,
       });
       setLoading(false);
     };
@@ -91,9 +142,35 @@ function JoinContent() {
     return () => subscription.unsubscribe();
   }, [router, searchParams]);
 
+  // ── 내 개인 데이터 건수 미리보기 (9개 테이블 count) ──
+  const loadPreview = async (workspaceId: string) => {
+    setPreviewLoading(true);
+    const next: PreviewCounts = {};
+    if (!workspaceId) {
+      MOVE_TABLES.forEach(t => { next[t.key] = 0; });
+      setPreview(next);
+      setPreviewLoading(false);
+      return;
+    }
+    await Promise.all(MOVE_TABLES.map(async (t) => {
+      try {
+        const { count, error: cntError } = await supabase
+          .from(t.key)
+          .select('id', { count: 'exact', head: true })
+          .eq('company_id', workspaceId);
+        next[t.key] = cntError ? null : (count ?? 0);
+      } catch {
+        next[t.key] = null;
+      }
+    }));
+    setPreview(next);
+    setPreviewLoading(false);
+  };
+
   // ── 초대코드 검증 ──
   const handleVerify = async () => {
     setError('');
+    setRpcMissing(false);
     const trimCode = code.trim().toUpperCase();
     if (!trimCode) { setError('초대코드를 입력해주세요.'); return; }
 
@@ -125,6 +202,7 @@ function JoinContent() {
 
       setInviteInfo({
         docId:              inv.id,
+        code:               trimCode,
         companyId:          inv.company_id,
         companyDisplayName: inv.company_display_name || inv.company_id,
         teamName:           inv.team_name,
@@ -133,7 +211,9 @@ function JoinContent() {
         status:             inv.status,
         expireAt,
       });
+      setMoveChoice('move');
       setStep('confirm');
+      void loadPreview(userInfo?.companyId || '');
     } catch (e) {
       console.error(e);
       setError('초대코드 확인 중 오류가 발생했어요. 다시 시도해주세요.');
@@ -142,124 +222,44 @@ function JoinContent() {
     }
   };
 
-  // ── 현장 데이터 자동 이전 ──
-  // Pro → Company 합류 시 기존 company_id의 sites를 새 company_id로 재배정
-  const migrateSites = async (
-    oldCompanyId: string,
-    newCompanyId: string,
-    teamName: string
-  ) => {
-    if (!oldCompanyId || oldCompanyId === newCompanyId) return;
-    try {
-      setMigrateStatus('현장 데이터 이전 중...');
-
-      // 기존 팀 현장 조회
-      const { data: siteRows, error: siteError } = await supabase
-        .from('sites')
-        .select('id')
-        .eq('company_id', oldCompanyId)
-        .eq('team_name', teamName);
-
-      if (siteError) throw siteError;
-      if (!siteRows || siteRows.length === 0) { setMigrateStatus(''); return; }
-
-      let migrated = 0;
-      for (const site of siteRows) {
-        // sites 테이블의 company_id 재배정
-        await supabase
-          .from('sites')
-          .update({
-            company_id:    newCompanyId,
-            migrated_from: oldCompanyId,
-            migrated_at:   new Date().toISOString(),
-          })
-          .eq('id', site.id);
-
-        // elevators도 함께 재배정
-        await supabase
-          .from('elevators')
-          .update({ company_id: newCompanyId })
-          .eq('site_id', site.id);
-
-        migrated++;
-        setMigrateStatus(`현장 이전 중... (${migrated}/${siteRows.length})`);
-      }
-      setMigrateStatus('');
-    } catch (e) {
-      console.error('현장 이전 오류:', e);
-      setMigrateStatus('');
-    }
-  };
-
-  // ── 합류 확정 ──
+  // ── 합류 확정 — SECURITY DEFINER RPC 한 번으로 검증·이관·계정 전환을 처리 ──
   const handleJoin = async () => {
     if (!userInfo || !inviteInfo) return;
     if (joining) return;
     setJoining(true);
     setError('');
+    setRpcMissing(false);
 
     try {
-      // 이미 같은 회사 소속인지 확인
-      const { data: freshUser } = await supabase
-        .from('users')
-        .select('company_id')
-        .eq('id', userInfo.uid)
-        .single();
-
-      if (freshUser?.company_id === inviteInfo.companyId) {
-        setStep('done');
-        return;
-      }
-
-      // 초대코드 최신 상태 재확인
-      const { data: freshInv } = await supabase
-        .from('invitations')
-        .select('used_count, max_members')
-        .eq('id', inviteInfo.docId)
-        .single();
-
-      if (!freshInv || (freshInv.used_count || 0) >= freshInv.max_members) {
-        setError('초대 가능 인원이 초과됐어요. 관리자에게 문의해주세요.');
-        return;
-      }
-
-      const wasPro       = userInfo.subscription?.plan === 'pro';
-      const oldCompanyId = userInfo.companyId;
-
-      // Pro 사용자였으면 현장 자동 이전
-      if (wasPro && oldCompanyId && oldCompanyId !== inviteInfo.companyId) {
-        await migrateSites(oldCompanyId, inviteInfo.companyId, inviteInfo.teamName);
-      }
-
-      // 유저 정보 업데이트
-      const now = new Date().toISOString();
-      const { error: updateError } = await supabase
-        .from('users')
-        .update({
-          company_id:          inviteInfo.companyId,
-          company_display_name: inviteInfo.companyDisplayName,
-          team:                inviteInfo.teamName,
-          role:                'member',
-          joined_at:           now,
-          updated_at:          now,
-          subscription: {
-            plan:          'company',
-            status:        'active',
-            moved_from_pro: wasPro,
-            start_date:    now,
-          },
-        })
-        .eq('id', userInfo.uid);
-
-      if (updateError) throw updateError;
-
-      // 초대코드 used_count 증가
-      await supabase.rpc('increment_invitation_used_count', {
-        invitation_id: inviteInfo.docId,
+      const { data: rpcData, error: rpcError } = await supabase.rpc('lf_personal_join_company', {
+        p_code: inviteInfo.code,
+        p_move_data: moveChoice === 'move',
       });
 
+      if (rpcError) {
+        if (isRpcMissingError(rpcError)) {
+          setRpcMissing(true);
+          return;
+        }
+        console.error('join rpc error:', rpcError);
+        setError(rpcError.message || '합류 처리 중 오류가 발생했어요. 다시 시도해주세요.');
+        return;
+      }
+
+      const result: any = rpcData && typeof rpcData === 'object' ? rpcData : null;
+      if (result && result.ok === false) {
+        setError(result.message || '합류 처리에 실패했어요. 다시 시도해주세요.');
+        return;
+      }
+
+      // 성공 → 회사 계정으로 전환됐으므로 작업 홈으로 이동
       setStep('done');
-    } catch (e) {
+      router.replace('/work');
+    } catch (e: any) {
+      if (isRpcMissingError(e)) {
+        setRpcMissing(true);
+        return;
+      }
       console.error(e);
       setError('합류 처리 중 오류가 발생했어요. 다시 시도해주세요.');
     } finally {
@@ -268,211 +268,239 @@ function JoinContent() {
   };
 
   if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="text-center">
-        <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-gray-500 text-sm">확인 중...</p>
-      </div>
+    <div className="lf-su" style={{ flexDirection: 'column', gap: 12 }}>
+      <div className="lf-su-spin" aria-hidden />
+      <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>확인 중...</p>
     </div>
   );
 
+  const totalCount = MOVE_TABLES.reduce((sum, t) => sum + (preview[t.key] ?? 0), 0);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50 flex items-center justify-center px-4">
-      <div className="w-full max-w-md">
+    <div className="lf-su">
+      <div className="lf-su-card" data-step={step}>
 
         {/* 로고 */}
-        <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <span className="text-2xl">🏢</span>
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900">팀 합류</h1>
-          <p className="text-gray-500 text-sm mt-1">관리자에게 받은 초대코드를 입력하세요</p>
+        <div className="lf-su-head">
+          <div className="lf-su-logo" aria-hidden>🛗</div>
+          <h1 className="lf-su-title">회사 초대코드 합류</h1>
+          <p className="lf-su-sub">관리자에게 받은 초대코드를 입력하세요</p>
         </div>
 
         {/* ── STEP 1: 코드 입력 ── */}
         {step === 'input' && (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+          <div>
             {userInfo && (
-              <div className="bg-gray-50 rounded-xl p-3 mb-5 flex items-center gap-3">
-                <div className="w-9 h-9 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 font-bold text-sm">
-                  {userInfo.name?.charAt(0) || '?'}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-800">{userInfo.name}</p>
-                  <p className="text-xs text-gray-500">{userInfo.email}</p>
-                </div>
-                <span className="ml-auto text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded-full font-medium">
-                  {userInfo.subscription?.plan?.toUpperCase() || 'FREE'}
+              <div className="lf-jn-user">
+                <span className="lf-jn-av" aria-hidden>{userInfo.name?.charAt(0) || '?'}</span>
+                <span className="lf-jn-utx">
+                  <span className="lf-jn-uname">{userInfo.name}</span>
+                  <span className="lf-jn-uemail">{userInfo.email}</span>
                 </span>
+                <span className="lf-jn-plan">{userInfo.planLabel}</span>
               </div>
             )}
 
             {searchParams.get('code') && (
-              <div className="bg-green-50 border border-green-100 rounded-xl p-3 mb-4">
-                <p className="text-xs text-green-700 text-center">
-                  ✅ 초대링크로 접속했어요! 아래 코드를 확인하고 코드 확인을 눌러주세요.
-                </p>
+              <div className="lf-lo-info" role="status">
+                ✅ 초대링크로 접속했어요! 아래 코드를 확인하고 코드 확인을 눌러주세요.
               </div>
             )}
 
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="lf-su-lbl" htmlFor="lf-jn-code" style={{ display: 'block', marginBottom: 6 }}>
               초대코드
             </label>
             <input
+              id="lf-jn-code"
               type="text"
               value={code}
-              onChange={e => { setCode(e.target.value.toUpperCase()); setError(''); }}
+              onChange={e => { setCode(e.target.value.toUpperCase()); setError(''); setRpcMissing(false); }}
               onKeyDown={e => e.key === 'Enter' && handleVerify()}
               placeholder="예: ABC123"
               maxLength={10}
-              className="w-full px-4 py-3 border border-gray-200 rounded-xl text-center text-xl font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all uppercase"
+              autoComplete="off"
+              autoCapitalize="characters"
+              className="lf-su-inp lf-jn-code"
             />
 
             {error && (
-              <div className="mt-3 p-3 bg-red-50 border border-red-100 rounded-xl">
-                <p className="text-sm text-red-600">⚠️ {error}</p>
+              <div className="lf-su-err" role="alert" style={{ marginTop: 12 }}>
+                ⚠️ {error}
               </div>
             )}
 
             <button
+              type="button"
               onClick={handleVerify}
               disabled={verifying || !code.trim()}
-              className="w-full mt-4 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white font-semibold rounded-xl transition-colors"
+              className="lf-su-btn"
+              style={{ marginTop: 14 }}
             >
               {verifying ? (
-                <span className="flex items-center justify-center gap-2">
-                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  확인 중...
-                </span>
+                <><span className="lf-jn-spin" aria-hidden />확인 중...</>
               ) : '코드 확인'}
             </button>
 
-            <p className="text-center text-xs text-gray-400 mt-4">
-              초대코드는 관리자에게 요청하세요
-            </p>
+            <p className="lf-su-foot">초대코드는 회사 관리자에게 요청하세요</p>
           </div>
         )}
 
         {/* ── STEP 2: 합류 확인 ── */}
         {step === 'confirm' && inviteInfo && (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-            <div className="text-center mb-6">
-              <div className="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <span className="text-2xl">✅</span>
+          <div>
+            <div className="lf-su-invite">
+              <p className="lf-su-invite-t">✅ 유효한 초대코드예요!</p>
+              <div className="lf-su-row">
+                <span>회사명</span>
+                <b>{inviteInfo.companyDisplayName}</b>
               </div>
-              <p className="text-sm text-gray-500">유효한 초대코드예요!</p>
-            </div>
-
-            <div className="bg-blue-50 rounded-xl p-4 mb-5 space-y-3">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">회사명</span>
-                <span className="text-sm font-bold text-gray-900">{inviteInfo.companyDisplayName}</span>
+              <div className="lf-su-row">
+                <span>팀명</span>
+                <b className="lf-su-invite-team">{inviteInfo.teamName || '-'}</b>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">팀명</span>
-                <span className="text-sm font-bold text-blue-700">{inviteInfo.teamName}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">잔여 초대 인원</span>
-                <span className="text-sm font-medium text-gray-700">
-                  {inviteInfo.maxMembers - inviteInfo.usedCount}명 남음
-                </span>
+              <div className="lf-su-row">
+                <span>잔여 초대 인원</span>
+                <b>{inviteInfo.maxMembers - inviteInfo.usedCount}명 남음</b>
               </div>
               {inviteInfo.expireAt && (
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-gray-500">만료일</span>
-                  <span className="text-sm text-gray-700">
-                    {inviteInfo.expireAt.toLocaleDateString('ko-KR')}
-                  </span>
+                <div className="lf-su-row">
+                  <span>만료일</span>
+                  <b>{inviteInfo.expireAt.toLocaleDateString('ko-KR')}</b>
                 </div>
               )}
             </div>
 
-            <div className="bg-yellow-50 border border-yellow-100 rounded-xl p-3 mb-5">
-              <p className="text-xs text-yellow-700">
-                ⚠️ 합류 후에는 현재 계정이 위 회사 / 팀으로 자동 연결됩니다.
-                기존 소속 정보는 새 회사/팀으로 덮어써집니다.
-              </p>
-              {userInfo?.subscription?.plan === 'pro' && (
-                <p className="text-xs text-orange-600 mt-2 font-semibold">
-                  📱 Pro 구독 중이시네요! 팀 합류 후 앱(App Store / Google Play)에서
-                  Pro 구독을 직접 취소해주세요. 취소하지 않으면 중복 결제될 수 있어요.
-                  <br />✅ 기존 등록하신{' '}
-                  <span className="text-blue-600">{inviteInfo.teamName}</span> 팀 현장은 자동으로 이전돼요!
-                </p>
-              )}
+            {/* 내 개인 데이터 건수 미리보기 */}
+            <div className="lf-jn-sec">
+              <div className="lf-jn-sect">
+                <span>내 개인 데이터</span>
+                <b data-testid="join-preview-total">
+                  {previewLoading ? '확인 중...' : `총 ${totalCount.toLocaleString('ko-KR')}건`}
+                </b>
+              </div>
+              <div className="lf-jn-pgrid" role="list" aria-label="내 개인 데이터 건수 미리보기">
+                {MOVE_TABLES.map(t => (
+                  <div key={t.key} className="lf-jn-tile" role="listitem" data-table={t.key}>
+                    <span className="lf-jn-tile-n">
+                      {previewLoading ? '…' : preview[t.key] == null ? '–' : (preview[t.key] as number).toLocaleString('ko-KR')}
+                    </span>
+                    <span className="lf-jn-tile-l">{t.label}</span>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            {migrateStatus && (
-              <div className="mb-4 p-3 bg-blue-50 border border-blue-100 rounded-xl">
-                <p className="text-sm text-blue-600 flex items-center gap-2">
-                  <span className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                  {migrateStatus}
-                </p>
+            {/* 합류 방식 2선택 */}
+            <div className="lf-jn-choices" role="radiogroup" aria-label="합류 방식 선택">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={moveChoice === 'move'}
+                data-choice="move"
+                className="lf-jn-choice"
+                onClick={() => setMoveChoice('move')}
+              >
+                <span className="lf-jn-radio" aria-hidden />
+                <span className="lf-jn-ctx">
+                  <span className="lf-jn-ct">
+                    📦 현장·기록 함께 옮기기
+                    <em className="lf-jn-badge">추천</em>
+                  </span>
+                  <span className="lf-jn-cd">
+                    내 현장·호기·고장·자재·견적·점검·일정·검사 기록을 새 회사/팀으로 옮겨요.
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={moveChoice === 'empty'}
+                data-choice="empty"
+                className="lf-jn-choice"
+                onClick={() => setMoveChoice('empty')}
+              >
+                <span className="lf-jn-radio" aria-hidden />
+                <span className="lf-jn-ctx">
+                  <span className="lf-jn-ct">🆕 빈 회사 계정으로 합류</span>
+                  <span className="lf-jn-cd">
+                    계정만 회사 팀원으로 바뀌어요. 개인 기록은 옮기지 않아요.
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div className={`lf-jn-note ${moveChoice === 'move' ? 'is-move' : 'is-empty'}`} role="status">
+              {moveChoice === 'move'
+                ? '📦 기존 개인 워크스페이스의 기록을 새 회사·팀으로 이동해요. 현장·호기 번호는 그대로 유지돼요.'
+                : '🆕 개인 기록은 옮기지 않아요. 합류 후에는 개인 워크스페이스의 기록에 접근할 수 없어요.'}
+            </div>
+
+            {userInfo?.isPro && (
+              <div className="lf-jn-warn">
+                📱 Pro 구독 중이시네요! 팀 합류 후 앱(App Store / Google Play)에서 Pro 구독을 직접 취소해주세요.
+                취소하지 않으면 중복 결제될 수 있어요.
+              </div>
+            )}
+
+            <div className="lf-jn-warn">
+              ⚠️ 합류 후에는 이 계정이 위 회사 / 팀의 팀원(member) 계정으로 전환됩니다.
+            </div>
+
+            {rpcMissing && (
+              <div className="lf-jn-notice" role="alert" data-testid="join-rpc-missing">
+                <b>⚙️ 데이터 이관 기능이 아직 활성화되지 않았어요.</b>
+                <br />
+                Supabase SQL Editor에서 DB 마이그레이션(migration_personal_join_company.sql) 적용 후 데이터 이관이 활성화됩니다.
               </div>
             )}
 
             {error && (
-              <div className="mb-3 p-3 bg-red-50 border border-red-100 rounded-xl">
-                <p className="text-sm text-red-600">⚠️ {error}</p>
+              <div className="lf-su-err" role="alert" style={{ marginBottom: 12 }}>
+                ⚠️ {error}
               </div>
             )}
 
-            <div className="flex gap-3">
+            <div className="lf-jn-btnrow">
               <button
-                onClick={() => { setStep('input'); setError(''); }}
-                className="flex-1 py-3 border border-gray-200 text-gray-600 font-medium rounded-xl hover:bg-gray-50 transition-colors"
+                type="button"
+                className="lf-su-btn lf-su-btn--ghost"
+                onClick={() => { setStep('input'); setError(''); setRpcMissing(false); }}
+                disabled={joining}
               >
                 다시 입력
               </button>
               <button
+                type="button"
+                className="lf-su-btn"
+                data-testid="join-submit"
                 onClick={handleJoin}
                 disabled={joining}
-                className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white font-semibold rounded-xl transition-colors"
               >
                 {joining ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    {migrateStatus || '처리 중...'}
-                  </span>
-                ) : '팀 합류하기'}
+                  <><span className="lf-jn-spin" aria-hidden />합류 처리 중...</>
+                ) : '합류하기'}
               </button>
             </div>
           </div>
         )}
 
-        {/* ── STEP 3: 완료 ── */}
+        {/* ── STEP 3: 완료 (곧 /work로 이동) ── */}
         {step === 'done' && inviteInfo && (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 text-center">
-            <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <span className="text-3xl">🎉</span>
-            </div>
-            <h2 className="text-xl font-bold text-gray-900 mb-2">합류 완료!</h2>
-            <p className="text-gray-500 text-sm mb-1">
-              <span className="font-semibold text-blue-600">{inviteInfo.companyDisplayName}</span>
+          <div className="lf-su-done">
+            <p className="lf-su-done-ic">🎉</p>
+            <p className="lf-su-done-t">합류 완료!</p>
+            <p className="lf-su-done-d">
+              <b>{inviteInfo.companyDisplayName}</b> · <b>{inviteInfo.teamName}</b> 팀으로 이동하고 있어요...
             </p>
-            <p className="text-gray-500 text-sm mb-6">
-              <span className="font-semibold text-purple-600">{inviteInfo.teamName}</span> 팀에 합류했어요!
-            </p>
-            <div className="bg-gray-50 rounded-xl p-4 mb-6 text-left space-y-2">
-              <p className="text-xs text-gray-500">✅ 이제 팀 점검 현황을 함께 확인할 수 있어요</p>
-              <p className="text-xs text-gray-500">✅ 팀원들과 동일한 현장 정보를 공유해요</p>
-              <p className="text-xs text-gray-500">✅ 기존 사용하던 기능은 그대로 유지돼요</p>
-            </div>
-            <button
-              onClick={() => router.push('/')}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors"
-            >
-              홈으로 이동
-            </button>
           </div>
         )}
 
         {step === 'input' && (
-          <p className="text-center mt-4">
+          <p className="lf-su-foot" style={{ marginTop: 16 }}>
             <button
+              type="button"
+              className="lf-su-link"
               onClick={() => router.push('/')}
-              className="text-sm text-gray-400 hover:text-gray-600 transition-colors"
             >
               ← 홈으로 돌아가기
             </button>
@@ -488,8 +516,8 @@ function JoinContent() {
 export default function JoinPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <div className="lf-su">
+        <div className="lf-su-spin" aria-hidden />
       </div>
     }>
       <JoinContent />
