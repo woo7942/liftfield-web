@@ -819,7 +819,7 @@ export default function MaterialPage() {
           <span className="lf-mat-count">총 {filtered.length}건</span>
         </div>
 
-        {/* 목록: PC(>640px) 표 · 모바일(≤640px) 카드 */}
+        {/* 목록: PC(≥1024px) 표 · 폴드7 펼침·모바일(<1024px) 카드 */}
         <div className="lf-mat-listwrap">
           <table className="lf-mat-table">
             <thead>
