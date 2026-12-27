@@ -4855,6 +4855,18 @@ button.d2-kpi:active { background: #FAFBFC; }
 .sn-hchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 10.5px; font-weight: 800;
   background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16); color: #D7E6F6; white-space: nowrap; box-sizing: border-box; }
 
+/* ─────────────────────────────────────────────
+   연차·휴가 종류별 공용 색 (6종) — /my-leave · /leave 둘 다 같은 매핑
+   연차=블루/네이비 · 반차=하늘/청록 · 휴가=그린 · 병가=오렌지 · 경조사=퍼플 · 기타=슬레이트
+   각 요소에 .lt-<종류> 를 붙이면 --lt-bg/fg/bd/dot 이 상속된다.
+   ───────────────────────────────────────────── */
+.lt-연차 { --lt-bg: #E3EDF8; --lt-fg: #1D4E89; --lt-bd: #9FC1E6; --lt-dot: #2563A8; }
+.lt-반차 { --lt-bg: #DFF5F7; --lt-fg: #0B6675; --lt-bd: #7FD0DB; --lt-dot: #0E93A8; }
+.lt-휴가 { --lt-bg: #E1F6EA; --lt-fg: #0D6B4B; --lt-bd: #7FD3AF; --lt-dot: #12945F; }
+.lt-병가 { --lt-bg: #FFEFDF; --lt-fg: #B4450C; --lt-bd: #F5B27C; --lt-dot: #E0660F; }
+.lt-경조사 { --lt-bg: #F1E7FD; --lt-fg: #6B21A8; --lt-bd: #C9A6F0; --lt-dot: #8B3FD6; }
+.lt-기타 { --lt-bg: #EEF1F5; --lt-fg: #475569; --lt-bd: #C3CDD9; --lt-dot: #64748B; }
+
 .lm, .lv { position: relative; width: 100%; background: #F3F5F9; color: #0F172A; min-height: 100vh; box-sizing: border-box; font-family: var(--lf-font); padding-bottom: 120px; }
 .lm *, .lm *::before, .lm *::after, .lv *, .lv *::before, .lv *::after { box-sizing: border-box; }
 .lm button, .lv button { font-family: inherit; }
@@ -4900,7 +4912,7 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lm-calnote i { width: 8px; height: 8px; border-radius: 50%; background: #DC2626; display: inline-block; }
 .lm-types { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 10px; }
 .lm-type { height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid #E2E8F0; background: #FAFBFC; color: #475569; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
-.lm-type i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.lm-type i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--lt-dot, #94A3B8); }
 .lm-type.on { background: #2B4257; border-color: #2B4257; color: #fff; font-weight: 800; box-shadow: 0 8px 16px -10px rgba(15, 28, 43, .6); }
 .lm-type.on i { background: #EAF2FA !important; }
 .lm-type small { font-size: 10.5px; font-weight: 700; opacity: .75; }
@@ -4910,7 +4922,7 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lm-wd { height: 26px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #64748B; }
 .lm-wd.sun { color: #DC2626; }
 .lm-wd.sat { color: #2B4257; }
-.lm-cell { position: relative; height: 54px; border-radius: 12px; border: 1px solid transparent; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; padding: 0; cursor: pointer; color: inherit; -webkit-appearance: none; appearance: none; }
+.lm-cell { position: relative; height: 60px; border-radius: 12px; border: 1px solid transparent; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; padding: 0; cursor: pointer; color: inherit; -webkit-appearance: none; appearance: none; }
 .lm-dn { font-size: 14.5px; font-weight: 800; line-height: 1.05; color: #334155; letter-spacing: -.2px; }
 .lm-cell.wk { background: #F7F9FB; }
 .lm-cell.sun .lm-dn { color: #DC2626; }
@@ -4936,24 +4948,35 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lm-cell.bad { background: #FEF3C7; border: 1.5px solid #F59E0B; }
 .lm-cell.bad .lm-dn { color: #92400E; text-decoration: line-through; }
 .lm-badc { font-size: 7.5px; font-weight: 800; color: #92400E; background: #FDE68A; border-radius: 4px; padding: 0 3px; line-height: 11px; }
-.lm-legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px 14px 10px; font-size: 10.5px; font-weight: 600; color: #64748B; }
+.lm-legend { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 2px 14px 10px; font-size: 10.5px; font-weight: 600; color: #64748B; }
+.lm-legend + .lm-legend { padding-top: 0; }
 .lm-legend i { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.lm-legend .lm-lgt { font-weight: 800; color: #94A3B8; }
+.lm-legend .lg-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lt-dot, #64748B); }
 .lm-legend .lg-pick { width: 10px; height: 10px; border-radius: 3px; background: #2F4A63; }
 .lm-legend .lg-ex { width: 10px; height: 10px; border-radius: 3px; border: 1.5px dashed #94A3B8; background: #EEF2F6; }
 .lm-legend .lg-hol { width: 10px; height: 10px; border-radius: 3px; background: #FEE2E2; border: 1px solid #FCA5A5; }
-.lm-legend .lg-ap { width: 14px; height: 10px; border-radius: 3px; background: #DDF3E8; border: 1px solid #8FD3B5; }
-.lm-legend .lg-pd { width: 14px; height: 10px; border-radius: 3px; background: #FFF7E6; border: 1px dashed #F59E0B; }
+.lm-legend .lg-mine { width: 14px; height: 10px; border-radius: 3px; background: #E3EDF8; border: 1px solid #9FC1E6; }
+.lm-legend .lg-co { width: 14px; height: 10px; border-radius: 3px; background: #F8FAFC; border: 1px solid #D7E0EA; }
+.lm-legend .lg-ap { width: 14px; height: 10px; border-radius: 3px; background: #E3EDF8; border: 1px solid #9FC1E6; }
+.lm-legend .lg-pd { width: 14px; height: 10px; border-radius: 3px; background: #fff; border: 1px dashed #2563A8; }
 .lm-legend .lg-rj { width: 14px; height: 10px; border-radius: 3px; background: #F1F5F9; border: 1px solid #CBD5E1; }
-/* 달력 셀 안 본인 기존 휴가 칩 — 승인(연초록) / 대기(주황 점선) / 거절(연회색+점) */
-.lm-lv { display: inline-flex; align-items: center; justify-content: center; gap: 2px; max-width: 100%; padding: 0 3px; border-radius: 4px; font-size: 8px; font-weight: 800; line-height: 12px; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.lm-lv.approved { background: #DDF3E8; color: #0E6B4C; border: 1px solid #96D6BC; }
-.lm-lv.pending { background: #FFF7E6; color: #B45309; border: 1px dashed #F59E0B; }
-.lm-lv.rejected { background: #F1F5F9; color: #94A3B8; border: 1px solid #E2E8F0; }
+/* 달력 셀 안 휴가 칩 — 종류 색(.lt-*)이 기본, 상태는 테두리로: 승인=실선 채움 / 대기=흰 바탕 점선 / 거절=회색 흐림 */
+.lm-lv { display: inline-flex; align-items: center; justify-content: center; gap: 2px; max-width: 100%; padding: 0 3px; border-radius: 4px; font-size: 8px; font-weight: 800; line-height: 12px; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; border: 1px solid var(--lt-bd, #CBD5E1); background: var(--lt-bg, #EEF2F6); color: var(--lt-fg, #475569); }
+.lm-lv.approved { border-style: solid; border-color: var(--lt-bd, #9FC1E6); background: var(--lt-bg, #E3EDF8); color: var(--lt-fg, #1D4E89); }
+.lm-lv.pending { border-style: dashed; border-color: var(--lt-dot, #2563A8); background: #fff; color: var(--lt-fg, #1D4E89); }
+.lm-lv.rejected { border-style: solid; border-color: #CBD5E1; background: #F1F5F9; color: #94A3B8; text-decoration: line-through; }
 .lm-lvd { width: 4px; height: 4px; border-radius: 50%; background: #94A3B8; flex: none; display: inline-block; }
-.lm-cell.start .lm-lv, .lm-cell.end .lm-lv { border-color: rgba(255, 255, 255, .75); }
-.lm-cell.start .lm-lv.approved, .lm-cell.end .lm-lv.approved { background: rgba(255, 255, 255, .94); color: #0E6B4C; }
-.lm-cell.start .lm-lv.pending, .lm-cell.end .lm-lv.pending { background: rgba(255, 255, 255, .96); }
+/* 동료 휴가 — 이름 칩, 왼쪽 점이 휴가 종류 색 */
+.lm-lv.co { background: #F8FAFC; color: #334155; border: 1px solid #D7E0EA; font-weight: 700; }
+.lm-lv.co::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--lt-dot, #64748B); flex: none; display: inline-block; }
+.lm-lv.co.pending { background: #fff; color: #334155; border-style: dashed; border-color: #94A3B8; }
+.lm-cmore { font-size: 8px; font-weight: 800; color: #64748B; line-height: 1; }
+.lm-cell.start .lm-lv, .lm-cell.end .lm-lv { border-color: rgba(255, 255, 255, .85); background: #fff; }
+.lm-cell.start .lm-lv.pending, .lm-cell.end .lm-lv.pending { border-style: dashed; border-color: var(--lt-dot, #2563A8); }
 .lm-cell.start .lm-lv.rejected, .lm-cell.end .lm-lv.rejected { background: rgba(255, 255, 255, .82); }
+.lm-cell.start .lm-lv.co, .lm-cell.end .lm-lv.co { background: #fff; }
+.lm-cell.start .lm-cmore, .lm-cell.end .lm-cmore { color: #DCE8F3; }
 .lm-reason { padding: 0 14px 12px; }
 .lm-lbl { display: block; font-size: 12px; font-weight: 700; color: #64748B; margin-bottom: 6px; }
 .lm-input { width: 100%; height: 46px; border-radius: 12px; border: 1px solid #E2E8F0; background: #FAFBFC; padding: 0 12px; font-size: 14px; color: #334155; font-family: inherit; outline: none; }
@@ -5006,14 +5029,16 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lm-date b { display: block; font-size: 19px; font-weight: 800; line-height: 1.1; letter-spacing: -.5px; color: #0F172A; }
 .lm-rowmain { flex: 1; min-width: 0; }
 .lm-rowtop { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.lm-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; }
-.lm-chip.연차 { background: #E7EEF6; color: #1F3245; }
-.lm-chip.반차 { background: #F1EAF8; color: #6D3FA8; }
-.lm-chip.휴가 { background: #E6F4EF; color: #12805C; }
-.lm-chip.병가, .lm-chip.경조사, .lm-chip.기타 { background: #FFF1E6; color: #C2570C; }
-.lm-chip.pending { background: #FFF7E6; color: #B45309; }
-.lm-chip.approved { background: #E6F7EE; color: #12805C; }
-.lm-chip.rejected { background: #FDECEC; color: #DC2626; }
+.lm-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; border: 1px solid transparent; }
+.lm-chip.lt-연차, .lm-chip.lt-반차, .lm-chip.lt-휴가, .lm-chip.lt-병가, .lm-chip.lt-경조사, .lm-chip.lt-기타 { background: var(--lt-bg); color: var(--lt-fg); border-color: var(--lt-bd); }
+.lm-chip.pending { background: #FFF7E6; color: #B45309; border-color: #F5C97A; }
+.lm-chip.approved { background: #E6F7EE; color: #12805C; border-color: #A7DFC4; }
+.lm-chip.rejected { background: #FDECEC; color: #DC2626; border-color: #F6C2C2; }
+.lm-trow { gap: 10px; }
+.lm-av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 13px; font-weight: 800; background: #EEF2F6; color: #2B4257; }
+.lm-trow.me .lm-av { background: #2B4257; color: #fff; }
+.lm-tname { font-size: 13.5px; font-weight: 800; color: #0F172A; letter-spacing: -.2px; }
+.lm-menow { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px; background: #2B4257; color: #fff; font-size: 10px; font-weight: 800; }
 .lm-range { font-size: 13px; font-weight: 800; letter-spacing: -.2px; color: #0F172A; }
 .lm-sub { margin-top: 3px; font-size: 11.5px; font-weight: 600; color: #64748B; line-height: 1.45; }
 .lm-sub b { font-weight: 800; color: #1F3245; }
@@ -5031,9 +5056,10 @@ button.d2-kpi:active { background: #FAFBFC; }
   .lm-htiles .sn-htile b { font-size: 21px; }
   .lm-cal { grid-area: cal; }
   .lm-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; grid-area: side; }
-  /* static 이면 .lm-clear(absolute) 가 .lm 기준으로 튀어나가므로 relative 로 제자리 고정 */
-  .lm-sum, .lm-sum[data-state="empty"] { position: relative; }
-  .lm-cell { height: 58px; }
+  /* static 이면 .lm-clear(absolute) 가 .lm 기준으로 튀어나가므로 relative 로 제자리 고정.
+     단, 기본 규칙의 bottom:130px(모바일 sticky용)을 auto 로 되돌려야 위로 130px 밀려 오르지 않는다. */
+  .lm-sum, .lm-sum[data-state="empty"] { position: relative; bottom: auto; }
+  .lm-cell { height: 66px; }
   .lm-lv { font-size: 9px; line-height: 14px; padding: 0 5px; border-radius: 5px; }
 }
 @media (max-width: 359px) {
@@ -5139,11 +5165,16 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lv-st.approved { background: #E6F7EE; color: #12805C; }
 .lv-st.rejected { background: #FDECEC; color: #DC2626; }
 .lv-del { background: none; border: none; color: #64748B; font-size: 11.5px; font-weight: 700; cursor: pointer; min-height: 32px; padding: 0 4px; }
-.lv-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; }
-.lv-chip.연차 { background: #E7EEF6; color: #1F3245; }
-.lv-chip.반차 { background: #F1EAF8; color: #6D3FA8; }
-.lv-chip.휴가 { background: #E6F4EF; color: #12805C; }
-.lv-chip.병가, .lv-chip.경조사, .lv-chip.기타 { background: #FFF1E6; color: #C2570C; }
+.lv-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; border: 1px solid transparent; }
+.lv-chip.lt-연차, .lv-chip.lt-반차, .lv-chip.lt-휴가, .lv-chip.lt-병가, .lv-chip.lt-경조사, .lv-chip.lt-기타 { background: var(--lt-bg); color: var(--lt-fg); border-color: var(--lt-bd); }
+/* 달력 상단 종류·상태 범례 (/leave) */
+.lv-tlegend { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid #EEF2F6; background: #FAFBFD; font-size: 11px; font-weight: 700; color: #475569; }
+.lv-tlegend .ttl { color: #94A3B8; font-weight: 800; }
+.lv-tlegend .it { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.lv-tlegend i.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--lt-dot, #64748B); }
+.lv-tlegend i.st-ap { width: 14px; height: 10px; border-radius: 3px; display: inline-block; background: #E3EDF8; border: 1px solid #9FC1E6; }
+.lv-tlegend i.st-pd { width: 14px; height: 10px; border-radius: 3px; display: inline-block; background: #fff; border: 1px dashed #2563A8; }
+.lv-tlegend .sep { width: 1px; height: 14px; background: #E2E8F0; }
 .lv-empty { padding: 36px 16px; text-align: center; color: #94A3B8; font-size: 13px; }
 .lv-emptyhint { margin-top: 6px; font-size: 11.5px; font-weight: 600; color: #94A3B8; }
 
@@ -5202,9 +5233,9 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lv-cell.today .lv-cd { background: #2B4257; color: #fff; }
 .lv-holname { font-size: 10px; font-weight: 800; color: #DC2626; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
 .lv-holkind { font-size: 8.5px; font-weight: 800; color: #B91C1C; background: #FEE2E2; border-radius: 3px; padding: 0 3px; line-height: 12px; white-space: nowrap; flex: none; }
-.lv-ev { font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 5px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lv-ev.ap { background: #E7EEF6; color: #1F3245; }
-.lv-ev.pd { background: #fff; color: #B45309; border: 1px dashed #D97706; }
+.lv-ev { font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 5px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid transparent; }
+.lv-ev.ap { background: var(--lt-bg, #E7EEF6); color: var(--lt-fg, #1F3245); border-color: var(--lt-bd, transparent); }
+.lv-ev.pd { background: #fff; color: var(--lt-fg, #B45309); border: 1px dashed var(--lt-dot, #D97706); }
 .lv-calnote { padding: 9px 16px; font-size: 11px; font-weight: 600; color: #64748B; border-top: 1px solid #EEF2F6; background: #FAFBFD; }
 .lv-calnote b { color: #2B4257; font-weight: 800; }
 .lv-sidecards { display: grid; gap: 14px; min-width: 0; }

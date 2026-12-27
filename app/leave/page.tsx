@@ -74,6 +74,11 @@ export default function LeavePage() {
   const [teams, setTeams] = useState<string[]>([]);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [view, setView] = useState<View>('requests');
+  // PC(≥768px)는 달력 탭을 기본으로 보여 준다 — 관리자가 PC로 열어도 달력이 바로 보이게
+  // (모바일은 기존대로 신청 목록이 먼저 — 하단 탭·상단 탭 모두 그대로 전환 가능)
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) setView('calendar');
+  }, []);
   const [hist, setHist] = useState<Hist>('all');
   const [hq, setHq] = useState('');            // 처리 내역 검색어 (이름·사유·종류·팀)
   const [hmonth, setHmonth] = useState<string | null>(null); // null = 전체 기간(월별 그룹), 'YYYY-MM' = 그 달만
@@ -270,7 +275,7 @@ export default function LeavePage() {
         <div className="lv-pctop">
           <div className="lv-av">{l.user_name?.[0] || '?'}</div>
           <div className="lv-pcmain">
-            <div className="lv-nm"><b>{l.user_name}</b><span className={`lv-chip ${l.type}`}>{l.type}</span></div>
+            <div className="lv-nm"><b>{l.user_name}</b><span className={`lv-chip lt-${l.type}`}>{l.type}</span></div>
             <div className="lv-team">{t ? <><i style={{ background: teamColor(t) }} />{t}</> : <span>팀 미지정</span>}</div>
           </div>
           <div className="lv-pcright">
@@ -327,7 +332,7 @@ export default function LeavePage() {
       <div key={l.id} className="lv-hist">
         <div className="lv-av sm">{l.user_name?.[0] || '?'}</div>
         <div className="lv-hmain">
-          <div className="lv-htop"><b>{l.user_name}</b><span className={`lv-chip ${l.type}`}>{l.type}</span></div>
+          <div className="lv-htop"><b>{l.user_name}</b><span className={`lv-chip lt-${l.type}`}>{l.type}</span></div>
           <div className="lv-hsub2">
             {fmtRange(l)} · {daysNode}{ex && <> · <span className="ex">{ex} 제외</span></>}{l.reason && <> · {l.reason}</>}
           </div>
@@ -499,11 +504,19 @@ export default function LeavePage() {
                 <button type="button" className="lv-navbtn" aria-label="다음 달" onClick={() => moveCal(1)}>›</button>
                 <button type="button" className="lv-todaytxt" onClick={() => setCal({ y: now.getFullYear(), m: now.getMonth() + 1 })}>오늘</button>
                 <span className="lv-legend">
-                  <span><i style={{ background: '#E7EEF6' }} />승인</span>
-                  <span><i style={{ border: '1px dashed #D97706', background: '#fff' }} />대기</span>
                   <span><i style={{ background: '#FEE2E2' }} />공휴일</span>
                   <span><i style={{ background: '#F1F5F9', border: '1px solid #E2E8F0' }} />주말</span>
                 </span>
+              </div>
+              {/* 종류별 색 범례 — /my-leave 와 같은 6색 매핑 + 승인(실선)/대기(점선) */}
+              <div className="lv-tlegend" aria-label="휴가 종류 색상">
+                <span className="ttl">종류</span>
+                {['연차', '반차', '휴가', '병가', '경조사', '기타'].map(t => (
+                  <span key={t} className="it"><i className={`dot lt-${t}`} />{t}</span>
+                ))}
+                <span className="sep" />
+                <span className="it"><i className="st-ap" />승인</span>
+                <span className="it"><i className="st-pd" />대기</span>
               </div>
               <div className="lv-cal">
                 {WEEK.map((w, i) => (
@@ -530,7 +543,7 @@ export default function LeavePage() {
                         )}
                       </div>
                       {c.list.slice(0, 3).map(l => (
-                        <div key={l.id} className={`lv-ev ${l.status === 'pending' ? 'pd' : 'ap'}`} title={`${l.user_name} · ${l.type}${l.status === 'pending' ? ' (대기)' : ''}`}>
+                        <div key={l.id} className={`lv-ev lt-${l.type} ${l.status === 'pending' ? 'pd' : 'ap'}`} title={`${l.user_name} · ${l.type}${l.status === 'pending' ? ' (대기)' : ''}`}>
                           {l.user_name}{l.type === '반차' ? ' ½' : ''}
                         </div>
                       ))}
@@ -580,7 +593,7 @@ export default function LeavePage() {
                     <div key={l.id} className="lv-uprow">
                       <div className="lv-update"><em>{Number(l.start_date.slice(5, 7))}월</em><b>{Number(l.start_date.slice(8, 10))}</b></div>
                       <div className="lv-upmain">
-                        <div className="nm">{l.user_name}<span className={`lv-chip ${l.type}`}>{l.type}</span></div>
+                        <div className="nm">{l.user_name}<span className={`lv-chip lt-${l.type}`}>{l.type}</span></div>
                         <div className="lv-upsub">
                           {teamOf(l) || '팀 미지정'} · {l.type === '반차' ? <>반차 <b>0.5일</b></> : r.countsLeave ? <>실제 차감 <b>{num(r.deductedDays)}일</b></> : <>연차 미차감</>} · {fmtRange(l)}
                         </div>

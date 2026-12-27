@@ -533,10 +533,10 @@ function MonthSide({ y, m, occ, onOpenEvent }: { y: number; m: number; occ: any[
   const cnt = (k: string) => occ.filter((o) => (KIND[o.ev.kind] ? o.ev.kind : 'inspection') === k).length;
 
   const stats: [string, number, string][] = [
-    ['점검', cnt('inspection'), NV.accent],
-    ['검사', cnt('exam'), NV.deep],
-    ['공사', cnt('work'), NV.warn],
-    ['기타', cnt('etc'), NV.muted],
+    ['점검', cnt('inspection'), KIND.inspection.color],
+    ['검사', cnt('exam'), KIND.exam.color],
+    ['공사', cnt('work'), KIND.work.color],
+    ['기타', cnt('etc'), KIND.etc.color],
   ];
 
   return (
@@ -544,7 +544,9 @@ function MonthSide({ y, m, occ, onOpenEvent }: { y: number; m: number; occ: any[
       <div style={{ padding: '13px 16px', borderBottom: `1px solid ${NV.border}`, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
         {stats.map(([k, v, c]) => (
           <div key={k} style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 11.5, color: NV.faint, fontWeight: 600 }}>{k}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: NV.faint, fontWeight: 700 }}>
+              <i style={{ width: 7, height: 7, borderRadius: '50%', background: c, display: 'inline-block', flexShrink: 0 }} />{k}
+            </div>
             <div style={{ fontSize: 19, fontWeight: 800, color: v ? c : NV.faint, letterSpacing: -0.4 }}>{v}</div>
           </div>
         ))}

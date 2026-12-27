@@ -41,9 +41,6 @@ const TYPES: { key: string; sub?: string }[] = [
   { key: '경조사' },
   { key: '기타' },
 ];
-const TYPE_DOT: Record<string, string> = {
-  연차: '#2B4257', 반차: '#7C5AA6', 휴가: '#12805C', 병가: '#D9630B', 경조사: '#C2570C', 기타: '#64748B',
-};
 const STATUS_LABEL: Record<string, string> = { pending: '승인 대기', approved: '승인', rejected: '거절' };
 /** 달력 셀 안에 넣는 짧은 라벨 (좁은 셀에서도 넘치지 않게) */
 const LEAVE_SHORT: Record<string, string> = { 연차: '연차', 반차: '반차', 휴가: '휴가', 병가: '병가', 경조사: '경조', 기타: '기타' };
@@ -66,7 +63,9 @@ type CalCell = { ds: string; d: number; dow: number; out: boolean; holiday: Kore
 export default function MyLeavePage() {
   const router = useRouter();
   const [me, setMe] = useState<{ uid: string; name: string; companyId: string; team: string; annual: number } | null>(null);
-  const [list, setList] = useState<LeaveRequest[]>([]);
+  const [list, setList] = useState<LeaveRequest[]>([]);            // 내 신청 내역
+  const [companyLeaves, setCompanyLeaves] = useState<LeaveRequest[]>([]); // 회사 전체 휴가(공유용)
+  const [teamOf, setTeamOf] = useState<Record<string, string>>({});      // user_id → 팀
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
 
@@ -112,12 +111,22 @@ export default function MyLeavePage() {
   }, [router]);
 
   const load = async (uid: string, cid: string) => {
-    const { data, error } = await supabase
-      .from('leave_requests').select('*')
-      .eq('company_id', cid).eq('user_id', uid)
-      .order('start_date', { ascending: false });
-    if (error) { console.error('[my-leave] leave_requests 조회 실패', error); setLoadErr('휴가 내역을 불러오지 못했어요: ' + error.message); }
-    setList((data || []) as LeaveRequest[]);
+    // 회사 전체 휴가를 한 번에 조회한다 (RLS leave_requests_auth: 같은 company_id 행은 팀원 모두 SELECT 가능 —
+    // 2026-12-28 실DB pg_policies 확인). 내 신청 내역은 그중 user_id 가 내 것만 따로 골라 쓴다.
+    const [lRes, uRes] = await Promise.all([
+      supabase.from('leave_requests').select('*')
+        .eq('company_id', cid)
+        .order('start_date', { ascending: true }),
+      supabase.from('users').select('id, name, team').eq('company_id', cid),
+    ]);
+    if (lRes.error) { console.error('[my-leave] leave_requests 조회 실패', lRes.error); setLoadErr('휴가 내역을 불러오지 못했어요: ' + lRes.error.message); }
+    if (uRes.error) { console.warn('[my-leave] 직원 목록 조회 실패(팀 표시 생략):', uRes.error); }
+    const all = ((lRes.data || []) as LeaveRequest[]).slice().sort((a, b) => a.start_date.localeCompare(b.start_date));
+    setCompanyLeaves(all);
+    setList(all.filter(l => l.user_id === uid).reverse());
+    const roster: Record<string, string> = {};
+    for (const u of (uRes.data || []) as any[]) roster[u.id] = u.team || '';
+    setTeamOf(roster);
     setLoading(false);
   };
 
@@ -194,6 +203,26 @@ export default function MyLeavePage() {
     }
     return m;
   }, [list, calCells]);
+
+  /** 달력 셀 날짜별 동료 휴가 (거절 제외 · 승인 → 대기 순) */
+  const colByDay = useMemo(() => {
+    const m = new Map<string, LeaveRequest[]>();
+    const myId = me?.uid;
+    for (const c of calCells) {
+      if (c.out) continue;
+      const hits = companyLeaves.filter(l => l.user_id !== myId && l.status !== 'rejected' && l.start_date <= c.ds && endOf(l) >= c.ds);
+      if (!hits.length) continue;
+      hits.sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || a.start_date.localeCompare(b.start_date) || a.user_name.localeCompare(b.user_name));
+      m.set(c.ds, hits);
+    }
+    return m;
+  }, [companyLeaves, calCells, me?.uid]);
+
+  /** 오른쪽 직원 휴가 카드 — 달력에 보이는 달과 겹치는 회사 전체 휴가(거절 제외) */
+  const monthTeamLeaves = useMemo(() => companyLeaves
+    .filter(l => l.status !== 'rejected' && l.start_date <= monthEnd && endOf(l) >= monthStart)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date) || (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || a.user_name.localeCompare(b.user_name)),
+    [companyLeaves, monthStart, monthEnd]);
 
   const moveCal = (n: number) => setCal(c => { const d = new Date(c.y, c.m - 1 + n, 1); return { y: d.getFullYear(), m: d.getMonth() + 1 }; });
   /** 오늘 클릭: 달력을 오늘 월로 되돌리고 오른쪽 내역도 '이달' 연동으로 복귀 */
@@ -291,7 +320,7 @@ export default function MyLeavePage() {
         <div className="lm-date"><em>{Number(s.slice(5, 7))}월</em><b>{Number(s.slice(8, 10))}</b></div>
         <div className="lm-rowmain">
           <div className="lm-rowtop">
-            <span className={`lm-chip ${l.type}`}>{l.type}</span>
+            <span className={`lm-chip lt-${l.type}`}>{l.type}</span>
             <span className="lm-range">{fmtRange(s, e)}</span>
           </div>
           <div className="lm-sub">
@@ -505,10 +534,10 @@ export default function MyLeavePage() {
                 type="button"
                 role="tab"
                 aria-selected={type === t.key}
-                className={`lm-type${type === t.key ? ' on' : ''}`}
+                className={`lm-type lt-${t.key}${type === t.key ? ' on' : ''}`}
                 onClick={() => changeType(t.key)}
               >
-                <i style={{ background: TYPE_DOT[t.key] }} />{t.key}{t.sub && <small>{t.sub}</small>}
+                <i />{t.key}{t.sub && <small>{t.sub}</small>}
               </button>
             ))}
           </div>
@@ -572,19 +601,33 @@ export default function MyLeavePage() {
                 inner.push(<div key="hl" className="lm-hl">{hlName}</div>);
               }
 
-              // 본인 기존 휴가 표시 — 기간 선택 라벨과 함께 셀 하단에 작은 칩(승인/대기/거절)
+              // 본인 기존 휴가 표시 — 기간 선택 라벨과 함께 셀 하단에 작은 칩(종류 색 + 승인/대기/거절)
               const lv = c.out ? null : leaveByDay.get(c.ds) || null;
               if (lv) {
                 cls.push('has-lv');
                 inner.push(
-                  <span key="lv" className={`lm-lv ${lv.status}`} aria-hidden="true">
+                  <span key="lv" className={`lm-lv lt-${lv.type} ${lv.status}`} aria-hidden="true">
                     {lv.status === 'rejected' && <i className="lm-lvd" />}
                     {LEAVE_SHORT[lv.type] || lv.type}
                   </span>
                 );
               }
+              // 동료 휴가 — 이름 칩 하나(+여러 명이면 +N). 거절 건은 띄지 않는다.
+              const cols = c.out ? [] : (colByDay.get(c.ds) || []);
+              if (cols.length) {
+                cls.push('has-co');
+                inner.push(
+                  <span key={`co-${cols[0].id}`} className={`lm-lv co lt-${cols[0].type} ${cols[0].status}`} title={`${cols[0].user_name} ${cols[0].type} · ${STATUS_LABEL[cols[0].status] || cols[0].status}`} aria-hidden="true">
+                    {cols[0].user_name}
+                  </span>
+                );
+                if (cols.length > 1) inner.push(<span key="cm" className="lm-cmore" aria-hidden="true">+{cols.length - 1}</span>);
+              }
 
-              const aria = `${c.d}일${c.holiday ? ` ${c.holiday.name}` : ''}${lv ? `, ${STATUS_LABEL[lv.status] || lv.status} ${lv.type}` : ''}${inRange ? ' 선택됨' : ''}`;
+              const colText = cols.length
+                ? `, 동료 ${cols.map(o => `${o.user_name} ${o.type} ${STATUS_LABEL[o.status] || o.status}`).join(', ')}`
+                : '';
+              const aria = `${c.d}일${c.holiday ? ` ${c.holiday.name}` : ''}${lv ? `, ${STATUS_LABEL[lv.status] || lv.status} ${lv.type}` : ''}${colText}${inRange ? ' 선택됨' : ''}`;
               return (
                 <button
                   key={c.ds}
@@ -592,6 +635,7 @@ export default function MyLeavePage() {
                   className={cls.join(' ')}
                   data-d={c.ds}
                   data-lv={lv ? lv.status : undefined}
+                  data-col={cols.length ? cols.map(o => `${o.user_name}:${o.status}`).join(',') : undefined}
                   aria-label={aria}
                   aria-pressed={inRange}
                   onClick={() => onDayClick(c.ds)}
@@ -602,13 +646,21 @@ export default function MyLeavePage() {
             })}
           </div>
 
-          <div className="lm-legend">
+          <div className="lm-legend lm-legend-type" aria-label="휴가 종류 색상">
+            <span className="lm-lgt">종류</span>
+            {TYPES.map(t => (
+              <span key={t.key}><i className={`lg-dot lt-${t.key}`} />{t.key}</span>
+            ))}
+          </div>
+          <div className="lm-legend lm-legend-state">
+            <span><i className="lg-mine" />내 휴가</span>
+            <span><i className="lg-co" />동료</span>
+            <span><i className="lg-ap" />승인 실선</span>
+            <span><i className="lg-pd" />대기 점선</span>
+            <span><i className="lg-rj" />거절</span>
             <span><i className="lg-pick" />차감일</span>
             <span><i className="lg-ex" />주말·공휴일 제외</span>
-            <span><i className="lg-hol" />빨간 날 = 법정공휴일(대체공휴일·선거일 포함)</span>
-            <span><i className="lg-ap" />승인</span>
-            <span><i className="lg-pd" />대기</span>
-            <span><i className="lg-rj" />거절</span>
+            <span><i className="lg-hol" />빨간 날 = 법정공휴일(대체·선거 포함)</span>
           </div>
 
           <div className="lm-reason">
@@ -624,6 +676,36 @@ export default function MyLeavePage() {
               <button type="button" className="lm-clear" aria-label="선택한 날짜 지우기" onClick={() => { setStart(null); setEnd(null); setErr(''); setNotice(''); }}>지우기</button>
             )}
             {renderSummary()}
+          </section>
+
+          {/* 직원 전체 휴가 — 달력 월과 연동. 사유(reason)는 내 것만 표시하고 동료 것은 이름·팀·종류·기간·상태만 공유 */}
+          <section className="lm-card lm-listcard lm-teamcard" data-list="team" data-month={monthKey} data-count={monthTeamLeaves.length} aria-label="직원 휴가">
+            <div className="lm-chead">
+              <b>직원 휴가</b>
+              <span className="lm-ccount">{monthName} · {monthTeamLeaves.length}건</span>
+            </div>
+            {monthTeamLeaves.length ? monthTeamLeaves.slice(0, 40).map((l) => {
+              const mine = l.user_id === me?.uid;
+              const tm = teamOf[l.user_id] || '';
+              return (
+                <div key={l.id} className={`lm-row lm-trow${mine ? ' me' : ''}`} data-user={l.user_name} data-status={l.status} data-type={l.type}>
+                  <div className="lm-av">{l.user_name?.[0] || '?'}</div>
+                  <div className="lm-rowmain">
+                    <div className="lm-rowtop">
+                      <span className="lm-tname">{l.user_name}</span>
+                      {mine && <span className="lm-menow">나</span>}
+                      <span className={`lm-chip lt-${l.type}`}>{l.type}</span>
+                      <span className={`lm-chip ${l.status}`}>{STATUS_LABEL[l.status] || l.status}</span>
+                    </div>
+                    <div className="lm-sub">
+                      {tm && <>{tm} · </>}{fmtRange(l.start_date, endOf(l))}
+                    </div>
+                  </div>
+                </div>
+              );
+            }) : (
+              <div className="lm-empty">{monthName}에는 직원 휴가가 없어요</div>
+            )}
           </section>
 
           <section className="lm-card lm-listcard" data-list="upcoming" data-scope={scope} data-month={monthKey} data-count={upcoming.length}>

@@ -12,9 +12,11 @@ import { useBackClose } from '@/lib/useBackClose';
 //  · 색   : 점검 탭 슬레이트 네이비(NV) — 유형 4종(점검·검사·공사·기타)
 // ─────────────────────────────────────────────
 
+// 유형 4종 색 — 점검(블루) / 검사(퍼플) / 공사(앰버) / 기타(그레이).
+// 점검과 검사가 예전엔 둘 다 네이비(#2B4257 · #1F3245)로 거의 같아 보여서 확실히 다른 색으로 분리(2026-12-28).
 export const KIND: Record<string, { label: string; color: string; soft: string }> = {
-  inspection: { label: '점검', color: '#2B4257', soft: '#EEF2F6' },
-  exam: { label: '검사', color: '#1F3245', soft: '#DCE5EC' },
+  inspection: { label: '점검', color: '#1F5C99', soft: '#E1ECF8' },
+  exam: { label: '검사', color: '#7C3AED', soft: '#EFE7FD' },
   work: { label: '공사', color: '#D97706', soft: '#FEF0DC' },
   etc: { label: '기타', color: '#64748B', soft: '#F1F5F9' },
 };
@@ -131,6 +133,18 @@ export default function MonthGrid({
   return (
     <>
       <Panel>
+        {/* 구분 범례 — 점검(블루) · 검사(퍼플) · 공사(앰버) · 기타(그레이) */}
+        <div className="insp-legend" aria-label="일정 유형 색상 범례" style={{
+          display: 'flex', alignItems: 'center', gap: '4px 12px', flexWrap: 'wrap', padding: '9px 14px',
+          borderBottom: `1px solid ${NV.border}`, background: '#FAFBFD', fontSize: 11.5, fontWeight: 700, color: NV.inkSoft,
+        }}>
+          <span style={{ fontWeight: 800, color: NV.faint }}>구분</span>
+          {KIND_ORDER.map((k) => (
+            <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+              <i style={{ width: 9, height: 9, borderRadius: '50%', background: KIND[k].color, display: 'inline-block' }} />{KIND[k].label}
+            </span>
+          ))}
+        </div>
         {/* 요일 헤더 */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0,1fr))', borderBottom: `1px solid ${NV.border}` }}>
           {WEEK_KO.map((w, i) => (
