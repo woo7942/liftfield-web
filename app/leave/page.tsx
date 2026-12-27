@@ -57,6 +57,14 @@ const fmtRange = (l: LeaveRequest) => {
 };
 /** 달력 셀 종류 칩 — 대체·선거·임시 */
 const kindShort = (h: KoreanHoliday): string => (h.kind === '대체공휴일' ? '대체' : h.kind === '선거일' ? '선거' : h.kind === '임시공휴일' ? '임시' : '');
+/** 처리 내역 월별 보기 — 휴가 시작일(start_date) 기준 'YYYY-MM' */
+const monthOf = (l: LeaveRequest) => (l.start_date || '').slice(0, 7);
+const ymLabel = (key: string) => `${key.slice(0, 4)}년 ${Number(key.slice(5, 7))}월`;
+const shiftYm = (key: string, delta: number) => {
+  const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + delta, 1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+};
+const HIST_LIMIT = 40;
 
 export default function LeavePage() {
   const router = useRouter();
@@ -67,6 +75,8 @@ export default function LeavePage() {
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [view, setView] = useState<View>('requests');
   const [hist, setHist] = useState<Hist>('all');
+  const [hq, setHq] = useState('');            // 처리 내역 검색어 (이름·사유·종류·팀)
+  const [hmonth, setHmonth] = useState<string | null>(null); // null = 전체 기간(월별 그룹), 'YYYY-MM' = 그 달만
   const [team, setTeam] = useState('전체');
   const [busy, setBusy] = useState<string | null>(null);
   const now = new Date();
@@ -146,7 +156,36 @@ export default function LeavePage() {
   const upcoming = approved.filter(l => l.start_date > today).sort((a, b) => a.start_date.localeCompare(b.start_date));
   const in7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); })();
   const weekCount = upcoming.filter(l => l.start_date <= in7).length;
-  const history = tl.filter(l => l.status !== 'pending' && (hist === 'all' || l.status === hist));
+  // ─── 처리 내역: 상태 필터 → 검색(이름·사유·종류·팀) → 월별(전체 기간 / 특정 달) ───
+  const historyAll = tl.filter(l => l.status !== 'pending');
+  const histByStatus = historyAll.filter(l => hist === 'all' || l.status === hist);
+  const hqTrim = hq.trim();
+  const hqLow = hqTrim.toLowerCase();
+  const histMatched = histByStatus.filter(l => !hqLow || [l.user_name, l.reason, l.type, teamOf(l)].some(v => (v || '').toLowerCase().includes(hqLow)));
+  // 월 이동 범위: 현재 팀 필터에 처리 내역이 있는 달(최신 → 과거)
+  const monthKeys = Array.from(new Set(historyAll.map(monthOf).filter(k => /^\d{4}-\d{2}$/.test(k)))).sort().reverse();
+  const latestYm = monthKeys[0] || `${year}-${pad(now.getMonth() + 1)}`;
+  const histInMonth = hmonth ? histMatched.filter(l => monthOf(l) === hmonth) : histMatched;
+  const histSorted = [...histInMonth].sort((a, b) => monthOf(b).localeCompare(monthOf(a)) || (b.start_date || '').localeCompare(a.start_date || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+  const histShown = histSorted.slice(0, HIST_LIMIT);
+  const histGroups: { key: string; rows: LeaveRequest[] }[] = [];
+  for (const l of histShown) {
+    const k = monthOf(l);
+    const g = histGroups[histGroups.length - 1];
+    if (g && g.key === k) g.rows.push(l); else histGroups.push({ key: k, rows: [l] });
+  }
+  const monthCount = (k: string) => histMatched.filter(l => monthOf(l) === k).length;
+  const scopeText = [
+    hqLow ? `‘${hqTrim}’ 검색` : null,
+    hmonth ? ymLabel(hmonth) : (monthKeys.length > 1 ? `전체 기간 ${monthKeys.length}개월` : '전체 기간'),
+    hist === 'approved' ? '승인' : hist === 'rejected' ? '거절' : null,
+  ].filter(Boolean).join(' · ');
+  const stepHMonth = (delta: number) => {
+    if (!hmonth) return;
+    const k = shiftYm(hmonth, delta);
+    if (monthKeys.length && (k > monthKeys[0] || k < monthKeys[monthKeys.length - 1])) return;
+    setHmonth(k);
+  };
 
   const balances = useMemo(() => members.filter(m => inTeam(m.team) && !HIDDEN_TEAMS.includes(m.team)).map(m => {
     const mine = leaves.filter(l => l.user_id === m.id && l.status === 'approved' && (l.start_date || '').startsWith(String(year)));
@@ -382,7 +421,7 @@ export default function LeavePage() {
               )}
             </section>
 
-            <section className="lv-card">
+            <section className="lv-card" aria-label="처리 내역">
               <div className="lv-chead">
                 <h3>처리 내역</h3>
                 <div className="right">
@@ -391,9 +430,61 @@ export default function LeavePage() {
                   </div>
                 </div>
               </div>
-              {history.length === 0 ? (
+
+              {/* 검색 + 월별 보기 — 슬레이트 네이비 톤 */}
+              <div className="lv-hfilter">
+                <div className="lv-search">
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.6" stroke="currentColor" strokeWidth="1.8" /><path d="M13.4 13.4L17 17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+                  <input
+                    type="text" inputMode="search" enterKeyHint="search" autoComplete="off"
+                    value={hq} onChange={e => setHq(e.target.value)}
+                    placeholder="이름 · 사유 · 종류 검색" aria-label="처리 내역 검색"
+                  />
+                  {hq && <button type="button" className="lv-sclear" aria-label="검색어 지우기" onClick={() => setHq('')}>×</button>}
+                </div>
+                <div className="lv-mctl">
+                  <div className="lv-mseg" role="group" aria-label="월별 보기 전환">
+                    <button type="button" className={hmonth === null ? 'on' : ''} aria-pressed={hmonth === null} onClick={() => setHmonth(null)}>전체</button>
+                    <button type="button" className={hmonth !== null ? 'on' : ''} aria-pressed={hmonth !== null} onClick={() => { if (!hmonth) setHmonth(latestYm); }}>월별</button>
+                  </div>
+                  {hmonth !== null && (
+                    <div className="lv-mstep" role="group" aria-label="월 이동">
+                      <button type="button" className="lv-marrow" aria-label="이전 달" disabled={hmonth <= (monthKeys[monthKeys.length - 1] || hmonth)} onClick={() => stepHMonth(-1)}>‹</button>
+                      <span className="lv-mlab" aria-live="polite">{ymLabel(hmonth)}<span className="cnt">{monthCount(hmonth)}건</span></span>
+                      <button type="button" className="lv-marrow" aria-label="다음 달" disabled={hmonth >= (monthKeys[0] || hmonth)} onClick={() => stepHMonth(1)}>›</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="lv-hscope" aria-live="polite">
+                <span className="txt">{scopeText} · <b>{histInMonth.length}건</b></span>
+                {(hq || hmonth) && (
+                  <button type="button" className="lv-hreset" onClick={() => { setHq(''); setHmonth(null); }}>초기화</button>
+                )}
+              </div>
+
+              {histByStatus.length === 0 ? (
                 <div className="lv-empty">처리된 신청이 없어요</div>
-              ) : history.slice(0, 40).map(histRow)}
+              ) : histShown.length === 0 ? (
+                <div className="lv-empty">
+                  <div>
+                    {hqTrim
+                      ? <>{hmonth ? `${ymLabel(hmonth)}에서 ` : ''}‘{hqTrim}’ 검색 결과가 없어요</>
+                      : <>{hmonth ? `${ymLabel(hmonth)}에 처리된 내역이 없어요` : '처리된 내역이 없어요'}</>}
+                  </div>
+                  <div className="lv-emptyhint">
+                    {hqTrim && hmonth ? '다른 달로 이동하거나 검색어를 바꿔 보세요' : hqTrim ? '이름·사유·종류·팀으로 다시 검색해 보세요' : '이전 달·다음 달로 이동하거나 전체로 돌려 보세요'}
+                  </div>
+                </div>
+              ) : histGroups.map((g) => (
+                <div key={g.key} className="lv-hgroup" data-month={g.key}>
+                  <div className="lv-hmhead"><span className="m">{ymLabel(g.key)}</span><span className="c">{monthCount(g.key)}건</span></div>
+                  {g.rows.map(histRow)}
+                </div>
+              ))}
+              {histSorted.length > HIST_LIMIT && (
+                <div className="lv-hmore">최근 {HIST_LIMIT}건만 표시 중 · 전체 {histSorted.length}건 — 월별 보기에서 달마다 모아 볼 수 있어요</div>
+              )}
             </section>
           </div>
         )}
