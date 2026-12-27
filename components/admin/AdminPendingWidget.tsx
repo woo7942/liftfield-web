@@ -10,8 +10,16 @@
  *   4) 미답변 QnA        qna.answer_count = 0            → /qna
  *
  * · 닫기(×) 없음 — 접기/펼치기만. 접힘 상태는 localStorage 에 기억.
- * · 0건이면 초록 「✓ 모두 처리됨」 칩.
+ * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 4개 조회가 **모두 성공**했을 때만.
+ * · 하나라도 조회 에러가 나면 절대 「모두 처리됨」으로 덮지 않고 「일부 조회 실패」+「재시도」를 표시.
  * · 60초 폴링 + 포커스/탭 복귀 갱신 + Supabase realtime 변경 시 재조회.
+ *
+ * [DB 컬럼 정합성] 실제 테이블 스키마에 없는 컬럼을 이름으로 부르면 42703 이 나고 결과가 통째로 비어버린다.
+ *   · leave_requests: days 컬럼 없음 → start_date/end_date/type 으로 일수 계산 (/leave 와 같은 규칙)
+ *   · material_requests: 날짜는 request_at (requested_at 없음)
+ *   · quotes: company_id 컬럼 없음 — RLS quotes_auth 가 site_id→sites.company_id 로 격리.
+ *     /quote 와 같이 관리자는 status 조건만, 팀원은 team_id 조건으로 조회.
+ * → 그래서 4개 쿼리 모두 select("*") 로 받고, 화면에서 쓰는 필드는 안전 접근(폴백 포함)한다.
  * · 관리자 사이드바 배지(견적·자재·연차/휴가)도 같은 스토어를 구독한다.
  */
 
@@ -36,13 +44,19 @@ const WIcon = {
   chevR: (s: number) => ico(<path d="M9 6l6 6-6 6" />, s, 2.4),
   chevU: (s: number) => ico(<path d="M5 15l7-7 7 7" />, s, 2.8),
   chevD: (s: number) => ico(<path d="M5 9l7 7 7-7" />, s, 2.8),
+  refresh: (s: number) => ico(<><path d="M20 11a8 8 0 10-2.3 5.7" /><path d="M20 4v7h-7" /></>, s, 2),
+  alert: (s: number) => ico(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>, s, 1.9),
 };
 
 // ── 타입 ─────────────────────────────────────────────
-type QuoteRow = { id: string; title?: string; team_id?: string; status?: string; created_at?: string };
-type MatRow = { id: string; site_name?: string; material_name?: string; item_name?: string; quantity?: number | string; status?: string; requested_at?: string; created_at?: string };
+export type PendingKey = "quote" | "material" | "leave" | "qna";
+const ALL_KEYS: PendingKey[] = ["quote", "material", "leave", "qna"];
+const PENDING_LABEL: Record<PendingKey, string> = { quote: "견적서", material: "자재", leave: "연차/휴가", qna: "QnA" };
+
+type QuoteRow = { id: string; title?: string; subject?: string; team_id?: string; status?: string; created_at?: string };
+type MatRow = { id: string; site_name?: string; material_name?: string; item_name?: string; part_name?: string; quantity?: number | string; qty?: number | string; status?: string; request_at?: string; requested_at?: string; created_at?: string };
 type LeaveRow = { id: string; user_name?: string; type?: string; start_date?: string; end_date?: string; days?: number | string; status?: string; created_at?: string };
-type QnaRow = { id: string; title?: string; answer_count?: number; created_at?: string };
+type QnaRow = { id: string; title?: string; answer_count?: number | string; created_at?: string };
 
 export type PendingSnapshot = {
   ready: boolean;
@@ -50,10 +64,16 @@ export type PendingSnapshot = {
   material: MatRow[];
   leave: LeaveRow[];
   qna: QnaRow[];
+  /** 조회에 실패한 테이블 키. 비어 있지 않으면 「모두 처리됨」을 표시하지 않는다. */
+  failed: PendingKey[];
+  /** 마지막 조회 에러 메시지(디버그·안내용, 1줄) */
+  lastError?: string;
+  /** 재시도 요청 중 여부 */
+  retrying?: boolean;
 };
 
 export type PendingRow = {
-  key: "quote" | "material" | "leave" | "qna";
+  key: PendingKey;
   label: string;
   sub: string;
   n: number;
@@ -63,12 +83,15 @@ export type PendingRow = {
 const COLLAPSE_KEY = "lf_admin_pending_collapsed"; // "1" 접힘 · "0" 펼침
 
 // ── 공용 스토어 (위젯 + 사이드바 배지 공유 · 폴링 1개) ──
-const EMPTY: PendingSnapshot = { ready: false, quote: [], material: [], leave: [], qna: [] };
+const EMPTY: PendingSnapshot = { ready: false, quote: [], material: [], leave: [], qna: [], failed: [] };
 let snapshot: PendingSnapshot = EMPTY;
 const listeners = new Set<() => void>();
 let started = false;
 let inflight = false;
+let queuedRetry = false;
 let companyId = "";
+let isAdminUser = false;
+let teamName = "";
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let realtimeTimer: ReturnType<typeof setTimeout> | null = null;
 let channel: any = null;
@@ -78,48 +101,82 @@ function emit() {
   listeners.forEach((fn) => { try { fn(); } catch {} });
 }
 
-const byDesc = (a: any, b: any) => String(b?.created_at || b?.requested_at || "").localeCompare(String(a?.created_at || a?.requested_at || ""));
+const byDesc = (a: any, b: any) => String(b?.created_at || b?.request_at || b?.requested_at || "").localeCompare(String(a?.created_at || a?.request_at || a?.requested_at || ""));
+const errText = (e: any) => (typeof e === "string" ? e : e?.message || e?.details || "조회 실패");
 
-async function fetchPending() {
-  if (inflight) return;
+async function fetchPending(force = false) {
+  if (inflight) { if (force) queuedRetry = true; return; }
   inflight = true;
   try {
     const { data: authData } = await supabase.auth.getSession();
     const session = authData?.session;
     if (!session?.user) return;
     if (!companyId) {
-      const { data: me } = await supabase.from("users").select("company_id").eq("id", session.user.id).single();
+      // role·team 까지 함께 읽는다 — /quote 와 같은 기준(관리자=전체, 팀원=본인 팀)으로 견적을 세기 위해
+      const { data: me } = await supabase.from("users").select("company_id, role, team, super_admin").eq("id", session.user.id).single();
       companyId = me?.company_id || "";
+      isAdminUser = me?.role === "admin" || me?.super_admin === true;
+      teamName = me?.team || "";
     }
     const cid = companyId;
+
+    // 4개 테이블 모두 select("*") — 실제 DB에 없는 컬럼을 이름으로 부르지 않는다.
+    //  · quotes: company_id 컬럼 없음(RLS quotes_auth 가 site_id→sites.company_id 로 격리).
+    //    /quote 의 loadQuotes 와 동일하게 관리자는 status 조건만, 팀원은 team_id 조건.
+    //  · material_requests: company_id + status='신청중' (날짜 컬럼은 request_at — requested_at 없음)
+    //  · leave_requests: company_id + status='pending' (days 컬럼 없음 — 일수는 날짜로 계산)
+    //  · qna: /qna 과 동일하게 전체에서 answer_count=0
+    let quoteQ = supabase.from("quotes").select("*").eq("status", "승인대기").order("created_at", { ascending: false });
+    if (!isAdminUser && teamName) quoteQ = quoteQ.eq("team_id", teamName);
+
     const [qRes, mRes, lRes, nRes] = await Promise.all([
-      supabase.from("quotes").select("id, title, team_id, status, created_at").eq("status", "승인대기").order("created_at", { ascending: false }),
+      quoteQ,
       cid
-        ? supabase.from("material_requests").select("id, site_name, material_name, item_name, quantity, status, requested_at, created_at").eq("company_id", cid).eq("status", "신청중").order("created_at", { ascending: false })
+        ? supabase.from("material_requests").select("*").eq("company_id", cid).eq("status", "신청중").order("created_at", { ascending: false })
         : Promise.resolve({ data: [] as any[], error: null }),
       cid
-        ? supabase.from("leave_requests").select("id, user_name, type, start_date, end_date, days, status, created_at").eq("company_id", cid).eq("status", "pending").order("created_at", { ascending: false })
+        ? supabase.from("leave_requests").select("*").eq("company_id", cid).eq("status", "pending").order("created_at", { ascending: false })
         : Promise.resolve({ data: [] as any[], error: null }),
-      supabase.from("qna").select("id, title, answer_count, created_at").eq("answer_count", 0).order("created_at", { ascending: false }),
+      supabase.from("qna").select("*").eq("answer_count", 0).order("created_at", { ascending: false }),
     ]);
-    if (qRes.error) console.warn("[pending] quotes", qRes.error.message);
-    if (mRes.error) console.warn("[pending] material_requests", mRes.error.message);
-    if (lRes.error) console.warn("[pending] leave_requests", lRes.error.message);
-    if (nRes.error) console.warn("[pending] qna", nRes.error.message);
+
+    // 에러는 숨기지 않는다 — 실패한 키를 모아 위젯에 「일부 조회 실패」로 노출하고, 「모두 처리됨」으로 덮지 않는다.
+    const failed: PendingKey[] = [];
+    const msgs: string[] = [];
+    const collect = (key: PendingKey, res: any) => {
+      if (res?.error) {
+        failed.push(key);
+        msgs.push(`${PENDING_LABEL[key]}: ${errText(res.error)}`);
+        console.warn(`[pending] ${key}`, errText(res.error));
+      }
+    };
+    collect("quote", qRes); collect("material", mRes); collect("leave", lRes); collect("qna", nRes);
 
     // 서버 필터에 더해 한 번 더 상태값을 확인한다 (값이 어긋나면 위젯이 틀린 건수를 보여주지 않도록)
-    const quote = ((qRes.data || []) as QuoteRow[]).filter((r) => r.status === "승인대기").sort(byDesc);
-    const material = ((mRes.data || []) as MatRow[]).filter((r) => r.status === "신청중").sort(byDesc);
-    const leave = ((lRes.data || []) as LeaveRow[]).filter((r) => r.status === "pending").sort(byDesc);
-    const qna = ((nRes.data || []) as QnaRow[]).filter((r) => Number(r.answer_count || 0) === 0).sort(byDesc);
+    const quote = qRes?.error ? [] : ((qRes?.data || []) as QuoteRow[]).filter((r) => r.status === "승인대기").sort(byDesc);
+    const material = mRes?.error ? [] : ((mRes?.data || []) as MatRow[]).filter((r) => r.status === "신청중").sort(byDesc);
+    const leave = lRes?.error ? [] : ((lRes?.data || []) as LeaveRow[]).filter((r) => r.status === "pending").sort(byDesc);
+    const qna = nRes?.error ? [] : ((nRes?.data || []) as QnaRow[]).filter((r) => Number(r.answer_count || 0) === 0).sort(byDesc);
 
-    snapshot = { ready: true, quote, material, leave, qna };
+    snapshot = { ready: true, quote, material, leave, qna, failed, lastError: msgs.length ? msgs.join(" · ") : undefined, retrying: false };
     emit();
-  } catch (e) {
+  } catch (e: any) {
     console.warn("[pending] 조회 실패", e);
+    // 네트워크 예외 등으로 통째로 실패해도 「0건 = 모두 처리됨」으로 보이면 안 된다
+    snapshot = { ready: true, quote: [], material: [], leave: [], qna: [], failed: [...ALL_KEYS], lastError: errText(e), retrying: false };
+    emit();
   } finally {
     inflight = false;
+    if (queuedRetry) { queuedRetry = false; setTimeout(() => fetchPending(), 0); }
   }
+}
+
+/** 위젯 「재시도」 버튼 — 실패한 조회를 즉시 다시 시도 */
+function retryPending() {
+  if (inflight) { queuedRetry = true; return; }
+  snapshot = { ...snapshot, retrying: true };
+  emit();
+  fetchPending(true);
 }
 
 function scheduleRefresh(delay = 400) {
@@ -162,6 +219,8 @@ function stopIfIdle() {
   try { if (channel) supabase.removeChannel(channel); } catch {}
   channel = null;
   companyId = ""; // 다음에 로그인한 계정의 회사로 다시 조회
+  isAdminUser = false;
+  teamName = "";
 }
 
 /** 관리자 미처리 업무 스냅샷 (위젯·사이드바 배지 공용). 마지막 구독자가 떠나면 폴링을 멈춘다. */
@@ -187,21 +246,34 @@ function md(ymd?: string) {
   return `${Number(p[1])}.${Number(p[2])}`;
 }
 
+/** leave_requests 에는 days 컬럼이 없다 — /leave 의 leaveDays 와 같은 규칙으로 날짜에서 계산 */
+export function leaveDayCount(l: LeaveRow): number | null {
+  if (l.type === "반차") return 0.5;
+  const raw = l.days;
+  if (raw !== undefined && raw !== null && raw !== "" && Number.isFinite(Number(raw))) return Number(raw);
+  if (!l.start_date) return null;
+  const s = new Date(l.start_date).getTime();
+  const e = new Date(l.end_date || l.start_date).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e)) return null;
+  return Math.max(1, Math.round((e - s) / 86400000) + 1);
+}
+
 export function buildPendingRows(s: PendingSnapshot): PendingRow[] {
   const rows: PendingRow[] = [];
   if (s.quote.length) {
     const first = s.quote[0];
     const teams = Array.from(new Set(s.quote.map((q) => q.team_id).filter(Boolean)));
     const sub = [
-      `${first.title || "견적서"}${s.quote.length > 1 ? ` 외 ${s.quote.length - 1}건` : ""}`,
+      `${first.title || first.subject || "견적서"}${s.quote.length > 1 ? ` 외 ${s.quote.length - 1}건` : ""}`,
       teams.join("·"),
     ].filter(Boolean).join(" · ");
     rows.push({ key: "quote", label: "견적서 승인 대기", sub, n: s.quote.length, href: "/quote?status=승인대기" });
   }
   if (s.material.length) {
     const first = s.material[0];
-    const nm = first.material_name || first.item_name || "자재";
-    const qty = first.quantity !== undefined && first.quantity !== null && first.quantity !== "" ? ` ×${first.quantity}` : "";
+    const nm = first.material_name || first.item_name || first.part_name || "자재";
+    const rawQty = first.quantity ?? first.qty;
+    const qty = rawQty !== undefined && rawQty !== null && rawQty !== "" ? ` ×${rawQty}` : "";
     const sub = [first.site_name, `${nm}${qty}`].filter(Boolean).join(" · ");
     rows.push({ key: "material", label: "자재 접수·분출 대기", sub, n: s.material.length, href: "/material" });
   }
@@ -210,7 +282,8 @@ export function buildPendingRows(s: PendingSnapshot): PendingRow[] {
     const range = first.start_date
       ? `${md(first.start_date)}${first.end_date && first.end_date !== first.start_date ? ` ~ ${md(first.end_date)}` : ""}`
       : "";
-    const days = first.days ? ` (${first.days}일)` : "";
+    const d = leaveDayCount(first);
+    const days = d !== null ? ` (${d}일)` : "";
     const sub = [`${first.user_name || "팀원"} · ${first.type || "휴가"}${range ? ` ${range}` : ""}${days}`].join("");
     rows.push({ key: "leave", label: "연차/휴가 승인 대기", sub, n: s.leave.length, href: "/leave" });
   }
@@ -239,6 +312,8 @@ export default function AdminPendingWidget() {
   const snap = useAdminPending();
   const rows = useMemo(() => buildPendingRows(snap), [snap]);
   const total = rows.reduce((a, r) => a + r.n, 0);
+  const failed = snap.failed || [];
+  const hasError = failed.length > 0;
 
   const [narrow, setNarrow] = useState<boolean>(narrowNow);
   const [collapsedPref, setCollapsedPref] = useState<boolean | null>(() => {
@@ -261,7 +336,8 @@ export default function AdminPendingWidget() {
     return () => { window.removeEventListener("resize", check); mo.disconnect(); };
   }, []);
 
-  const state: "open" | "collapsed" | "done" = !snap.ready ? "done" : rows.length === 0 ? "done" : collapsed ? "collapsed" : "open";
+  // 조회 실패가 하나라도 있으면 접힘 설정과 무관하게 오류 카드를 펼쳐 보여준다 (「모두 처리됨」 금지)
+  const state: "open" | "collapsed" | "done" | "error" = !snap.ready ? "done" : hasError ? "error" : rows.length === 0 ? "done" : collapsed ? "collapsed" : "open";
 
   // 알림음 토글(AdminAlerts)이 위젯 위로 비켜서도록 위젯의 꼭대기 위치를 CSS 변수로 알려준다
   useEffect(() => {
@@ -281,7 +357,7 @@ export default function AdminPendingWidget() {
       window.removeEventListener("resize", setVar);
       document.documentElement.style.removeProperty("--lf-aw-top");
     };
-  }, [snap.ready, state, narrow, rows.length]);
+  }, [snap.ready, state, narrow, rows.length, failed.length]);
 
   const setCollapsed = (v: boolean) => {
     setCollapsedPref(v);
@@ -291,7 +367,69 @@ export default function AdminPendingWidget() {
   // 첫 조회 전에는 아무것도 그리지 않는다 (0건 '모두 처리됨'이 잠깐 잘못 보이지 않게)
   if (!snap.ready) return null;
 
-  const cls = `aw${narrow ? " aw-narrow" : ""}${state === "open" ? "" : " collapsed-chip"}`;
+  const cls = `aw${narrow ? " aw-narrow" : ""}${state === "open" || state === "error" ? "" : " collapsed-chip"}`;
+
+  if (state === "error") {
+    const failedText = failed.map((k) => PENDING_LABEL[k]).join(" · ");
+    const allFailed = rows.length === 0;
+    return (
+      <div ref={rootRef} className={cls} data-state="error" data-failed={failed.join(",")}>
+        <div className="aw-card aw-card-err" role="alert" aria-live="assertive">
+          <div className="aw-head">
+            <span className="aw-ic aw-ic-err">{WIcon.alert(16)}</span>
+            <div className="aw-tt">
+              <div className="aw-t1">
+                {allFailed ? "미처리 업무" : <>미처리 업무 <span className="num">{total}</span></>}
+              </div>
+              <div className="aw-t2">{failedText} 조회에 실패했어요</div>
+            </div>
+          </div>
+          {rows.length > 0 && (
+            <div className="aw-list">
+              {rows.map((p, idx) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  className="aw-row"
+                  data-key={p.key}
+                  onClick={() => router.push(p.href)}
+                  title={p.label}
+                >
+                  <span className="aw-ric">{RowIcon[p.key](14)}</span>
+                  <span className="aw-rm">
+                    <span className="aw-rl">{p.label}</span>
+                    <span className="aw-rs">{p.sub}</span>
+                  </span>
+                  <span className={`aw-cnt${idx === 0 ? " hot" : ""}`}>{p.n}</span>
+                  <span className="aw-go">{WIcon.chevR(13)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="aw-errbox">
+            <span className="aw-errt">일부 조회 실패</span>
+            <span className="aw-errd">
+              {allFailed ? "대기 건수를 확인하지 못했어요." : `${failedText} 항목이 빠져 있을 수 있어요.`}
+            </span>
+            <button
+              type="button"
+              className="aw-retry"
+              onClick={(e) => { e.stopPropagation(); retryPending(); }}
+              disabled={!!snap.retrying}
+              aria-label="미처리 업무 다시 조회"
+            >
+              {WIcon.refresh(12)} {snap.retrying ? "확인 중" : "재시도"}
+            </button>
+          </div>
+          {snap.lastError && <div className="aw-errm" title={snap.lastError}>{snap.lastError}</div>}
+          <div className="aw-foot">
+            {WIcon.info(11)}
+            <span>조회 실패 항목은 숨기지 않음 · 60초마다 자동 재시도</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (state === "done") {
     return (

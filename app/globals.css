@@ -4761,6 +4761,18 @@ button.d2-kpi:active { background: #FAFBFC; }
 .aw-chip.ca .cl { color: #D1FAE5; }
 .aw-chip.ca .cn { display: none; }
 
+/* 조회 실패 상태 — 「일부 조회 실패」 + 「재시도」 (초록 「✓ 모두 처리됨」 대신) */
+.aw-card-err { border-color: rgba(251, 191, 36, .42); }
+.aw-card-err::before { background: radial-gradient(240px 140px at 92% -16%, rgba(251, 191, 36, .26), transparent 70%); }
+.aw-ic-err { background: rgba(251, 191, 36, .16); border-color: rgba(251, 191, 36, .36); color: #FDE68A; }
+.aw-errbox { display: flex; align-items: center; gap: 8px; margin-top: 2px; padding: 8px 9px; border-radius: 12px; background: rgba(251, 191, 36, .10); border: 1px solid rgba(251, 191, 36, .30); }
+.aw-errt { flex: none; font-size: 11px; font-weight: 800; color: #FDE68A; letter-spacing: -.1px; white-space: nowrap; }
+.aw-errd { flex: 1; min-width: 0; font-size: 10px; font-weight: 600; color: #E3D3B0; line-height: 1.35; }
+.aw-retry { flex: none; min-height: 32px; padding: 0 11px; border-radius: 10px; background: #FDE68A; color: #1F3245; font-size: 11.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; font-family: inherit; border: 0; box-sizing: border-box; }
+.aw-retry:hover { background: #FEF3C7; }
+.aw-retry:disabled { opacity: .6; cursor: default; }
+.aw-errm { margin-top: 6px; font-size: 9.5px; font-weight: 600; color: #93A6B8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'Liberation Mono', ui-monospace, monospace; }
+
 /* 알림음 토글(AdminAlerts) — 위젯 꼭대기 위로 비켜서 겹치지 않게 */
 .lf-alert-sound { position: fixed; right: 14px; bottom: calc(var(--lf-aw-top, 84px) + 12px); z-index: 79; width: 38px; height: 38px; border-radius: 50%; border: 1px solid #e5e7eb; background: #fff; box-shadow: 0 4px 12px rgba(15, 23, 42, .12); cursor: pointer; font-size: 16px; }
 
