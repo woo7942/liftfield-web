@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { leaveDisplayDays } from "@/lib/korean-holidays";
 
 // ── 아이콘 (24 그리드) ───────────────────────────────
 const ico = (d: React.ReactNode, s: number, sw = 2) => (
@@ -246,16 +247,21 @@ function md(ymd?: string) {
   return `${Number(p[1])}.${Number(p[2])}`;
 }
 
-/** leave_requests 에는 days 컬럼이 없다 — /leave 의 leaveDays 와 같은 규칙으로 날짜에서 계산 */
+/**
+ * leave_requests 에는 days 컬럼이 없다 — /leave · /my-leave 와 **같은** lib/korean-holidays.ts 의
+ * calcLeaveDays() 규칙으로 날짜에서 계산한다 (주말·법정공휴일 자동 제외 · 반차 0.5일 · 주말/공휴일 반차 0일).
+ *   · 연차·반차 → 실제 차감 일수 (예: 12.31~1.2 → 신정·토 제외 1일, 1.8~1.11 → 2일)
+ *   · 휴가·병가·경조사·기타 → 연차 미차감이므로 기간 일수
+ */
 export function leaveDayCount(l: LeaveRow): number | null {
-  if (l.type === "반차") return 0.5;
-  const raw = l.days;
-  if (raw !== undefined && raw !== null && raw !== "" && Number.isFinite(Number(raw))) return Number(raw);
   if (!l.start_date) return null;
-  const s = new Date(l.start_date).getTime();
-  const e = new Date(l.end_date || l.start_date).getTime();
-  if (Number.isNaN(s) || Number.isNaN(e)) return null;
-  return Math.max(1, Math.round((e - s) / 86400000) + 1);
+  const d = leaveDisplayDays({
+    type: l.type || "연차",
+    start_date: l.start_date,
+    end_date: l.end_date || l.start_date,
+  });
+  if (d === null) return null;
+  return Math.round(d * 10) / 10;
 }
 
 export function buildPendingRows(s: PendingSnapshot): PendingRow[] {

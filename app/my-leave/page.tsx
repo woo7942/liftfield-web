@@ -1,22 +1,31 @@
 'use client';
 
 /**
- * app/my-leave/page.tsx — 팀원 휴가 신청 (모바일 우선)
+ * app/my-leave/page.tsx — 팀원 휴가 신청 (슬레이트 네이비 리뉴얼 · 달력 클릭 신청)
+ *
  * - 저장: leave_requests (관리자 /leave 화면과 같은 테이블)
  *   컬럼: company_id, user_id, user_name, type, start_date, end_date, reason, status
- * - 잔여 연차: users.annual_leave − 올해 승인된 연차·반차
+ *   (days 컬럼 없음 — 일수는 항상 start_date / end_date / type 으로 계산)
+ * - 잔여 연차: users.annual_leave − 올해 승인된 연차·반차 (calcLeaveDays 기준)
+ * - 법정공휴일(2025~2028)·주말 자동 제외: lib/korean-holidays.ts 공용 헬퍼
  * - 대기 중인 신청만 본인이 취소(삭제) 가능
+ * - /leave · components/admin/AdminPendingWidget 과 같은 calcLeaveDays() 하나만 써서
+ *   화면마다 숫자가 어긋나지 않게 한다.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
-import PageHeader from '@/components/ui/PageHeader';
-import FilterChips from '@/components/ui/FilterChips';
-import UiButton from '@/components/ui/UiButton';
-import UiCard from '@/components/ui/UiCard';
-import { LF, LFH } from '@/lib/ui-tokens';
+import {
+  calcLeaveDays,
+  excludedLabel,
+  holidayOf,
+  holidayShortName,
+  isLeaveDeductType,
+  weekdayName,
+  type KoreanHoliday,
+} from '@/lib/korean-holidays';
 
 interface LeaveRequest {
   id: string; user_id: string; user_name: string; type: string;
@@ -24,53 +33,53 @@ interface LeaveRequest {
   status: 'pending' | 'approved' | 'rejected'; created_at?: string;
 }
 
-const TYPES = ['연차', '휴가', '병가', '경조사', '기타'] as const;
-// 연차에서 차감되는 종류 (휴가를 연차에서 빼려면 '휴가' 추가)
-const DEDUCT = ['연차', '반차'];
-const RED = '#ef4444';
-const TYPE_STYLE: Record<string, { bg: string; fg: string }> = {
-  연차: { bg: '#e7f0ff', fg: '#2f6fed' },
-  반차: { bg: '#f3e8ff', fg: '#8b3fd9' },
-  휴가: { bg: '#e6f7ee', fg: '#12805c' },
+const TYPES: { key: string; sub?: string }[] = [
+  { key: '연차' },
+  { key: '반차', sub: '0.5' },
+  { key: '휴가' },
+  { key: '병가' },
+  { key: '경조사' },
+  { key: '기타' },
+];
+const TYPE_DOT: Record<string, string> = {
+  연차: '#2B4257', 반차: '#7C5AA6', 휴가: '#12805C', 병가: '#D9630B', 경조사: '#C2570C', 기타: '#64748B',
 };
-const typeStyle = (t: string) => TYPE_STYLE[t] || { bg: '#fff1e6', fg: '#d9630b' };
-const STATUS: Record<string, { label: string; bg: string; fg: string }> = {
-  pending:  { label: '승인 대기', bg: '#fff7e6', fg: '#b45309' },
-  approved: { label: '승인',     bg: '#e6f7ee', fg: '#12805c' },
-  rejected: { label: '거절',     bg: '#fdecec', fg: RED },
-};
+const STATUS_LABEL: Record<string, string> = { pending: '승인 대기', approved: '승인', rejected: '거절' };
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const ymd = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+const todayStr = () => { const d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
 const endOf = (l: { start_date: string; end_date: string }) => l.end_date || l.start_date;
-function daysOf(type: string, s: string, e: string) {
-  if (type === '반차') return 0.5;
-  const a = new Date(s), b = new Date(e || s);
-  if (isNaN(a.getTime()) || isNaN(b.getTime())) return 0;
-  return Math.max(1, Math.round((b.getTime() - a.getTime()) / 86400000) + 1);
-}
-const fmt = (ds: string) => { const d = new Date(ds); return isNaN(d.getTime()) ? ds : `${d.getMonth() + 1}.${d.getDate()} (${WEEK[d.getDay()]})`; };
+/** 9.5 → '9.5', 3 → '3' */
+const num = (x: number) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 10) / 10));
+const md = (ds: string) => `${Number(ds.slice(5, 7))}.${Number(ds.slice(8, 10))}`;
+const fmtDate = (ds: string) => `${md(ds)} (${weekdayName(ds)})`;
+const fmtRange = (s: string, e: string) => (s === e ? fmtDate(s) : `${fmtDate(s)} ~ ${fmtDate(e)}`);
+
+type CalCell = { ds: string; d: number; dow: number; out: boolean; holiday: KoreanHoliday | null; isToday: boolean };
 
 export default function MyLeavePage() {
   const router = useRouter();
   const [me, setMe] = useState<{ uid: string; name: string; companyId: string; team: string; annual: number } | null>(null);
   const [list, setList] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sheet, setSheet] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
 
-  // 폼
+  // ─── 달력 클릭 신청 폼 ───
   const [type, setType] = useState<string>('연차');
-  const [start, setStart] = useState(todayStr());
-  const [end, setEnd] = useState(todayStr());
+  const [start, setStart] = useState<string | null>(null);
+  const [end, setEnd] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const now = new Date();
+  const [cal, setCal] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 });
 
   // ─── 인증 ───
   // 다른 페이지(members 등)와 같은 방식: onAuthStateChange 로 세션 복원을 기다린 뒤 판단
-  // (getSession 을 바로 부르면 새로고침 직후 세션이 아직 없어서 로그인으로 튕기는 경우가 있음)
-  const [loadErr, setLoadErr] = useState('');
   useEffect(() => {
     let done = false;
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
@@ -106,41 +115,89 @@ export default function MyLeavePage() {
     setLoading(false);
   };
 
-  // ─── 계산 ───
+  // ─── 계산 (모두 calcLeaveDays 기준) ───
   const year = new Date().getFullYear();
   const today = todayStr();
-  const usedYear = useMemo(() => list
-    .filter(l => l.status === 'approved' && DEDUCT.includes(l.type) && (l.start_date || '').startsWith(String(year)))
-    .reduce((a, l) => a + daysOf(l.type, l.start_date, endOf(l)), 0), [list, year]);
-  const pendingDays = useMemo(() => list
-    .filter(l => l.status === 'pending' && DEDUCT.includes(l.type))
-    .reduce((a, l) => a + daysOf(l.type, l.start_date, endOf(l)), 0), [list]);
+  const usedYear = useMemo(() => Math.round(list
+    .filter(l => l.status === 'approved' && isLeaveDeductType(l.type) && (l.start_date || '').startsWith(String(year)))
+    .reduce((a, l) => a + calcLeaveDays(l.type, l.start_date, endOf(l)).deductedDays, 0) * 10) / 10, [list, year]);
+  const pendingDays = useMemo(() => Math.round(list
+    .filter(l => l.status === 'pending' && isLeaveDeductType(l.type))
+    .reduce((a, l) => a + calcLeaveDays(l.type, l.start_date, endOf(l)).deductedDays, 0) * 10) / 10, [list]);
   const annual = me?.annual ?? 15;
-  const left = annual - usedYear;
+  const left = Math.round((annual - usedYear) * 10) / 10;
   const usedP = annual ? Math.min(100, (usedYear / annual) * 100) : 0;
   const pendP = annual ? Math.min(100 - usedP, (pendingDays / annual) * 100) : 0;
 
-  const effEnd = end;
-  const reqDays = daysOf(type, start, effEnd);
-  const countsLeave = DEDUCT.includes(type);
-  const overlap = list.find(l => l.status !== 'rejected' && l.start_date <= effEnd && endOf(l) >= start);
+  const isHalf = type === '반차';
+  const hasStart = !!start;
+  const effEnd = end || start || '';
+  const calc = hasStart && start ? calcLeaveDays(type, start, effEnd) : null;
+  const wcodes = calc ? calc.warnings.map(w => w.code) : [];
+  const halfBad = isHalf && (wcodes.includes('HALF_DAY_ON_HOLIDAY') || wcodes.includes('HALF_DAY_ON_WEEKEND'));
+  const allExcluded = !!calc && wcodes.includes('ALL_EXCLUDED');
+  const needEnd = hasStart && !isHalf && !end;
+  const countsLeave = isLeaveDeductType(type);
+  const reqDays = calc ? calc.deductedDays : 0;
+  const afterLeft = Math.round((left - pendingDays - reqDays) * 10) / 10;
+  const blocked = !hasStart || needEnd || halfBad || allExcluded;
 
-  const upcoming = list.filter(l => l.status !== 'rejected' && endOf(l) >= today).sort((a, b) => a.start_date.localeCompare(b.start_date));
-  const past = list.filter(l => !(l.status !== 'rejected' && endOf(l) >= today));
+  const upcoming = list
+    .filter(l => l.status !== 'rejected' && endOf(l) >= today)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const past = list
+    .filter(l => !(l.status !== 'rejected' && endOf(l) >= today))
+    .sort((a, b) => b.start_date.localeCompare(a.start_date));
 
-  const openSheet = () => {
-    setType('연차'); setStart(todayStr()); setEnd(todayStr()); setReason(''); setErr(''); setSheet(true);
-  };
+  // ─── 달력 셀 ───
+  const calCells = useMemo<CalCell[]>(() => {
+    const first = new Date(cal.y, cal.m - 1, 1);
+    const lead = first.getDay();
+    const lastDate = new Date(cal.y, cal.m, 0).getDate();
+    const total = lead + lastDate <= 35 ? 35 : 42;
+    const cells: CalCell[] = [];
+    for (let i = 0; i < total; i++) {
+      const dt = new Date(cal.y, cal.m - 1, 1 - lead + i);
+      const ds = ymd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+      cells.push({
+        ds, d: dt.getDate(), dow: dt.getDay(),
+        out: dt.getFullYear() !== cal.y || dt.getMonth() !== cal.m - 1,
+        holiday: holidayOf(ds), isToday: ds === today,
+      });
+    }
+    return cells;
+  }, [cal, today]);
+
+  const moveCal = (n: number) => setCal(c => { const d = new Date(c.y, c.m - 1 + n, 1); return { y: d.getFullYear(), m: d.getMonth() + 1 }; });
+  const goToday = () => { const d = new Date(); setCal({ y: d.getFullYear(), m: d.getMonth() + 1 }); };
+
+  /** 셀 탭: 시작일 → 종료일 순으로 기간 선택. 반차는 하루만. */
+  function onDayClick(ds: string) {
+    setErr(''); setNotice('');
+    if (isHalf) { setStart(ds); setEnd(ds); return; }
+    if (!start || (start && end)) { setStart(ds); setEnd(null); return; }
+    if (ds < start) { setStart(ds); setEnd(null); return; }
+    setEnd(ds);
+  }
+  function changeType(t: string) {
+    setErr(''); setNotice('');
+    setType(t);
+    if (t === '반차' && start) setEnd(start);
+  }
 
   // ─── 신청 ───
   async function submit() {
-    if (!me) return;
-    setErr('');
-    if (!start) { setErr('날짜를 선택해 주세요'); return; }
-    if (effEnd < start) { setErr('종료일이 시작일보다 빨라요'); return; }
-    if (overlap) { setErr(`이미 ${fmt(overlap.start_date)} 신청 건과 기간이 겹쳐요`); return; }
-    if (countsLeave && left - pendingDays - reqDays < 0 &&
-        !confirm(`잔여 연차보다 많아요 (신청 후 ${left - pendingDays - reqDays}일). 그래도 신청할까요?`)) return;
+    if (!me || !start) return;
+    setErr(''); setNotice('');
+    const s = start;
+    const e = end || start;
+    if (e < s) { setErr('종료일이 시작일보다 빨라요'); return; }
+    if (halfBad) { setErr('반차는 평일(월~금)에만 신청할 수 있어요'); return; }
+    if (allExcluded) { setErr('선택한 기간에 차감되는 평일이 없어요'); return; }
+    const overlap = list.find(l => l.status !== 'rejected' && l.start_date <= e && endOf(l) >= s);
+    if (overlap) { setErr(`이미 ${fmtDate(overlap.start_date)} 신청 건과 기간이 겹쳐요`); return; }
+    if (countsLeave && afterLeft < 0 &&
+        !confirm(`잔여 연차보다 많아요 (신청 후 ${afterLeft}일). 그래도 신청할까요?`)) return;
 
     setSaving(true);
     try {
@@ -150,14 +207,18 @@ export default function MyLeavePage() {
         user_id: me.uid,
         user_name: me.name,
         type,
-        start_date: start,
-        end_date: effEnd,
+        start_date: s,
+        end_date: e,
         reason: fullReason,
         status: 'pending',
       }).select().single();
       if (error) throw error;
       setList(prev => [data as LeaveRequest, ...prev]);
-      setSheet(false);
+      setNotice(`${fmtRange(s, e)} ${type} 신청을 보냈어요 — 관리자 승인을 기다려요`);
+      setStart(null); setEnd(null); setReason('');
+      setTimeout(() => {
+        try { document.getElementById('lm-sum')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+      }, 50);
     } catch (e: any) {
       setErr('신청 실패: ' + (e?.message || e));
     } finally {
@@ -168,169 +229,379 @@ export default function MyLeavePage() {
   // ─── 취소 (대기 중만) ───
   async function cancel(l: LeaveRequest) {
     if (l.status !== 'pending') return;
-    if (!confirm(`${fmt(l.start_date)} ${l.type} 신청을 취소할까요?`)) return;
+    if (!confirm(`${fmtDate(l.start_date)} ${l.type} 신청을 취소할까요?`)) return;
     const { error } = await supabase.from('leave_requests').delete().eq('id', l.id).eq('user_id', me!.uid);
     if (error) { alert('취소 실패: ' + error.message); return; }
     setList(prev => prev.filter(x => x.id !== l.id));
   }
 
   if (loading) return (
-    <div style={{ minHeight: '100vh', background: LF.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: LF.muted }}>
+    <div className="lm" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B' }}>
       로딩 중...<TabBar active="myleave" />
     </div>
   );
 
-  // ─── UI 조각 ───
-  const sub: React.CSSProperties = { fontSize: 12, color: LF.faint };
-  const chip = (t: string) => { const s = typeStyle(t); return <span style={{ fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: s.bg, color: s.fg }}>{t}</span>; };
-  const statusChip = (st: string) => { const s = STATUS[st] || STATUS.pending; return <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 8px', borderRadius: 6, background: s.bg, color: s.fg, whiteSpace: 'nowrap' }}>{s.label}</span>; };
-  const row = (l: LeaveRequest) => (
-    <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderTop: `1px solid ${LF.border}` }}>
-      <div style={{ width: 46, textAlign: 'center', flexShrink: 0 }}>
-        <div style={{ fontSize: 11, color: LF.faint }}>{Number(l.start_date.slice(5, 7))}월</div>
-        <div style={{ fontSize: 19, fontWeight: 800, lineHeight: 1.1, color: LF.text }}>{Number(l.start_date.slice(8, 10))}</div>
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {chip(l.type)}
-          <span style={{ fontSize: 13, fontWeight: 700, color: LF.text }}>
-            {endOf(l) !== l.start_date ? `${fmt(l.start_date)} ~ ${fmt(endOf(l))}` : fmt(l.start_date)}
-          </span>
+  // ─── 목록 행 ───
+  const row = (l: LeaveRequest) => {
+    const s = l.start_date; const e = endOf(l);
+    const r = calcLeaveDays(l.type, s, e);
+    const ex = excludedLabel(r);
+    const nodes: React.ReactNode[] = [];
+    if (l.status === 'rejected') {
+      nodes.push(<Fragment key="d">{num(r.countsLeave ? r.deductedDays : r.totalDays)}일 · 거절됨</Fragment>);
+    } else if (!r.countsLeave) {
+      nodes.push(<Fragment key="d">기간 {r.totalDays}일 · 연차 미차감</Fragment>);
+    } else if (l.type === '반차' && r.deductedDays === 0.5) {
+      nodes.push(<Fragment key="d">반차 <b>0.5일</b></Fragment>);
+    } else {
+      nodes.push(<Fragment key="d">실제 차감 <b>{num(r.deductedDays)}일</b></Fragment>);
+    }
+    if (ex) nodes.push(<span key="ex" className="ex">{ex} 제외</span>);
+    if (l.reason) nodes.push(<Fragment key="rs">{l.reason}</Fragment>);
+    return (
+      <div key={l.id} className="lm-row">
+        <div className="lm-date"><em>{Number(s.slice(5, 7))}월</em><b>{Number(s.slice(8, 10))}</b></div>
+        <div className="lm-rowmain">
+          <div className="lm-rowtop">
+            <span className={`lm-chip ${l.type}`}>{l.type}</span>
+            <span className="lm-range">{fmtRange(s, e)}</span>
+          </div>
+          <div className="lm-sub">
+            {nodes.map((n, i) => <Fragment key={i}>{i > 0 && ' · '}{n}</Fragment>)}
+          </div>
         </div>
-        <div style={{ ...sub, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {daysOf(l.type, l.start_date, endOf(l))}일{l.reason ? ` · ${l.reason}` : ''}
+        <div className="lm-rowright">
+          <span className={`lm-chip ${l.status}`}>{STATUS_LABEL[l.status] || l.status}</span>
+          {l.status === 'pending' && (
+            <button type="button" className="lm-cancel" onClick={() => cancel(l)}>취소</button>
+          )}
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-        {statusChip(l.status)}
-        {l.status === 'pending' && (
-          <button onClick={() => cancel(l)} style={{ background: 'none', border: 'none', color: LF.faint, fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: 0 }}>취소</button>
-        )}
-      </div>
-    </div>
-  );
-  const input: React.CSSProperties = {
-    width: '100%', height: 44, borderRadius: 12, border: `1px solid ${LF.border}`, padding: '0 12px',
-    fontSize: 15, color: LF.text, background: LF.surface, outline: 'none', boxSizing: 'border-box',
+    );
   };
-  const label: React.CSSProperties = { fontSize: 12.5, fontWeight: 700, color: LF.muted, marginBottom: 6, display: 'block' };
+
+  // ─── 요약 카드 ───
+  const withBold = (text: string, part: string) => {
+    const i = text.indexOf(part);
+    if (i < 0) return <>{text}</>;
+    return <>{text.slice(0, i)}<b>{part}</b>{text.slice(i + part.length)}</>;
+  };
+
+  const sumState = !calc ? 'empty' : needEnd ? 'start' : halfBad ? 'half-bad' : allExcluded ? 'all-excluded' : 'ready';
+
+  const renderSummary = () => {
+    // 0) 날짜 선택 전
+    if (!calc || !start) {
+      return (
+        <>
+          <div className="lm-sumtop">
+            <span className="lm-sumrange">날짜를 선택해 주세요</span>
+            <span className="lm-sumcount">{type}{isHalf ? ' 0.5일' : ''}</span>
+          </div>
+          <div className="lm-breaks"><span className="lm-brk wk">달력에서 날짜를 눌러 시작일을 골라 주세요</span></div>
+          <div className="lm-sumsent">주말·법정공휴일은 자동으로 제외돼요. <b>연차</b>는 평일만 차감되고, <b>반차</b>는 평일 하루 0.5일이에요.</div>
+          <div className="lm-sumrow">
+            <div><div className="lm-sumlab">실제 차감</div><div className="lm-sumbig"><b>0</b><span>일</span></div></div>
+            <div className="lm-sumleft"><span>승인 후 남은 연차</span><b>{num(left - pendingDays)}일</b></div>
+          </div>
+          {notice && <div className="lm-notice" role="status">✓ {notice}</div>}
+          {err && <div className="lm-err" role="alert">{err}</div>}
+          <button type="button" className="lm-btn off" disabled>날짜를 선택하세요</button>
+        </>
+      );
+    }
+
+    // 1) 시작일만 선택 (종료일 대기)
+    if (needEnd) {
+      const startIsExcluded = isWeekendOrHoliday(start);
+      return (
+        <>
+          <div className="lm-sumtop">
+            <span className="lm-sumrange">{fmtDate(start)} ~ …</span>
+            <span className="lm-sumcount">시작일 선택됨</span>
+          </div>
+          <div className="lm-breaks">
+            <span className="lm-brk wk">종료일을 누르면 기간이 완성돼요</span>
+            {startIsExcluded && <span className={`lm-brk ${holidayOf(start) ? 'hol' : 'wk'}`}>{holidayOf(start)?.name || `${weekdayName(start)}요일`} · 차감 제외</span>}
+          </div>
+          <div className="lm-sumsent">시작일 <b>{fmtDate(start)}</b>을 골랐어요. 달력에서 <b>종료일</b>을 눌러 주세요.</div>
+          <div className="lm-sumrow">
+            <div><div className="lm-sumlab">실제 차감</div><div className="lm-sumbig"><b>{num(calc.deductedDays)}</b><span>일</span></div></div>
+            <div className="lm-sumleft"><span>승인 후 남은 연차</span><b>{num(afterLeft)}일</b></div>
+          </div>
+          <button type="button" className="lm-btn off" disabled>종료일을 선택하세요</button>
+        </>
+      );
+    }
+
+    // 2) 반차 — 주말·공휴일 선택 불가
+    if (halfBad) {
+      const isHol = wcodes.includes('HALF_DAY_ON_HOLIDAY');
+      const h = holidayOf(start);
+      return (
+        <>
+          <div className="lm-sumtop">
+            <span className="lm-sumrange">{isHol && h ? `${fmtDate(start)} · ${h.name}` : fmtDate(start)}</span>
+            <span className="lm-sumcount">반차 0.5일</span>
+          </div>
+          <div className="lm-breaks">
+            {isHol && h
+              ? <span className="lm-brk hol">{h.name} · 공휴일 {md(start)}</span>
+              : <span className="lm-brk wk">주말 · {weekdayName(start)} {md(start)}</span>}
+          </div>
+          <div className="lm-warnbox">
+            <span className="ic">⚠</span>
+            <div>
+              {isHol && h
+                ? <><b>{h.name}</b>은(는) 공휴일이라 반차를 쓸 수 없어요</>
+                : <><b>{weekdayName(start)}요일</b>은 주말이라 반차를 쓸 수 없어요</>}
+              <small>{isHol ? '다른 평일을 선택하세요. 공휴일은 연차 차감에서도 자동 제외됩니다.' : '반차는 평일(월~금)에만 신청할 수 있어요. 평일을 선택하세요.'}</small>
+            </div>
+          </div>
+          <div className="lm-sumrow">
+            <div><div className="lm-sumlab">실제 차감</div><div className="lm-sumbig" style={{ color: '#92400E' }}><b>0</b><span>일</span></div></div>
+            <div className="lm-sumleft"><span>승인 후 남은 연차 (변동 없음)</span><b>{num(left - pendingDays)}일</b></div>
+          </div>
+          <button type="button" className="lm-btn off" disabled>평일을 선택해 주세요</button>
+        </>
+      );
+    }
+
+    // 3) 기간 선택 완료 (차감 0일 ALL_EXCLUDED 포함)
+    const exW = calc.excludedWeekends;
+    const exH = calc.excludedHolidays;
+    const brks: React.ReactNode[] = [];
+    if (isHalf) {
+      brks.push(<span key="half" className="lm-brk wk">반차 0.5일 · 평일</span>);
+    } else {
+      exH.forEach((h) => brks.push(
+        <span key={`h-${h.date}`} className="lm-brk hol">{holidayShortName(h.date)} {md(h.date)} 제외</span>
+      ));
+      if (exW.length) {
+        const wds = exW.map(x => `${weekdayName(x)} ${md(x)}`).join(' · ');
+        brks.push(<span key="wk" className="lm-brk wk">주말 {exW.length}일 제외 · {wds}</span>);
+      }
+      if (!brks.length) brks.push(<span key="none" className="lm-brk wk">주말·공휴일 없음 — 평일만</span>);
+    }
+    const sent: React.ReactNode = isHalf
+      ? <>반차 <b>0.5일</b> — 선택한 <b>{fmtDate(start)}</b> 평일 1일</>
+      : withBold(calc.summary, `실제 차감 ${num(calc.deductedDays)}일`);
+    const noData = wcodes.includes('NO_HOLIDAY_DATA');
+    return (
+      <>
+        <div className="lm-sumtop">
+          <span className="lm-sumrange">{fmtRange(start, effEnd)}</span>
+          <span className="lm-sumcount">선택 {calc.totalDays}일</span>
+        </div>
+        <div className="lm-breaks">{brks}</div>
+        {allExcluded && (
+          <div className="lm-warnbox">
+            <span className="ic">⚠</span>
+            <div>선택한 기간에 <b>차감되는 평일이 없어요</b><small>주말·공휴일만 골랐습니다. 날짜를 다시 선택해 주세요.</small></div>
+          </div>
+        )}
+        {!allExcluded && noData && (
+          <div className="lm-warnbox">
+            <span className="ic">⚠</span>
+            <div>{calc.warnings.find(w => w.code === 'NO_HOLIDAY_DATA')?.message}</div>
+          </div>
+        )}
+        <div className="lm-sumsent">{sent}</div>
+        <div className="lm-sumrow">
+          <div><div className="lm-sumlab">실제 차감</div><div className="lm-sumbig"><b>{num(calc.deductedDays)}</b><span>일</span></div></div>
+          <div className="lm-sumleft">
+            <span>승인 후 남은 연차</span>
+            <b style={{ color: countsLeave && afterLeft < 0 ? '#DC2626' : undefined }}>{num(afterLeft)}일</b>
+          </div>
+        </div>
+        {notice && <div className="lm-notice" role="status">✓ {notice}</div>}
+        {err && <div className="lm-err" role="alert">{err}</div>}
+        <button type="button" className={`lm-btn${allExcluded ? ' off' : ''}`} disabled={blocked || saving} onClick={submit}>
+          {saving ? '신청 중...' : allExcluded ? '날짜를 다시 선택하세요' : '휴가 신청하기'}
+        </button>
+      </>
+    );
+  };
 
   return (
-    <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
-      <PageHeader
-        maxWidth={560}
-        eyebrow={`${me?.name || ''}${me?.team ? ` · ${me.team}` : ''}`}
-        title="휴가 신청"
-      />
+    <div className="lm">
+      <header className="lm-head">
+        <div className="lm-headin">
+          <div style={{ minWidth: 0 }}>
+            <div className="lm-eyebrow">{me?.name || ''}{me?.team ? ` · ${me.team}` : ''}</div>
+            <div className="lm-h1">휴가 신청</div>
+          </div>
+        </div>
+      </header>
+
       {loadErr && (
-        <div style={{ margin: '16px 16px 0', padding: '12px 14px', borderRadius: 12, background: '#fdecec', color: RED, fontSize: 13, fontWeight: 600 }}>
-          {loadErr}
+        <div style={{ maxWidth: 712, margin: '12px auto 0', padding: '0 16px' }}>
+          <div style={{ padding: '12px 14px', borderRadius: 12, background: '#FDECEC', color: '#DC2626', fontSize: 13, fontWeight: 600 }}>{loadErr}</div>
         </div>
       )}
 
-      <div style={{ maxWidth: 560, margin: '0 auto', padding: '14px 16px 0', display: 'grid', gap: 12 }}>
-        {/* 잔여 연차 */}
-        <UiCard padding={18} style={{ background: `linear-gradient(135deg, ${LFH.accentDeep} 0%, ${LFH.accent} 100%)`, border: 'none', color: '#fff' }}>
-          <div style={{ fontSize: 12.5, opacity: 0.85, fontWeight: 600 }}>{year}년 남은 연차</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 4 }}>
-            <span style={{ fontSize: 38, fontWeight: 800, letterSpacing: -1 }}>{left}</span>
-            <span style={{ fontSize: 15, opacity: 0.85, fontWeight: 600 }}>/ {annual}일</span>
-          </div>
-          <div style={{ height: 8, borderRadius: 4, background: 'rgba(255,255,255,.25)', overflow: 'hidden', display: 'flex', margin: '12px 0 8px' }}>
-            <div style={{ width: `${usedP}%`, background: '#fff' }} />
-            <div style={{ width: `${pendP}%`, background: 'rgba(255,255,255,.55)' }} />
-          </div>
-          <div style={{ display: 'flex', gap: 14, fontSize: 12.5, opacity: 0.9 }}>
-            <span>사용 {usedYear}일</span>
-            {pendingDays > 0 && <span>승인 대기 {pendingDays}일</span>}
-          </div>
-        </UiCard>
-
-        {/* 신청 버튼 */}
-        <UiButton variant="primary" size="lg" fullWidth onClick={openSheet}
-          style={{ height: 50, fontSize: 15.5, boxShadow: '0 4px 12px rgba(37,99,235,0.22)' }}>
-          + 휴가 신청하기
-        </UiButton>
-
-        {/* 예정 */}
-        <UiCard>
-          <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <b style={{ fontSize: 15 }}>예정·대기</b><span style={sub}>{upcoming.length}건</span>
-          </div>
-          {upcoming.length ? upcoming.map(row) : (
-            <div style={{ padding: '24px 16px 28px', textAlign: 'center', color: LF.faint, fontSize: 13, borderTop: `1px solid ${LF.border}` }}>예정된 휴가가 없어요</div>
-          )}
-        </UiCard>
-
-        {/* 지난 내역 */}
-        {past.length > 0 && (
-          <UiCard>
-            <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <b style={{ fontSize: 15 }}>지난 내역</b><span style={sub}>{past.length}건</span>
+      <main className="lm-main">
+        {/* 히어로 — 슬레이트 네이비 */}
+        <section className="lm-hero sn-hero">
+          <div className="lm-hmain">
+            <div className="lm-hk">{year}년 남은 연차 <span className="sn-hchip" style={{ marginLeft: 'auto' }}>주말·공휴일 자동 제외</span></div>
+            <div className="lm-hbig"><b>{num(left)}</b><span>/ {num(annual)}일</span></div>
+            <div className="lm-hbar"><i className="u" style={{ width: `${usedP.toFixed(1)}%` }} /><i className="p" style={{ width: `${pendP.toFixed(1)}%` }} /></div>
+            <div className="lm-hleg">
+              <span><i className="du" />사용 {num(usedYear)}일</span>
+              <span><i className="dp" />승인 대기 {num(pendingDays)}일</span>
+              <span><i className="dt" />총 {num(annual)}일</span>
             </div>
-            {past.slice(0, 30).map(row)}
-          </UiCard>
-        )}
-      </div>
+          </div>
+          <div className="lm-htiles">
+            <div className="sn-htile"><span>사용</span><b>{num(usedYear)}<small>일</small></b></div>
+            <div className="sn-htile"><span>대기</span><b>{num(pendingDays)}<small>일</small></b></div>
+            <div className="sn-htile"><span>총 연차</span><b>{num(annual)}<small>일</small></b></div>
+          </div>
+        </section>
 
-      {/* 신청 시트 */}
-      {sheet && <div onClick={() => !saving && setSheet(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.4)', zIndex: 60 }} />}
-      <div style={{
-        position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 61,
-        transform: sheet ? 'translateY(0)' : 'translateY(105%)', transition: 'transform .22s ease',
-        background: '#fff', borderRadius: '22px 22px 0 0', boxShadow: '0 -10px 30px rgba(15,23,42,.18)',
-        maxHeight: '92vh', overflowY: 'auto',
-      }}>
-        <div style={{ maxWidth: 560, margin: '0 auto', padding: '10px 20px calc(20px + env(safe-area-inset-bottom))' }}>
-          <div style={{ width: 40, height: 4, borderRadius: 2, background: LF.border, margin: '0 auto 14px' }} />
-          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 16 }}>휴가 신청</div>
-
-          <span style={label}>종류</span>
-          <FilterChips
-            ariaLabel="휴가 종류"
-            value={type}
-            onChange={setType}
-            options={TYPES.map(t => ({ key: t, label: t, dot: typeStyle(t).fg }))}
-            style={{ marginBottom: 16 }}
-          />
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
-              <div><span style={label}>시작일</span>
-                <input type="date" value={start} onChange={e => { setStart(e.target.value); if (end < e.target.value) setEnd(e.target.value); }} style={input} /></div>
-              <div><span style={label}>종료일</span>
-                <input type="date" value={end} min={start} onChange={e => setEnd(e.target.value)} style={input} /></div>
+        {/* 달력 클릭 신청 */}
+        <section className="lm-card lm-cal" aria-label="휴가 달력">
+          <div className="lm-calhead">
+            <button type="button" className="lm-nav" aria-label="이전 달" onClick={() => moveCal(-1)}>‹</button>
+            <div className="lm-month">{cal.y}년 {cal.m}월</div>
+            <button type="button" className="lm-nav" aria-label="다음 달" onClick={() => moveCal(1)}>›</button>
+            <button type="button" className="lm-todaybtn" onClick={goToday}>오늘</button>
+            <span className="lm-calnote"><i />법정공휴일</span>
           </div>
 
-          <span style={label}>사유 <span style={{ color: LF.faint, fontWeight: 500 }}>(선택)</span></span>
-          <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} placeholder="예: 개인 사정, 병원 진료"
-            style={{ ...input, height: 'auto', padding: '10px 12px', resize: 'none', fontFamily: 'inherit', marginBottom: 14 }} />
+          <div className="lm-types" role="tablist" aria-label="휴가 종류">
+            {TYPES.map(t => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={type === t.key}
+                className={`lm-type${type === t.key ? ' on' : ''}`}
+                onClick={() => changeType(t.key)}
+              >
+                <i style={{ background: TYPE_DOT[t.key] }} />{t.key}{t.sub && <small>{t.sub}</small>}
+              </button>
+            ))}
+          </div>
 
-          {/* 요약 */}
-          <div style={{ background: LF.bg, borderRadius: 12, padding: '12px 14px', fontSize: 13.5, color: LF.textSoft, marginBottom: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>신청 일수</span><b style={{ color: LF.text }}>{reqDays}일</b>
-            </div>
-            {countsLeave && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                <span>승인 후 남는 연차</span>
-                <b style={{ color: left - pendingDays - reqDays < 0 ? RED : LF.text }}>{left - pendingDays - reqDays}일</b>
-              </div>
+          <div className="lm-hint">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" />
+            </svg>
+            날짜를 두 번 누르면 기간이 선택돼요 — <b>시작일 → 종료일</b>
+          </div>
+
+          <div className="lm-grid" role="grid" aria-label={`${cal.y}년 ${cal.m}월`}>
+            {WEEK.map((w, i) => (
+              <div key={w} className={`lm-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>{w}</div>
+            ))}
+            {calCells.map((c) => {
+              const cls = ['lm-cell'];
+              const isWk = c.dow === 0 || c.dow === 6;
+              if (c.dow === 0) cls.push('sun');
+              if (c.dow === 6) cls.push('sat');
+              if (isWk) cls.push('wk');
+              if (c.holiday) cls.push('hol');
+              if (c.out) cls.push('out');
+              if (c.isToday) cls.push('today');
+
+              const rangeEnd = end || start;
+              const inRange = hasStart && !!start && !!rangeEnd && start <= c.ds && c.ds <= rangeEnd;
+              const nonWork = !!c.holiday || isWk;
+              let excluded = false;
+              let bad = false;
+              if (inRange) {
+                if (isHalf) {
+                  if (nonWork) bad = true;
+                  else cls.push('sel', 'start', 'end');
+                } else if (nonWork) {
+                  excluded = true;
+                  cls.push('excl');
+                } else {
+                  cls.push('sel');
+                  if (c.ds === start) cls.push('start');
+                  if (c.ds === end) cls.push('end');
+                }
+              }
+              if (bad) cls.push('bad');
+
+              const inner: React.ReactNode[] = [<div key="dn" className="lm-dn">{c.d}</div>];
+              const hlName = c.holiday ? holidayShortName(c.ds) : '';
+              if (inRange && !excluded && !bad && !isHalf && end && end !== start) {
+                inner.push(<div key="ol" className="lm-ol">차감</div>);
+              } else if (inRange && needEnd && c.ds === start) {
+                inner.push(<div key="ol" className="lm-ol">시작</div>);
+              } else if (inRange && bad) {
+                if (hlName) inner.push(<div key="hl" className="lm-hl">{hlName}</div>);
+                inner.push(<div key="badc" className="lm-badc">불가</div>);
+              } else if (inRange && excluded) {
+                if (hlName) inner.push(<div key="hl" className="lm-hl">{hlName}</div>);
+                inner.push(<div key="exb" className="lm-exb">제외</div>);
+              } else if (c.isToday && !c.out) {
+                inner.push(<div key="ol" className="lm-ol">오늘</div>);
+              } else if (hlName) {
+                inner.push(<div key="hl" className="lm-hl">{hlName}</div>);
+              }
+
+              const aria = `${c.d}일${c.holiday ? ` ${c.holiday.name}` : ''}${inRange ? ' 선택됨' : ''}`;
+              return (
+                <button
+                  key={c.ds}
+                  type="button"
+                  className={cls.join(' ')}
+                  data-d={c.ds}
+                  aria-label={aria}
+                  aria-pressed={inRange}
+                  onClick={() => onDayClick(c.ds)}
+                >
+                  {inner}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lm-legend">
+            <span><i className="lg-pick" />차감일</span>
+            <span><i className="lg-ex" />주말·공휴일 제외</span>
+            <span><i className="lg-hol" />빨간 날 = 법정공휴일(대체공휴일·선거일 포함)</span>
+          </div>
+
+          <div className="lm-reason">
+            <label className="lm-lbl" htmlFor="lm-reason-input">사유 <span style={{ fontWeight: 500, color: '#94A3B8' }}>(선택)</span></label>
+            <input id="lm-reason-input" className="lm-input" placeholder="예: 개인 사정, 병원 진료"
+              value={reason} onChange={e => setReason(e.target.value)} />
+          </div>
+        </section>
+
+        <div className="lm-side">
+          <section className="lm-sum" id="lm-sum" aria-label="실시간 차감 요약" data-state={sumState} data-deducted={calc ? calc.deductedDays : 0} data-total={calc ? calc.totalDays : 0}>
+            {hasStart && !saving && (
+              <button type="button" className="lm-clear" aria-label="선택한 날짜 지우기" onClick={() => { setStart(null); setEnd(null); setErr(''); setNotice(''); }}>지우기</button>
             )}
-            {!countsLeave && <div style={{ ...sub, marginTop: 4 }}>{type}는 연차에서 차감되지 않아요</div>}
-          </div>
+            {renderSummary()}
+          </section>
 
-          {err && <div style={{ color: RED, fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{err}</div>}
+          <section className="lm-card">
+            <div className="lm-chead"><b>예정·대기</b><span>{upcoming.length}건</span></div>
+            {upcoming.length ? upcoming.map(row) : <div className="lm-empty">예정된 휴가가 없어요</div>}
+          </section>
 
-          <div style={{ display: 'flex', gap: 8 }}>
-            <UiButton variant="secondary" size="lg" onClick={() => setSheet(false)} disabled={saving}
-              style={{ flex: 1, height: 50, fontSize: 15 }}>닫기</UiButton>
-            <UiButton variant="primary" size="lg" onClick={submit} disabled={saving}
-              style={{ flex: 2, height: 50, fontSize: 15 }}>{saving ? '신청 중...' : '신청하기'}</UiButton>
-          </div>
+          {past.length > 0 && (
+            <section className="lm-card">
+              <div className="lm-chead"><b>지난 내역</b><span>{past.length}건</span></div>
+              {past.slice(0, 30).map(row)}
+            </section>
+          )}
         </div>
-      </div>
+      </main>
 
       <TabBar active="myleave" />
     </div>
   );
+}
+
+function isWeekendOrHoliday(ds: string): boolean {
+  const d = new Date(`${ds}T00:00:00Z`).getUTCDay();
+  return d === 0 || d === 6 || !!holidayOf(ds);
 }
