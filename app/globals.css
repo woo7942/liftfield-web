@@ -5030,7 +5030,10 @@ button.d2-kpi:active { background: #FAFBFC; }
 /* ─────────────────────────────────────────────
    /leave (관리자) — lv-   (사이드바·위젯·하단바는 기존 TabBar / AdminPendingWidget)
    ───────────────────────────────────────────── */
-.lv-head { background: #fff; border-bottom: 1px solid #E2E8F0; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 24px; flex-wrap: wrap; }
+/* 헤더 바는 전 폭, 안쪽 .lv-headin 은 본문(.lv-main)과 같은 max-width: 1400px 정렬 컨테이너.
+   (예전에는 .lv-head 가 전 폭 flex 라 넓은 PC에서 [신청|달력|연차 현황] .lv-seg 가 본문 밖 오른쪽 끝으로 날아갔음) */
+.lv-head { background: #fff; border-bottom: 1px solid #E2E8F0; }
+.lv-headin { max-width: 1400px; width: 100%; margin: 0 auto; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 24px; flex-wrap: wrap; box-sizing: border-box; }
 .lv-htitle .eb { font-size: 11.5px; font-weight: 600; color: #64748B; line-height: 1.4; }
 .lv-htitle h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.3px; line-height: 1.3; }
 .lv-teams { display: flex; align-items: center; gap: 4px; overflow-x: auto; max-width: 100%; padding: 2px; }
@@ -5041,7 +5044,7 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lv-seg button { height: 36px; padding: 0 14px; border: none; border-radius: 9px; background: transparent; color: #475569; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
 .lv-seg button.on { background: #fff; color: #1F3245; font-weight: 800; box-shadow: 0 1px 3px rgba(15, 28, 43, .14); }
 .lv-seg .cnt { font-size: 11px; font-weight: 800; font-family: 'Liberation Mono', ui-monospace, monospace; background: #2B4257; color: #fff; border-radius: 9px; padding: 0 6px; line-height: 17px; }
-.lv-main { max-width: 1400px; width: 100%; padding: 18px 24px 20px; }
+.lv-main { max-width: 1400px; width: 100%; margin: 0 auto; padding: 18px 24px 20px; }
 
 .lv-hero { padding: 18px 24px 17px; display: flex; align-items: center; gap: 22px; margin-bottom: 14px; }
 .lv-hl { flex: 1; min-width: 0; }
@@ -5196,7 +5199,7 @@ button.d2-kpi:active { background: #FAFBFC; }
   .lv-grid { grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .lv-head { padding: 10px 14px 8px; gap: 8px 10px; min-height: 0; }
+  .lv-headin { padding: 10px 14px 8px; gap: 8px 10px; min-height: 0; }
   .lv-htitle { width: 100%; }
   .lv-teams { order: 2; width: 100%; }
   .lv-seg { order: 3; margin-left: 0; width: 100%; justify-content: space-between; }

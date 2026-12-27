@@ -93,11 +93,14 @@ export default function LeavePage() {
 
   const loadData = async (companyId: string) => {
     try {
+      // [42703 방지] users 테이블에 annual_leave 컬럼이 실제로 없어 이름으로 select 하면 조회가 통째로 실패한다(0명 기준)
+      // → select('*') 로 받고 화면에서 annual_leave ?? 15 로 기본값 처리 (/members 와 동일).
       const [mRes, tRes, lRes] = await Promise.all([
-        supabase.from('users').select('id, name, team, annual_leave').eq('company_id', companyId).or('super_admin.is.null,super_admin.eq.false'),
+        supabase.from('users').select('*').eq('company_id', companyId).or('super_admin.is.null,super_admin.eq.false'),
         supabase.from('teams').select('name').eq('company_id', companyId).order('name'),
         supabase.from('leave_requests').select('*').eq('company_id', companyId).order('created_at', { ascending: false }),
       ]);
+      if (mRes.error) console.error('[leave] 직원 목록 조회 실패', mRes.error);
       const list: Member[] = (mRes.data || []).map((d: any) => ({
         id: d.id, name: d.name || '', team: d.team || '', annual_leave: d.annual_leave ?? 15,
       }));
@@ -317,21 +320,24 @@ export default function LeavePage() {
     <div className="lv" data-view={view}>
       {/* 헤더 */}
       <header className="lv-head">
-        <div className="lv-htitle"><div className="eb">팀 관리</div><h1>연차/휴가</h1></div>
-        <div className="lv-teams" role="tablist" aria-label="팀 필터">
-          {['전체', ...teams].map(t => {
-            const on = t === team;
-            return (
-              <button key={t} type="button" role="tab" aria-selected={on} className={`lv-tchip${on ? ' on' : ''}`} onClick={() => setTeam(t)}>
-                {t !== '전체' && <i style={{ background: teamColor(t) }} />}{t}
-              </button>
-            );
-          })}
-        </div>
-        <div className="lv-seg" role="tablist" aria-label="보기 전환">
-          {viewBtn('requests', '신청', pending.length)}
-          {viewBtn('calendar', '달력')}
-          {viewBtn('balance', '연차 현황')}
+        {/* 헤더 안쪽도 본문(.lv-main)과 같은 max-width: 1400px 정렬 컨테이너 — 넓은 PC에서 [신청|달력|연차 현황] 탭이 히어로 오른쪽 위에 붙는다 */}
+        <div className="lv-headin">
+          <div className="lv-htitle"><div className="eb">팀 관리</div><h1>연차/휴가</h1></div>
+          <div className="lv-teams" role="tablist" aria-label="팀 필터">
+            {['전체', ...teams].map(t => {
+              const on = t === team;
+              return (
+                <button key={t} type="button" role="tab" aria-selected={on} className={`lv-tchip${on ? ' on' : ''}`} onClick={() => setTeam(t)}>
+                  {t !== '전체' && <i style={{ background: teamColor(t) }} />}{t}
+                </button>
+              );
+            })}
+          </div>
+          <div className="lv-seg" role="tablist" aria-label="보기 전환">
+            {viewBtn('requests', '신청', pending.length)}
+            {viewBtn('calendar', '달력')}
+            {viewBtn('balance', '연차 현황')}
+          </div>
         </div>
       </header>
 
