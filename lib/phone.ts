@@ -119,7 +119,8 @@ function scanLine(line: string): PhoneChip[] {
 
   const flush = () => {
     const text = cur.join(' ').replace(/^[\s.,/|·~\-:]+|[\s.,/|·~\-:]+$/g, '').trim();
-    if (text) chips.push({ text, tel: curTel || phoneTel(text) });
+    // 숫자가 하나도 없는 칸(예: "(키움빌딩관리)")은 전화번호가 아니라서 칩으로 만들지 않는다
+    if (text && /\d/.test(text)) chips.push({ text, tel: curTel || phoneTel(text) });
     cur = [];
     curTel = '';
     hasPhone = false;
