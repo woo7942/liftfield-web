@@ -45,6 +45,10 @@ const TYPE_DOT: Record<string, string> = {
   연차: '#2B4257', 반차: '#7C5AA6', 휴가: '#12805C', 병가: '#D9630B', 경조사: '#C2570C', 기타: '#64748B',
 };
 const STATUS_LABEL: Record<string, string> = { pending: '승인 대기', approved: '승인', rejected: '거절' };
+/** 달력 셀 안에 넣는 짧은 라벨 (좁은 셀에서도 넘치지 않게) */
+const LEAVE_SHORT: Record<string, string> = { 연차: '연차', 반차: '반차', 휴가: '휴가', 병가: '병가', 경조사: '경조', 기타: '기타' };
+/** 같은 날 여러 건이면 승인 → 대기 → 거절 순으로 하나만 표시 */
+const STATUS_ORDER: Record<string, number> = { approved: 0, pending: 1, rejected: 2 };
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -77,6 +81,8 @@ export default function MyLeavePage() {
 
   const now = new Date();
   const [cal, setCal] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 });
+  // 오른쪽 내역(예정·대기 / 지난 내역) 범위 — 기본 'month'(달력 월 연동), 'all' 은 전체 기간
+  const [scope, setScope] = useState<'month' | 'all'>('month');
 
   // ─── 인증 ───
   // 다른 페이지(members 등)와 같은 방식: onAuthStateChange 로 세션 복원을 기다린 뒤 판단
@@ -142,12 +148,21 @@ export default function MyLeavePage() {
   const afterLeft = Math.round((left - pendingDays - reqDays) * 10) / 10;
   const blocked = !hasStart || needEnd || halfBad || allExcluded;
 
-  const upcoming = list
+  // ─── 달력 월 ↔ 오른쪽 내역 연동 ───
+  const monthKey = `${cal.y}-${pad(cal.m)}`;
+  const monthName = `${cal.y}년 ${cal.m}월`;
+  const monthStart = `${monthKey}-01`;
+  const monthEnd = ymd(cal.y, cal.m, new Date(cal.y, cal.m, 0).getDate());
+  /** 휴가 기간(start~end)이 달력에 보이는 월과 하루라도 겹치면 해당 월 내역 */
+  const overlapsCalMonth = (l: LeaveRequest) => l.start_date <= monthEnd && endOf(l) >= monthStart;
+  const scoped = scope === 'month' ? list.filter(overlapsCalMonth) : list;
+  const upcoming = scoped
     .filter(l => l.status !== 'rejected' && endOf(l) >= today)
     .sort((a, b) => a.start_date.localeCompare(b.start_date));
-  const past = list
+  const past = scoped
     .filter(l => !(l.status !== 'rejected' && endOf(l) >= today))
     .sort((a, b) => b.start_date.localeCompare(a.start_date));
+  const scopeCountText = (n: number) => (scope === 'month' ? `${cal.m}월 내역 · ${n}건` : `전체 기간 · ${n}건`);
 
   // ─── 달력 셀 ───
   const calCells = useMemo<CalCell[]>(() => {
@@ -168,8 +183,21 @@ export default function MyLeavePage() {
     return cells;
   }, [cal, today]);
 
+  /** 달력 셀 날짜별 본인 휴가 (승인 → 대기 → 거절 우선) */
+  const leaveByDay = useMemo(() => {
+    const m = new Map<string, LeaveRequest>();
+    for (const c of calCells) {
+      const hits = list.filter(l => l.start_date <= c.ds && endOf(l) >= c.ds);
+      if (!hits.length) continue;
+      hits.sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9));
+      m.set(c.ds, hits[0]);
+    }
+    return m;
+  }, [list, calCells]);
+
   const moveCal = (n: number) => setCal(c => { const d = new Date(c.y, c.m - 1 + n, 1); return { y: d.getFullYear(), m: d.getMonth() + 1 }; });
-  const goToday = () => { const d = new Date(); setCal({ y: d.getFullYear(), m: d.getMonth() + 1 }); };
+  /** 오늘 클릭: 달력을 오늘 월로 되돌리고 오른쪽 내역도 '이달' 연동으로 복귀 */
+  const goToday = () => { const d = new Date(); setCal({ y: d.getFullYear(), m: d.getMonth() + 1 }); setScope('month'); };
 
   /** 셀 탭: 시작일 → 종료일 순으로 기간 선택. 반차는 하루만. */
   function onDayClick(ds: string) {
@@ -544,13 +572,26 @@ export default function MyLeavePage() {
                 inner.push(<div key="hl" className="lm-hl">{hlName}</div>);
               }
 
-              const aria = `${c.d}일${c.holiday ? ` ${c.holiday.name}` : ''}${inRange ? ' 선택됨' : ''}`;
+              // 본인 기존 휴가 표시 — 기간 선택 라벨과 함께 셀 하단에 작은 칩(승인/대기/거절)
+              const lv = c.out ? null : leaveByDay.get(c.ds) || null;
+              if (lv) {
+                cls.push('has-lv');
+                inner.push(
+                  <span key="lv" className={`lm-lv ${lv.status}`} aria-hidden="true">
+                    {lv.status === 'rejected' && <i className="lm-lvd" />}
+                    {LEAVE_SHORT[lv.type] || lv.type}
+                  </span>
+                );
+              }
+
+              const aria = `${c.d}일${c.holiday ? ` ${c.holiday.name}` : ''}${lv ? `, ${STATUS_LABEL[lv.status] || lv.status} ${lv.type}` : ''}${inRange ? ' 선택됨' : ''}`;
               return (
                 <button
                   key={c.ds}
                   type="button"
                   className={cls.join(' ')}
                   data-d={c.ds}
+                  data-lv={lv ? lv.status : undefined}
                   aria-label={aria}
                   aria-pressed={inRange}
                   onClick={() => onDayClick(c.ds)}
@@ -565,6 +606,9 @@ export default function MyLeavePage() {
             <span><i className="lg-pick" />차감일</span>
             <span><i className="lg-ex" />주말·공휴일 제외</span>
             <span><i className="lg-hol" />빨간 날 = 법정공휴일(대체공휴일·선거일 포함)</span>
+            <span><i className="lg-ap" />승인</span>
+            <span><i className="lg-pd" />대기</span>
+            <span><i className="lg-rj" />거절</span>
           </div>
 
           <div className="lm-reason">
@@ -582,15 +626,33 @@ export default function MyLeavePage() {
             {renderSummary()}
           </section>
 
-          <section className="lm-card">
-            <div className="lm-chead"><b>예정·대기</b><span>{upcoming.length}건</span></div>
-            {upcoming.length ? upcoming.map(row) : <div className="lm-empty">예정된 휴가가 없어요</div>}
+          <section className="lm-card lm-listcard" data-list="upcoming" data-scope={scope} data-month={monthKey} data-count={upcoming.length}>
+            <div className="lm-chead">
+              <b>예정·대기</b>
+              <span className="lm-ccount">{scopeCountText(upcoming.length)}</span>
+              <div className="lm-scope" role="group" aria-label="예정·대기 기간 범위">
+                <button type="button" className={scope === 'month' ? 'on' : ''} aria-pressed={scope === 'month'} onClick={() => setScope('month')}>이달</button>
+                <button type="button" className={scope === 'all' ? 'on' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>전체</button>
+              </div>
+            </div>
+            {upcoming.length ? upcoming.map(row) : (
+              <div className="lm-empty">{scope === 'month' ? `${monthName}에 예정·대기 휴가가 없어요` : '예정된 휴가가 없어요'}</div>
+            )}
           </section>
 
-          {past.length > 0 && (
-            <section className="lm-card">
-              <div className="lm-chead"><b>지난 내역</b><span>{past.length}건</span></div>
-              {past.slice(0, 30).map(row)}
+          {(past.length > 0 || scope === 'month') && (
+            <section className="lm-card lm-listcard" data-list="past" data-scope={scope} data-month={monthKey} data-count={past.length}>
+              <div className="lm-chead">
+                <b>지난 내역</b>
+                <span className="lm-ccount">{scopeCountText(past.length)}</span>
+                <div className="lm-scope" role="group" aria-label="지난 내역 기간 범위">
+                  <button type="button" className={scope === 'month' ? 'on' : ''} aria-pressed={scope === 'month'} onClick={() => setScope('month')}>이달</button>
+                  <button type="button" className={scope === 'all' ? 'on' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>전체</button>
+                </div>
+              </div>
+              {past.length ? past.slice(0, 30).map(row) : (
+                <div className="lm-empty">{`${monthName}에 지난 휴가 내역이 없어요`}</div>
+              )}
             </section>
           )}
         </div>

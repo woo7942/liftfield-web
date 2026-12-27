@@ -4941,6 +4941,19 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lm-legend .lg-pick { width: 10px; height: 10px; border-radius: 3px; background: #2F4A63; }
 .lm-legend .lg-ex { width: 10px; height: 10px; border-radius: 3px; border: 1.5px dashed #94A3B8; background: #EEF2F6; }
 .lm-legend .lg-hol { width: 10px; height: 10px; border-radius: 3px; background: #FEE2E2; border: 1px solid #FCA5A5; }
+.lm-legend .lg-ap { width: 14px; height: 10px; border-radius: 3px; background: #DDF3E8; border: 1px solid #8FD3B5; }
+.lm-legend .lg-pd { width: 14px; height: 10px; border-radius: 3px; background: #FFF7E6; border: 1px dashed #F59E0B; }
+.lm-legend .lg-rj { width: 14px; height: 10px; border-radius: 3px; background: #F1F5F9; border: 1px solid #CBD5E1; }
+/* 달력 셀 안 본인 기존 휴가 칩 — 승인(연초록) / 대기(주황 점선) / 거절(연회색+점) */
+.lm-lv { display: inline-flex; align-items: center; justify-content: center; gap: 2px; max-width: 100%; padding: 0 3px; border-radius: 4px; font-size: 8px; font-weight: 800; line-height: 12px; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.lm-lv.approved { background: #DDF3E8; color: #0E6B4C; border: 1px solid #96D6BC; }
+.lm-lv.pending { background: #FFF7E6; color: #B45309; border: 1px dashed #F59E0B; }
+.lm-lv.rejected { background: #F1F5F9; color: #94A3B8; border: 1px solid #E2E8F0; }
+.lm-lvd { width: 4px; height: 4px; border-radius: 50%; background: #94A3B8; flex: none; display: inline-block; }
+.lm-cell.start .lm-lv, .lm-cell.end .lm-lv { border-color: rgba(255, 255, 255, .75); }
+.lm-cell.start .lm-lv.approved, .lm-cell.end .lm-lv.approved { background: rgba(255, 255, 255, .94); color: #0E6B4C; }
+.lm-cell.start .lm-lv.pending, .lm-cell.end .lm-lv.pending { background: rgba(255, 255, 255, .96); }
+.lm-cell.start .lm-lv.rejected, .lm-cell.end .lm-lv.rejected { background: rgba(255, 255, 255, .82); }
 .lm-reason { padding: 0 14px 12px; }
 .lm-lbl { display: block; font-size: 12px; font-weight: 700; color: #64748B; margin-bottom: 6px; }
 .lm-input { width: 100%; height: 46px; border-radius: 12px; border: 1px solid #E2E8F0; background: #FAFBFC; padding: 0 12px; font-size: 14px; color: #334155; font-family: inherit; outline: none; }
@@ -4979,9 +4992,14 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lm-notice { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; background: #ECFDF5; border: 1px solid #A7F3D0; color: #047857; font-size: 12px; font-weight: 700; line-height: 1.45; }
 .lm-err { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; background: #FEF2F2; border: 1px solid #FECACA; color: #B91C1C; font-size: 12px; font-weight: 700; line-height: 1.45; }
 
-.lm-chead { display: flex; align-items: center; gap: 8px; padding: 13px 14px 12px; }
-.lm-chead b { font-size: 15px; font-weight: 800; letter-spacing: -.2px; }
+.lm-chead { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; min-height: 56px; }
+.lm-chead b { font-size: 15px; font-weight: 800; letter-spacing: -.2px; white-space: nowrap; }
 .lm-chead span { font-size: 11.5px; font-weight: 600; color: #94A3B8; }
+.lm-chead .lm-ccount { font-weight: 800; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* 내역 범위 토글 [이달 | 전체] — 달력 월 연동(기본 이달) ↔ 전체 기간 */
+.lm-scope { margin-left: auto; flex: none; display: inline-flex; gap: 2px; padding: 2px; border-radius: 12px; background: #EEF2F6; }
+.lm-scope button { height: 44px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: #64748B; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.lm-scope button.on { background: #2B4257; color: #fff; box-shadow: 0 2px 5px rgba(15, 28, 43, .22); }
 .lm-row { display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-top: 1px solid #EEF2F6; }
 .lm-date { width: 40px; flex: none; text-align: center; }
 .lm-date em { display: block; font-style: normal; font-size: 10.5px; font-weight: 600; color: #94A3B8; }
@@ -5013,8 +5031,10 @@ button.d2-kpi:active { background: #FAFBFC; }
   .lm-htiles .sn-htile b { font-size: 21px; }
   .lm-cal { grid-area: cal; }
   .lm-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; grid-area: side; }
-  .lm-sum, .lm-sum[data-state="empty"] { position: static; }
+  /* static 이면 .lm-clear(absolute) 가 .lm 기준으로 튀어나가므로 relative 로 제자리 고정 */
+  .lm-sum, .lm-sum[data-state="empty"] { position: relative; }
   .lm-cell { height: 58px; }
+  .lm-lv { font-size: 9px; line-height: 14px; padding: 0 5px; border-radius: 5px; }
 }
 @media (max-width: 359px) {
   .lm-calnote { display: none; }
