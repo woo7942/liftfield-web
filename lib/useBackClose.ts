@@ -171,7 +171,10 @@ function release(layer: Layer) {
  */
 export function useBackClose(open: boolean, onClose: () => void): BackCloseControls {
   const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  // 최신 onClose 를 항상 참조(레이어는 등록 당시 콜백을 잡아 두지 않는다)
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
 
   const layerRef = useRef<Layer | null>(null);
 
