@@ -12,6 +12,8 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import QuoteDocV2 from './quote-doc-v2';
+import { HometaxToolbar, HometaxExportDialog } from './HometaxExportPanel';
+import { isMissingColumnError } from '@/lib/hometax-excel';
 
 
 interface MaterialItem {
@@ -26,6 +28,21 @@ type LaborType = '공' | '식';
 
 // 합계금액 백원 미만 절사 (10원·1원 자리 버림 — 라벨 '합 계 (백단위 절사)'와 일치)
 const truncateThousand = (n: number) => Math.floor(n / 100) * 100;
+
+// 홈택스 엑셀 발급 대상 = 승인 완료 & 계산서 미발행
+const isUnissuedEligible = (q: any) => q?.status === '승인' && !q?.invoice_issued;
+// 목록 상태 표시 3단: 계산서 미발행 / 엑셀 내려받음·발행대기 / 계산서 발행
+const subStateText = (q: any): string | null => {
+  if (q?.status !== '승인') return null;
+  if (q?.invoice_issued) return '계산서 발행';
+  if (q?.invoice_exported_at) return '엑셀 내려받음·발행대기';
+  return '계산서 미발행';
+};
+const HX_CHECK = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m5 12.5 4.5 4.5L19 7" />
+  </svg>
+);
 
 // ── E안 SVG 컴포넌트 ──
 function ElevatorLogo({ size = 40, color = '#1B1B1B', accent = '#8A6E4B' }) {
@@ -90,6 +107,10 @@ export default function QuotePage() {
   const [saving, setSaving] = useState(false);
 
   const [selectedQuote, setSelectedQuote] = useState<any>(null);
+  // 홈택스 엑셀 일괄발급: 미발행만 필터 · 체크 선택 · 다이얼로그 대상
+  const [hxUnissuedOnly, setHxUnissuedOnly] = useState(true);
+  const [hxSelectedIds, setHxSelectedIds] = useState<Set<string>>(new Set());
+  const [hxDialogIds, setHxDialogIds] = useState<string[] | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState('');
   const [showRejectInput, setShowRejectInput] = useState(false);
 
@@ -152,6 +173,10 @@ export default function QuotePage() {
       list = list.filter((x: any) => (x.created_at || '').slice(0, 7) === filterMonth);
     }
     setQuotes(list);
+    // [관리자 전용] 미발행(승인 & !invoice_issued) 견적은 기본으로 모두 선택해 둔다
+    setHxSelectedIds(isAdmin ? new Set((list as any[]).filter(isUnissuedEligible).map((x: any) => x.id)) : new Set());
+    // 상세 모달이 열려 있으면 최신 값으로 맞춘다 (발행대기·발행 상태 즉시 반영)
+    setSelectedQuote((prev: any) => (prev ? (list as any[]).find((x: any) => x.id === prev.id) || null : null));
   };
 
   useEffect(() => { loadQuotes(); }, [userInfo, isAdmin, filterTeam, filterMonth]);
@@ -570,7 +595,7 @@ ${docHTML}
     setCompanySaving(true);
     try {
       // 개인은 companies 행이 없을 수 있으므로 update 대신 upsert (id = 내 워크스페이스 company_id)
-      const { error } = await supabase.from('companies').upsert({
+      const basePayload: any = {
         id: userInfo.company_id,
         company_name: companyForm.company_name,
         ceo_name: companyForm.ceo_name,
@@ -586,11 +611,28 @@ ${docHTML}
         profit_rate: Number(companyForm.profit_rate) || 0.10,
         vat_rate: Number(companyForm.vat_rate) || 0.10,
         updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
+      };
+      const hometaxPayload = {
+        email: companyForm.email || '',
+        uptae: companyForm.uptae || '',
+        jongmok: companyForm.jongmok || '',
+        branch_no: companyForm.branch_no || '',
+      };
+      let savedNewFields = true;
+      let res = await supabase.from('companies').upsert({ ...basePayload, ...hometaxPayload }, { onConflict: 'id' });
+      let error = res.error;
+      if (error && isMissingColumnError(error)) {
+        // 새 컬럼(이메일·업태·종목·종사업장번호)이 아직 DB에 없어도 기본 정보 저장은 깨지지 않게 재시도
+        savedNewFields = false;
+        res = await supabase.from('companies').upsert(basePayload, { onConflict: 'id' });
+        error = res.error;
+      }
       if (error) throw error;
-      setCompany(companyForm);
+      setCompany({ ...companyForm, ...hometaxPayload });
       setCompanyForm((prev: any) => ({ ...prev, id: userInfo.company_id }));
-      alert('저장되었습니다.');
+      alert(savedNewFields
+        ? '저장되었습니다.'
+        : '기본 정보는 저장되었습니다. 이메일·업태·종목·종사업장번호는 DB 마이그레이션(SQL 실행) 후 저장됩니다.');
     } catch (e: any) {
       alert('저장 실패: ' + e.message);
     } finally {
@@ -645,20 +687,45 @@ ${docHTML}
           const rej = quotes.filter((q: any) => q.status === '반려');
           const unpaid = ok.filter((q: any) => !q.payment_confirmed);
           const FILTERS: [string, number][] = [['전체', quotes.length], ['승인대기', pend.length], ['승인', ok.length], ['반려', rej.length], ['미결제', unpaid.length]];
-          const shown = quotes.filter((q: any) =>
+          const baseShown = quotes.filter((q: any) =>
             (qStatus === '전체' || (qStatus === '미결제' ? q.status === '승인' && !q.payment_confirmed : q.status === qStatus)) &&
             (!kw || (q.title || '').includes(kw) || (q.team_id || '').includes(kw)));
+          const shown = (isAdmin && hxUnissuedOnly) ? baseShown.filter(isUnissuedEligible) : baseShown;
+          const eligibleAll = isAdmin ? quotes.filter(isUnissuedEligible) : [];
+          const selectedQuotes = eligibleAll.filter((q: any) => hxSelectedIds.has(q.id));
+          const visibleEligible = shown.filter(isUnissuedEligible);
+          const allVisibleSelected = visibleEligible.length > 0 && visibleEligible.every((q: any) => hxSelectedIds.has(q.id));
+          const someVisibleSelected = visibleEligible.some((q: any) => hxSelectedIds.has(q.id));
+          const toggleHx = (id: string) => setHxSelectedIds(prev => {
+            const n = new Set(prev);
+            if (n.has(id)) n.delete(id); else n.add(id);
+            return n;
+          });
+          const toggleAllVisible = () => setHxSelectedIds(prev => {
+            const n = new Set(prev);
+            if (allVisibleSelected) visibleEligible.forEach((q: any) => n.delete(q.id));
+            else visibleEligible.forEach((q: any) => n.add(q.id));
+            return n;
+          });
+          const toggleUnissuedOnly = () => {
+            if (!hxUnissuedOnly) setHxSelectedIds(new Set(eligibleAll.map((q: any) => q.id)));
+            setHxUnissuedOnly(!hxUnissuedOnly);
+          };
+          const openHxDialog = () => {
+            const ids = eligibleAll.filter((q: any) => hxSelectedIds.has(q.id)).map((q: any) => q.id);
+            if (ids.length) setHxDialogIds(ids);
+          };
           const DOT: Record<string, string> = { '승인': '#16a34a', '반려': '#dc2626', '승인대기': '#d97706' };
           const status = (st: string) => (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: LF.textSoft, whiteSpace: 'nowrap' }}>
               <span style={{ width: 7, height: 7, borderRadius: '50%', background: DOT[st] || LF.faint }} />{st}
             </span>
           );
-          const subState = (q: any) => q.status !== '승인' ? null : (
-            <span style={{ fontSize: 12, color: LF.faint, whiteSpace: 'nowrap' }}>
-              {q.payment_confirmed ? '결제완료' : q.invoice_issued ? '계산서 발행' : '계산서 미발행'}
-            </span>
-          );
+          const subState = (q: any) => {
+            const t = subStateText(q);
+            if (!t) return null;
+            return <span style={{ fontSize: 12, color: LF.faint, whiteSpace: 'nowrap' }}>{t}</span>;
+          };
           const splitTitle = (t: string) => { const m = (t || '').match(/^\[(.+?)\]\s*(.*)$/); return m ? { site: m[1], name: m[2] } : { site: '', name: t || '' }; };
           const navBtn: React.CSSProperties = { width: 32, height: 32, borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontSize: 16, fontWeight: 800, cursor: 'pointer', lineHeight: 1 };
           const stat = (label: string, value: string, unit: string, color?: string) => (
@@ -729,8 +796,25 @@ ${docHTML}
 
               {shown.length === 0 && (
                 <div style={{ padding: '72px 16px', textAlign: 'center', color: LF.faint, fontSize: 13.5 }}>
-                  {quotes.length === 0 ? '등록된 견적서가 없습니다' : '조건에 맞는 견적서가 없습니다'}
+                  {quotes.length === 0 ? '등록된 견적서가 없습니다' : (isAdmin && baseShown.length > 0 && hxUnissuedOnly) ? (
+                    <>
+                      <div>미발행 견적이 없습니다 (다른 견적 {baseShown.length}건)</div>
+                      <button type="button" className="lf-hx-clearfilter" onClick={() => setHxUnissuedOnly(false)}>미발행만 필터 끄기</button>
+                    </>
+                  ) : '조건에 맞는 견적서가 없습니다'}
                 </div>
+              )}
+
+              {/* [관리자 전용] 홈택스 엑셀 일괄발급 — 다중 선택 바 */}
+              {isAdmin && quotes.length > 0 && (
+                <HometaxToolbar
+                  eligibleCount={eligibleAll.length}
+                  selectedCount={selectedQuotes.length}
+                  selectedAmount={selectedQuotes.reduce((a: number, q: any) => a + (Number(q.amount) || 0), 0)}
+                  unissuedOnly={hxUnissuedOnly}
+                  onToggleUnissuedOnly={toggleUnissuedOnly}
+                  onDownload={openHxDialog}
+                />
               )}
 
               {/* PC: 표 */}
@@ -739,6 +823,22 @@ ${docHTML}
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
                     <thead>
                       <tr>
+                        {isAdmin && (
+                          <th className="lf-hx-th">
+                            <button
+                              type="button"
+                              className="lf-hx-cbhit"
+                              aria-label="보이는 미발행 견적 전체 선택"
+                              aria-pressed={allVisibleSelected}
+                              disabled={visibleEligible.length === 0}
+                              onClick={toggleAllVisible}
+                            >
+                              <span className={`lf-hx-cb${allVisibleSelected ? ' on' : someVisibleSelected ? ' some' : ''}`} aria-hidden="true">
+                                {allVisibleSelected ? HX_CHECK : someVisibleSelected ? '–' : ''}
+                              </span>
+                            </button>
+                          </th>
+                        )}
                         {(isPersonal
                           ? [['공사명', 'left'], ['일자', 'left'], ['상태', 'left'], ['금액', 'right'], ['', 'right']]
                           : [['공사명', 'left'], ['팀', 'left'], ['일자', 'left'], ['상태', 'left'], ['금액', 'right'], ['', 'right']]
@@ -751,8 +851,26 @@ ${docHTML}
                       {shown.map((q: any, i: number) => {
                         const t = splitTitle(q.title);
                         const bd = i === shown.length - 1 ? 'none' : `1px solid ${LF.border}`;
+                        const elig = isAdmin && isUnissuedEligible(q);
+                        const sel = elig && hxSelectedIds.has(q.id);
                         return (
-                          <tr key={q.id} className="qv4-row" onClick={() => setSelectedQuote(q)} style={{ cursor: 'pointer' }}>
+                          <tr key={q.id} className={`qv4-row${sel ? ' lf-sel' : ''}`} onClick={() => setSelectedQuote(q)} style={{ cursor: 'pointer' }}>
+                            {isAdmin && (
+                              <td className="lf-hx-td" onClick={(e) => e.stopPropagation()}>
+                                {elig && (
+                                  <button
+                                    type="button"
+                                    className="lf-hx-cbhit"
+                                    role="checkbox"
+                                    aria-checked={sel}
+                                    aria-label={`${t.name} 홈택스 엑셀 선택`}
+                                    onClick={(e) => { e.stopPropagation(); toggleHx(q.id); }}
+                                  >
+                                    <span className={`lf-hx-cb${sel ? ' on' : ''}`} aria-hidden="true">{sel ? HX_CHECK : ''}</span>
+                                  </button>
+                                )}
+                              </td>
+                            )}
                             <td style={{ padding: '14px 18px', borderBottom: bd }}>
                               <div style={{ fontWeight: 600, color: LF.text }}>{t.name}</div>
                               {t.site && <div style={{ fontSize: 12.5, color: LF.faint, marginTop: 2 }}>{t.site}</div>}
@@ -784,8 +902,27 @@ ${docHTML}
                 <div className="qv4-cards" style={{ background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14, overflow: 'hidden' }}>
                   {shown.map((q: any, i: number) => {
                     const t = splitTitle(q.title);
+                    const elig = isAdmin && isUnissuedEligible(q);
+                    const sel = elig && hxSelectedIds.has(q.id);
                     return (
-                      <div key={q.id} onClick={() => setSelectedQuote(q)} style={{ padding: '14px 16px', borderTop: i ? `1px solid ${LF.border}` : 'none', cursor: 'pointer' }}>
+                      <div
+                        key={q.id}
+                        className={`${elig ? 'lf-hx-card lf-hx-card-elig' : ''}${sel ? ' lf-carded' : ''}`.trim() || undefined}
+                        onClick={() => setSelectedQuote(q)}
+                        style={{ padding: '14px 16px', borderTop: i ? `1px solid ${LF.border}` : 'none', cursor: 'pointer' }}
+                      >
+                        {elig && (
+                          <button
+                            type="button"
+                            className="lf-hx-cbhit lf-hx-cardcb"
+                            role="checkbox"
+                            aria-checked={sel}
+                            aria-label={`${t.name} 홈택스 엑셀 선택`}
+                            onClick={(e) => { e.stopPropagation(); toggleHx(q.id); }}
+                          >
+                            <span className={`lf-hx-cb${sel ? ' on' : ''}`} aria-hidden="true">{sel ? HX_CHECK : ''}</span>
+                          </button>
+                        )}
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                           <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 14.5, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</div>
                           <div style={{ fontWeight: 700, fontSize: 14.5, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(q.amount)}원</div>
@@ -796,6 +933,7 @@ ${docHTML}
                           </span>
                           <span style={{ marginLeft: 'auto' }}>{status(q.status)}</span>
                         </div>
+                        {subState(q) && <div className="lf-hx-cardsub">{subState(q)}</div>}
                       </div>
                     );
                   })}
@@ -835,6 +973,10 @@ ${docHTML}
                   { key: 'address', label: '주소' },
                   { key: 'phone', label: '전화번호' },
                   { key: 'fax', label: '팩스번호' },
+                  { key: 'email', label: '이메일 (전자세금계산서)' },
+                  { key: 'uptae', label: '업태' },
+                  { key: 'jongmok', label: '종목' },
+                  { key: 'branch_no', label: '종사업장번호' },
                 ].map(f => (
                   <div className="form-item" key={f.key}>
                     <label className="form-label">{f.label}</label>
@@ -843,6 +985,9 @@ ${docHTML}
                   </div>
                 ))}
               </div>
+              <p className="lf-hx-setnote">
+                이메일·업태·종목·종사업장번호는 홈택스 전자세금계산서 일괄발급 엑셀에 쓰여요. DB에 아직 해당 컬럼이 없으면 기본 정보만 저장되고 이 값들은 이번 화면에서만 사용돼요.
+              </p>
 
               <div className="form-grid-3" style={{ margin: '24px 0' }}>
                 {[
@@ -1150,6 +1295,20 @@ ${docHTML}
                 )}
               </div>
               <div className="qv2-modal-actions">
+                {isAdmin && selectedQuote.status === '승인' && (
+                  <button
+                    type="button"
+                    className="btn-secondary qv2-modal-btn lf-hx-modalbtn"
+                    onClick={() => setHxDialogIds([selectedQuote.id])}
+                    aria-label="홈택스 엑셀 받기"
+                  >
+                    <svg className="lf-hx-modalicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 3v11" /><path d="m7.5 10 4.5 4.5L16.5 10" /><path d="M4.5 19.5h15" />
+                    </svg>
+                    <span className="lf-hx-btn-full">홈택스 엑셀 받기</span>
+                    <span className="lf-hx-btn-short">엑셀</span>
+                  </button>
+                )}
                 {selectedQuote.status === '승인' && (
                   <button className="btn-secondary qv2-modal-btn" onClick={handlePrint} disabled={pdfLoading}>
                     {pdfLoading ? 'PDF 생성 중...' : '🖨 인쇄'}
@@ -1210,6 +1369,12 @@ ${docHTML}
 
             {isAdmin && selectedQuote.status === '승인' && (
               <div className="action-panel qv2-modal-actions-panel">
+                <div className="lf-hx-panelnote">
+                  <b>발행 순서</b> 홈택스 엑셀 받기 → 홈택스에 올려 발급 → 돌아와 <b>계산서 발급</b>으로 표시
+                  {selectedQuote.invoice_exported_at && !selectedQuote.invoice_issued && (
+                    <span className="lf-hx-panelstate"> · 지금: 엑셀 내려받음·발행대기</span>
+                  )}
+                </div>
                 <button className="btn-secondary" onClick={() => toggleInvoice(selectedQuote)}>
                   {selectedQuote.invoice_issued ? '계산서 발급 취소' : '계산서 발급'}
                 </button>
@@ -1228,6 +1393,22 @@ ${docHTML}
           input[type=number] { -moz-appearance: textfield; }
         `}</style>
       </div>
+
+      {isAdmin && hxDialogIds && hxDialogIds.length > 0 && (
+        <HometaxExportDialog
+          allowed={isAdmin}
+          quoteIds={hxDialogIds}
+          quotes={quotes}
+          company={company}
+          onClose={() => setHxDialogIds(null)}
+          onRefresh={loadQuotes}
+          onCompanyLocalPatch={(patch) => {
+            setCompany((prev: any) => ({ ...(prev || {}), ...patch }));
+            setCompanyForm((prev: any) => ({ ...prev, ...patch }));
+          }}
+          onSitesLocalPatch={() => {}}
+        />
+      )}
 
       <TabBar active="quote" />
     </>

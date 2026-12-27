@@ -3646,3 +3646,214 @@ select.lf-tsm-inp {
 .lf-fi .fi-st.act .fi-bar > i { background: var(--fi-line); }
 .lf-fi .fi-none { font-size: 12px; color: var(--fi-faint); padding: 2px 0 4px; }
 .lf-fi .fi-low { margin-top: 8px; font-size: 11.5px; font-weight: 500; color: var(--fi-muted); }
+
+/* ============================================================
+   홈택스 전자세금계산서 일괄발급 엑셀 다운로드 — 슬레이트 네이비(#2B4257)
+   .lf-hx-*  목록 선택 바 · 체크박스 · 상세 모달 버튼
+   .lf-hxo*  누락 항목 빠른 입력 시트 · 엑셀 미리보기/다운로드 확인
+   ============================================================ */
+.lf-hx-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #DCE4EC;border-left:4px solid #2B4257;border-radius:12px;padding:12px 14px;margin:0 0 12px;box-shadow:0 1px 2px rgba(15,23,42,.05);box-sizing:border-box;font-family:var(--lf-font)}
+.lf-hx-bar *{box-sizing:border-box}
+.lf-hx-ico{width:32px;height:32px;border-radius:9px;background:#E7EEF4;color:#2B4257;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.lf-hx-ico svg{width:17px;height:17px;display:block}
+.lf-hx-bt{min-width:0;flex:1 1 190px}
+.lf-hx-bt-title{font-size:13.5px;font-weight:800;color:#16232F;letter-spacing:-.2px;line-height:1.3;white-space:nowrap}
+.lf-hx-bt-sub{font-size:11.5px;font-weight:500;color:#64748B;line-height:1.35;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lf-hx-toggle{display:inline-flex;align-items:center;gap:7px;height:44px;padding:0 12px;border-radius:9px;border:1px solid #C7D5E2;background:#fff;color:#334155;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.lf-hx-toggle .box{width:17px;height:17px;border-radius:5px;border:1.5px solid #94A3B8;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:900;line-height:1}
+.lf-hx-toggle .box svg{width:12px;height:12px;display:block}
+.lf-hx-toggle.on{background:#2B4257;border-color:#2B4257;color:#fff}
+.lf-hx-toggle.on .box{background:#fff;border-color:#fff;color:#2B4257}
+.lf-hx-toggle b{font-weight:800;opacity:.85;margin-left:1px}
+.lf-hx-act{display:flex;align-items:center;gap:10px;flex:0 0 auto;margin-left:auto}
+.lf-hx-sumt{font-size:12px;color:#64748B;font-weight:600;white-space:nowrap}
+.lf-hx-sumt b{color:#16232F;font-weight:800}
+.lf-hx-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:44px;padding:0 16px;border-radius:10px;border:1px solid #2B4257;background:#2B4257;color:#fff;font-size:13px;font-weight:800;letter-spacing:-.1px;cursor:pointer;white-space:nowrap;box-shadow:0 3px 8px rgba(43,66,87,.22);box-sizing:border-box}
+.lf-hx-btn:hover{background:#223547}
+.lf-hx-btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.lf-hx-btn .cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:rgba(255,255,255,.18);font-size:11.5px;font-weight:800}
+.lf-hx-btn svg{width:15px;height:15px;display:block;flex:0 0 auto}
+.lf-hx-cbhit{width:44px;height:44px;padding:0;border:0;background:transparent;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:10px;flex:0 0 auto;-webkit-tap-highlight-color:transparent}
+.lf-hx-cbhit:disabled{opacity:.4;cursor:default}
+.lf-hx-cbhit:hover .lf-hx-cb{border-color:#2B4257}
+.lf-hx-cb{width:20px;height:20px;border-radius:6px;border:1.5px solid #94A3B8;background:#fff;display:inline-flex;align-items:center;justify-content:center;color:#fff;box-sizing:border-box;vertical-align:middle;font-size:12px;font-weight:900;line-height:1}
+.lf-hx-cb.on{background:#2B4257;border-color:#2B4257}
+.lf-hx-cb.some{background:#2B4257;border-color:#2B4257;color:#fff}
+.lf-hx-cb svg{width:13px;height:13px;display:block}
+.lf-hx-th,.lf-hx-td{width:44px;min-width:44px;max-width:44px;padding:0 !important;text-align:center;vertical-align:middle;border-bottom:1px solid var(--lf-border,#E2E8F0)}
+.qv4-table th.lf-hx-th{padding:0 !important}
+.qv4-table td.lf-hx-td{padding:0 !important}
+tr.lf-sel td{background:#F1F5F9 !important}
+.lf-hx-card{position:relative}
+.lf-hx-card.lf-hx-card-elig{padding-left:48px !important}
+.lf-hx-card.lf-carded{background:#F1F5F9}
+.lf-hx-card .lf-hx-cardcb{position:absolute;left:2px;top:10px;z-index:2}
+.lf-hx-cardsub{margin-top:2px}
+.lf-hx-clearfilter{height:44px;margin-top:12px;padding:0 16px;border-radius:10px;border:1px solid #C7D5E2;background:#fff;color:#2B4257;font-size:13px;font-weight:800;cursor:pointer}
+@media (max-width:760px){
+  .lf-hx-bar{gap:8px 8px;padding:10px 12px}
+  .lf-hx-bt{flex:1 1 110px}
+  .lf-hx-bt-title{font-size:13px;white-space:nowrap}
+  .lf-hx-bt-sub{display:none}
+  .lf-hx-toggle{height:44px;min-width:44px;padding:0 10px}
+  .lf-hx-act{flex:1 1 100%;margin-left:0;flex-direction:row;align-items:center;gap:8px}
+  .lf-hx-sumt{flex:0 0 auto;display:flex;gap:2px}
+  .lf-hx-sumt>span:last-child{display:none}
+  .lf-hx-btn{height:44px;flex:1 1 auto;padding:0 10px;min-width:0}
+  .lf-hx-ico{display:none}
+}
+
+/* ── 상세 모달: 홈택스 엑셀 받기 버튼 · 발행 순서 안내 ── */
+.theme-e .qv2-modal .btn-secondary.qv2-modal-btn.lf-hx-modalbtn{display:inline-flex;align-items:center;justify-content:center;background:#2B4257 !important;color:#fff !important;border-color:#2B4257 !important;font-weight:800}
+.theme-e .qv2-modal .btn-secondary.qv2-modal-btn.lf-hx-modalbtn:hover{background:#223547 !important;border-color:#223547 !important;color:#fff !important}
+.lf-hx-modalicon{width:15px;height:15px;display:inline-block;flex:0 0 auto;margin-right:5px}
+.lf-hx-btn-short{display:none}
+.theme-e .qv2-modal .action-panel.qv2-modal-actions-panel{flex-wrap:wrap}
+.lf-hx-panelnote{flex:1 1 100%;font-size:11.5px;font-weight:600;color:#5B6B7C;line-height:1.45;background:#F1F5F9;border:1px solid #D7E1EA;border-radius:8px;padding:7px 10px;margin-bottom:2px;font-family:var(--lf-font)}
+.lf-hx-panelnote b{color:#2B4257;font-weight:800}
+.lf-hx-panelstate{color:#2B4257;font-weight:800}
+.lf-hx-setnote{font-family:var(--sans);font-size:11.5px;color:var(--text-dim);margin:10px 0 0;line-height:1.5}
+@media screen and (max-width:480px){
+  .theme-e .qv2-modal .btn-secondary.qv2-modal-btn.lf-hx-modalbtn{padding:0 9px !important;font-size:12px !important}
+  .theme-e .qv2-modal .btn-secondary.qv2-modal-btn.lf-hx-modalbtn .lf-hx-btn-full{display:none}
+  .theme-e .qv2-modal .btn-secondary.qv2-modal-btn.lf-hx-modalbtn .lf-hx-btn-short{display:inline}
+  .lf-hx-modalicon{margin-right:4px}
+}
+
+/* ── ③ 누락 항목 빠른 입력 시트 / ④ 엑셀 미리보기 오버레이 ── */
+.lf-hxo{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.52);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font-family:var(--lf-font,'Pretendard','Noto Sans KR',sans-serif);color:#0F172A;-webkit-font-smoothing:antialiased}
+.lf-hxo *{box-sizing:border-box}
+.lf-hxo-sheet{width:100%;max-width:620px;max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow:auto;background:#fff;border-radius:16px;box-shadow:0 24px 64px rgba(15,23,42,.32);display:flex;flex-direction:column}
+.lf-hxo-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 12px}
+.lf-hxo-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#5B6E80;letter-spacing:.02em;margin-bottom:4px}
+.lf-hxo-eyebrow i{width:7px;height:7px;border-radius:50%;background:#2B4257;display:inline-block}
+.lf-hxo-title{font-size:19px;font-weight:800;letter-spacing:-.4px;color:#16232F;line-height:1.3}
+.lf-hxo-sub{font-size:12.5px;font-weight:500;color:#64748B;line-height:1.45;margin-top:4px}
+.lf-hxo-close{margin-left:auto;width:44px;height:44px;border-radius:10px;border:1px solid #E2E8F0;background:#fff;color:#64748B;font-size:14px;cursor:pointer;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center}
+.lf-hxo-close:hover{background:#F1F5F9;color:#16232F}
+.lf-hxo-body{padding:0 22px 4px}
+.lf-hxo-loading{padding:8px 22px 26px;font-size:13px;font-weight:600;color:#475569}
+.lf-hxo-alert{display:flex;align-items:center;gap:8px;background:#F1F5F9;border:1px solid #D5E0EA;border-left:4px solid #2B4257;border-radius:10px;padding:10px 12px;font-size:12.5px;font-weight:600;color:#334155;line-height:1.4;margin-bottom:12px}
+.lf-hxo-alert b{color:#16232F;font-weight:800}
+.lf-hxo-alert .chip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:#2B4257;color:#fff;font-size:11.5px;font-weight:800;white-space:nowrap;flex:0 0 auto}
+.lf-hxo-alert.lf-hxo-inline{margin:10px 14px 0}
+.lf-hxo-card{border:1px solid #DCE4EC;border-radius:12px;overflow:hidden}
+.lf-hxo-card+.lf-hxo-card{margin-top:10px}
+.lf-hxo-cardh{display:flex;align-items:center;gap:8px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;padding:10px 14px}
+.lf-hxo-cardh b{font-size:14px;font-weight:800;color:#16232F;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lf-hxo-tag{display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto;height:22px;padding:0 7px;border-radius:6px;background:#2B4257;color:#fff;font-size:11px;font-weight:800;letter-spacing:.02em}
+.lf-hxo-tag.gray{background:#E2E8F0;color:#475569}
+.lf-hxo-pill{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:99px;background:#FEF3C7;color:#92400E;font-size:11px;font-weight:800;white-space:nowrap}
+.lf-hxo-pill.ok{background:#D1FAE5;color:#065F46}
+.lf-hxo-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:12px 14px 14px}
+.lf-hxo-f{display:flex;flex-direction:column;gap:5px;min-width:0}
+.lf-hxo-f.span2{grid-column:1/-1}
+.lf-hxo-f>span{font-size:12px;font-weight:700;color:#334155;display:flex;align-items:center;gap:5px}
+.lf-hxo-f em{font-style:normal;display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;background:#2B4257;color:#fff;font-size:10.5px;font-weight:800}
+.lf-hxo-f em.rec{background:#E7EEF4;color:#2B4257}
+.lf-hxo-f em.opt{background:#EEF2F6;color:#64748B}
+.lf-hxo-f input{height:44px;border-radius:10px;border:1.5px solid #CBD5E1;background:#fff;padding:0 12px;font-size:14px;font-weight:600;color:#0F172A;outline:none;width:100%;min-width:0}
+.lf-hxo-f input:focus{border-color:#2B4257;box-shadow:0 0 0 3px rgba(43,66,87,.12)}
+.lf-hxo-f input.empty{border-color:#2B4257;background:#F8FAFC}
+.lf-hxo-f input.prefill{background:#F8FAFC;color:#475569}
+.lf-hxo-f input.bad{border-color:#B91C1C;background:#FEF2F2}
+.lf-hxo-f small{font-size:11px;color:#94A3B8;font-weight:500;line-height:1.3}
+.lf-hxo-f small.lf-hxo-err{color:#B91C1C;font-weight:700}
+.lf-hxo-supmeta{font-size:11.5px;color:#64748B;font-weight:600;padding:2px 2px 0}
+.lf-hxo-formerr{margin-bottom:10px;padding:9px 11px;border-radius:10px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-size:12px;font-weight:700;line-height:1.45}
+.lf-hxo-foot{padding:12px 22px 18px;border-top:1px solid #EEF2F6;margin-top:14px;background:#fff}
+.lf-hxo-note{font-size:11.5px;font-weight:500;color:#64748B;line-height:1.5;margin-bottom:10px}
+.lf-hxo-note b{color:#2B4257}
+.lf-hxo-actions{display:flex;gap:8px;justify-content:flex-end}
+.lf-hxo-btn{height:44px;padding:0 16px;border-radius:10px;border:1px solid #CBD5E1;background:#fff;color:#334155;font-size:13.5px;font-weight:800;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+.lf-hxo-btn:disabled{opacity:.5;cursor:not-allowed}
+.lf-hxo-btn.pri{background:#2B4257;border-color:#2B4257;color:#fff;box-shadow:0 4px 10px rgba(43,66,87,.24);min-width:170px}
+/* ④ 엑셀 미리보기 */
+.lf-hxo-sheet.wide{max-width:1080px}
+.lf-hxo-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.lf-hxo-chip{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:2px 10px;border-radius:8px;background:#F1F5F9;border:1px solid #DCE4EC;font-size:11.5px;font-weight:700;color:#475569;white-space:nowrap;max-width:100%}
+.lf-hxo-chip b{color:#16232F;font-weight:800;overflow:hidden;text-overflow:ellipsis}
+.lf-hxo-groups{display:grid;grid-template-columns:1.1fr 1.3fr 1.25fr 1fr 1.75fr 1fr;gap:6px;margin-bottom:12px}
+.lf-hxo-grp{border:1px solid #DCE4EC;border-radius:10px;padding:8px 9px;background:#FAFBFD;min-width:0}
+.lf-hxo-grp .lt{font-size:10.5px;font-weight:800;color:#2B4257;letter-spacing:.02em;white-space:nowrap}
+.lf-hxo-grp .nm{font-size:12px;font-weight:800;color:#16232F;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lf-hxo-grp .ds{font-size:10.5px;font-weight:500;color:#64748B;line-height:1.35;margin-top:2px;word-break:keep-all;overflow-wrap:anywhere}
+.lf-hxo-grp.key{background:#EEF3F8;border-color:#BFD0DE}
+.lf-hxo-opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 4px}
+.lf-hxo-optgrp{border:1px solid #DCE4EC;border-radius:10px;padding:8px 9px;background:#FAFBFD;min-width:0}
+.lf-hxo-optlabel{display:block;font-size:10.5px;font-weight:800;color:#2B4257;letter-spacing:.02em;margin-bottom:5px}
+.lf-hxo-optbtns{display:flex;flex-direction:column;gap:5px}
+.lf-hxo-radio{display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 8px;border-radius:8px;border:1px solid #DCE4EC;background:#fff;color:#475569;font-size:12px;font-weight:700;cursor:pointer;text-align:left;width:100%;line-height:1.25;box-sizing:border-box}
+.lf-hxo-radio.on{border-color:#2B4257;background:#EEF3F8;color:#16232F;font-weight:800}
+.lf-hxo-dot{width:15px;height:15px;border-radius:50%;border:1.5px solid #94A3B8;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.lf-hxo-radio.on .lf-hxo-dot{border-color:#2B4257}
+.lf-hxo-radio.on .lf-hxo-dot::after{content:'';width:7px;height:7px;border-radius:50%;background:#2B4257}
+.lf-hxo-sec{font-size:12px;font-weight:800;color:#334155;margin:12px 0 6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lf-hxo-sec span{font-size:11px;font-weight:600;color:#94A3B8}
+.lf-hxo-tbl{border:1px solid #DCE4EC;border-radius:10px;overflow:hidden}
+.lf-hxo-tbl table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+.lf-hxo-tbl th{background:#F1F5F7;color:#475569;font-weight:800;font-size:10.5px;padding:6px 8px;text-align:left;border-bottom:1px solid #DCE4EC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lf-hxo-tbl th em,.lf-hxo-tbl td em{font-style:normal;display:inline-block;color:#2B4257;font-weight:800;margin-right:5px;padding:1px 4px;border-radius:4px;background:#E3EAF1;font-size:9.5px;letter-spacing:.02em;font-family:ui-monospace,Menlo,monospace;vertical-align:1px}
+.lf-hxo-tbl td{padding:6px 8px;border-bottom:1px solid #EEF2F6;font-weight:600;color:#16232F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.lf-hxo-tbl tr:last-child td{border-bottom:none}
+.lf-hxo-tbl td.num{text-align:right}
+.lf-hxo-tbl tr.sum td{background:#F8FAFC;font-weight:800;color:#2B4257}
+.lf-hxo-tbl.lf-hxo-files{max-height:190px;overflow:auto}
+.lf-hxo-warn{display:flex;gap:8px;align-items:flex-start;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:9px 11px;font-size:11.5px;font-weight:600;color:#78350F;line-height:1.5;margin-top:10px}
+.lf-hxo-warn b{font-weight:800}
+.lf-hxo-flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:6px;align-items:stretch;margin-top:6px}
+.lf-hxo-step{border:1px solid #DCE4EC;border-radius:10px;padding:8px 10px;background:#FAFBFD;min-width:0}
+.lf-hxo-step.now{background:#EEF3F8;border-color:#BFD0DE}
+.lf-hxo-step.done{background:#F0FAF5;border-color:#BBE5D4}
+.lf-hxo-step .k{font-size:10.5px;font-weight:800;color:#64748B;letter-spacing:.02em}
+.lf-hxo-step.now .k{color:#2B4257}
+.lf-hxo-step.done .k{color:#047857}
+.lf-hxo-step .t{font-size:12px;font-weight:800;color:#16232F;margin-top:1px}
+.lf-hxo-step .d{font-size:10.5px;font-weight:500;color:#64748B;line-height:1.4;margin-top:2px}
+.lf-hxo-arrow{display:flex;align-items:center;color:#94A3B8;font-size:15px;font-weight:800;padding:0 1px}
+.lf-hxo-prompt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;border:1px dashed #BFD0DE;border-radius:10px;background:#F8FAFC;padding:10px}
+.lf-hxo-prompt .q{font-size:12.5px;font-weight:700;color:#16232F;flex:1 1 240px;min-width:0}
+.lf-hxo-prompt .q span{display:block;font-size:11px;color:#64748B;font-weight:500;margin-top:2px;line-height:1.45}
+.lf-hxo-prompt .b1,.lf-hxo-prompt .b2{min-height:44px;padding:0 14px;border-radius:9px;font-size:12.5px;font-weight:800;white-space:nowrap;cursor:pointer;flex:1 1 auto}
+.lf-hxo-prompt .b1{border:1px solid #CBD5E1;background:#fff;color:#475569}
+.lf-hxo-prompt .b2{border:1px solid #2B4257;background:#2B4257;color:#fff}
+.lf-hxo-prompt .b2:disabled{opacity:.5;cursor:not-allowed}
+.lf-hxo-done{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;border:1px solid #BBE5D4;border-radius:10px;background:#F0FAF5;padding:10px 12px;font-size:12.5px;font-weight:600;color:#065F46;line-height:1.45}
+.lf-hxo-done>div{flex:1 1 200px;min-width:0}
+.lf-hxo-done .lf-hxo-btn{flex:0 0 auto}
+.lf-hxo-foot.wide{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:12px}
+.lf-hxo-foot.wide .lf-hxo-note{margin-bottom:0;flex:1 1 240px}
+.lf-hxo-foot.wide .lf-hxo-actions{flex:0 0 auto}
+@media (max-width:760px){
+  .lf-hxo{padding:16px;align-items:center}
+  .lf-hxo-groups{grid-template-columns:1fr 1fr 1fr}
+  .lf-hxo-opts{grid-template-columns:1fr 1fr}
+  .lf-hxo-flow{grid-template-columns:1fr}
+  .lf-hxo-arrow{display:none}
+  .lf-hxo-sheet.wide{max-width:100%}
+}
+@media (max-width:480px){
+  .lf-hxo{padding:0;align-items:flex-end}
+  .lf-hxo-alert{flex-direction:column;align-items:flex-start;gap:6px}
+  .lf-hxo-cardh{padding:8px 10px;gap:6px}
+  .lf-hxo-cardh b{font-size:13px}
+  .lf-hxo-pill{font-size:10px;padding:0 6px}
+  .lf-hxo-tag{font-size:10px;padding:0 6px}
+  .lf-hxo-sheet{max-width:100%;max-height:92vh;border-radius:20px 20px 0 0}
+  .lf-hxo-head{padding:16px 16px 10px}
+  .lf-hxo-title{font-size:17px}
+  .lf-hxo-body{padding:0 16px}
+  .lf-hxo-grid{grid-template-columns:1fr;padding:10px 12px 12px}
+  .lf-hxo-foot{padding:12px 16px 16px}
+  .lf-hxo-actions{flex-direction:column-reverse}
+  .lf-hxo-btn{width:100%}
+  .lf-hxo-actions .lf-hxo-btn{width:100%}
+  .lf-hxo-groups{grid-template-columns:1fr 1fr}
+  .lf-hxo-opts{grid-template-columns:1fr}
+  .lf-hxo-sheet.wide .lf-hxo-tbl{overflow-x:auto}
+  .lf-hxo-sheet.wide .lf-hxo-tbl table{min-width:760px}
+  .lf-hxo-sheet.wide .lf-hxo-tbl.lf-hxo-files table{min-width:560px}
+  .lf-hxo-close{width:44px;height:44px}
+  .lf-hxo-prompt .b1,.lf-hxo-prompt .b2{flex:1 1 100%}
+  .lf-hxo-foot.wide .lf-hxo-actions{flex:1 1 100%}
+}
