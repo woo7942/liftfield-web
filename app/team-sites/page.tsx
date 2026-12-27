@@ -12,6 +12,7 @@ import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { fetchUserProfile } from '@/lib/account';
 import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 import {
   cleanAddressInput,
   stripSidoPrefix,
@@ -172,7 +173,36 @@ interface CacheRow {
 
 type SortKey = 'name' | 'teamName' | 'elevatorCount' | 'contractType';
 
-const CONTRACT_TYPES = ['종합계약', '일반계약', '분담종합계약', '분담일반계약', '종합SMART계약'];
+const CONTRACT_TYPES = ['종합계약', '일반계약', '분담종합계약', '분담일반계약', '종합SMART계약', '일반SMART계약'];
+
+/** 계약종류 → 배지 색 토큰 클래스(globals.css .ct-*) — 미입력은 점선 회색 ct-none */
+function contractTypeClass(contractType?: string): string {
+  switch ((contractType || '').trim()) {
+    case '종합계약': return 'ct-comprehensive';
+    case '분담종합계약': return 'ct-shared-comprehensive';
+    case '일반계약': return 'ct-general';
+    case '분담일반계약': return 'ct-shared-general';
+    case '종합SMART계약': return 'ct-smart';
+    case '일반SMART계약': return 'ct-general-smart';
+    default: return 'ct-none';
+  }
+}
+
+/** 계약 미입력 배지 문구 (목록 카드 · 상세 헤더 · 모아보기 헤더 공통) */
+const CONTRACT_NONE_LABEL = '계약 미입력';
+
+/** 좁은 화면(<728px → 바텀시트 브레이크포인트 ≤719px) 여부 — 정보 카드 기본 접힘/펼침 판단용 */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const sync = () => setMatches(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [query]);
+  return matches;
+}
 
 const SORT_CHIPS: [SortKey, string][] = [
   ['name', '현장명'],
@@ -348,6 +378,9 @@ export default function TeamSitesPage() {
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState<Partial<SiteItem>>({});
   const [expandedElevatorId, setExpandedElevatorId] = useState<string | null>(null);
+  // 계약·현장 정보 카드 펼침 상태 — auto: 화면 폭·호기 펼침에 따라 자동 · open/closed: 사용자가 직접 토글
+  const [infoUserState, setInfoUserState] = useState<'auto' | 'open' | 'closed'>('auto');
+  const isNarrowSheet = useMediaQuery('(max-width: 719px)');
   const [showSitePassword, setShowSitePassword] = useState(false);
 
   const [cacheSearching, setCacheSearching] = useState(false);
@@ -411,6 +444,7 @@ export default function TeamSitesPage() {
       } else if (selectedSite) {
         setSelectedSite(null);
         setExpandedElevatorId(null);
+        setInfoUserState('auto');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -419,8 +453,12 @@ export default function TeamSitesPage() {
   }, [showAddModal, selectedSite, addLoading, qrOpen, showImportModal, showMonthlyModal]);
 
   // ─── 모바일 뒤로가기: 맨 위 모달 1개씩 닫기 (QR·거래처·월보수료 모달은 각 컴포넌트가 직접 등록) ───
-  useBackClose(!!selectedSite, () => { setSelectedSite(null); setExpandedElevatorId(null); });
+  useBackClose(!!selectedSite, () => { setSelectedSite(null); setExpandedElevatorId(null); setInfoUserState('auto'); });
   useBackClose(showAddModal, () => { if (!addLoading) closeAddModal(); });
+
+  // ─── 모달·오버레이가 떠 있는 동안 뒤 배경(현장 카드 목록) 스크롤 잠금 ───
+  //  상세 · 등록/수정 · QR · 관리자 도구 모달 중 하나라도 열려 있으면 body 고정, 닫으면 원래 scrollY 복원.
+  useBodyScrollLock(!!selectedSite || showAddModal || qrOpen || showImportModal || showMonthlyModal);
 
   // ─── 인증 ───
   useEffect(() => {
@@ -642,6 +680,8 @@ export default function TeamSitesPage() {
     setEditForm(site);
     setEditMode(false);
     setShowSitePassword(false);
+    setExpandedElevatorId(null);
+    setInfoUserState('auto');
     setSiteElevators([]);
     setElevatorsLoading(true);
 
@@ -1261,6 +1301,7 @@ export default function TeamSitesPage() {
     resetLookupState();
     setSelectedSite(null);
     setExpandedElevatorId(null);
+    setInfoUserState('auto');
     setShowAddModal(true);
     const { data } = await supabase.from('elevators').select('elevator_no, dong, hogi_no').eq('site_id', site.id);
     setExistingElevs(data || []);
@@ -1595,7 +1636,10 @@ export default function TeamSitesPage() {
             {groupKeys.map(key => (
               <section key={key} className="lf-ts-group">
                 <div className="lf-ts-grouphead">
-                  <span className="lf-ts-groupname">📂 {key}</span>
+                  <span className="lf-ts-groupname">
+                    <span aria-hidden="true">📂</span>
+                    <span className={`lf-ts-ctype ${contractTypeClass(key === '미분류' ? '' : key)}`}>{key === '미분류' ? CONTRACT_NONE_LABEL : key}</span>
+                  </span>
                   <span className="lf-ts-groupmeta">
                     {groupedByContract[key].length}개 현장 · {groupedByContract[key].reduce((sum, s) => sum + (s.elevatorCount || 0), 0)}대 · 보수료 {groupedByContract[key].reduce((sum, s) => sum + (s.maintenanceFee || 0), 0).toLocaleString()}원
                   </span>
@@ -2068,17 +2112,24 @@ export default function TeamSitesPage() {
         // 삭제 권한: 기존 규칙 유지(관리자 + 본인 팀 현장)
         const canManageThisSite = canEdit || isOwnTeamSite;
         const dd = contractDday(selectedSite.contractEnd);
-        const subParts: string[] = [];
-        if (selectedSite.contractStart || selectedSite.contractEnd) {
-          subParts.push(`계약 ${selectedSite.contractStart || '?'} ~ ${selectedSite.contractEnd || '?'}`);
-        }
-        if (selectedSite.maintenanceFee) subParts.push(`월 보수료 ${selectedSite.maintenanceFee.toLocaleString()}원`);
+        // 현장 정보 카드 펼침: 사용자가 직접 고른 open/closed 우선, 아니면 화면 폭·호기 펼침에 따라 자동
+        //  · 넓은 화면(≥728px): 기본 펼침 · 호기 펼치면 슬림 1줄로 자동 접힘 · 호기 모두 닫으면 원복
+        //  · 좁은 화면(<728px): 기본은 컴팩트 요약만 · 호기 펼치면 더보기 자동 닫힘
+        const infoExpanded = infoUserState === 'auto' ? (isNarrowSheet ? false : !expandedElevatorId) : infoUserState === 'open';
+        const toggleInfo = () => {
+          setInfoUserState(infoExpanded ? 'closed' : 'open');
+        };
+        const toggleElevator = (elevId: string) => {
+          setExpandedElevatorId(prev => (prev === elevId ? null : elevId));
+          // 호기를 누르면 정보 카드는 다시 자동 규칙으로
+          setInfoUserState('auto');
+        };
         // 표시 전용: 한 칸에 이어 붙은 번호를 번호별 tel: 칩으로 나눔 (DB 저장값 무변경 · lib/phone.ts)
         const phoneNums = splitPhoneList(selectedSite.phones);
         const emergencyNums = splitPhoneList(selectedSite.emergencyPhones);
         const canCall = phoneNums.length > 0;
         const canMap = !!(selectedSite.address || (selectedSite.lat && selectedSite.lng));
-        const closeDetail = () => { setSelectedSite(null); setExpandedElevatorId(null); };
+        const closeDetail = () => { setSelectedSite(null); setExpandedElevatorId(null); setInfoUserState('auto'); };
         return (
         <div
           className="lf-tsm-ov"
@@ -2096,14 +2147,13 @@ export default function TeamSitesPage() {
             <header className="lf-tsm-head">
               <div className="lf-tsm-headtop">
                 {selectedSite.teamName && <span className="lf-tsm-badge team">{selectedSite.teamName}</span>}
-                {selectedSite.contractType && <span className="lf-tsm-badge ctype">{selectedSite.contractType}</span>}
+                <span className={`lf-tsm-badge ctype ${contractTypeClass(selectedSite.contractType)}`}>{selectedSite.contractType || CONTRACT_NONE_LABEL}</span>
                 {dd && <span className={`lf-tsm-badge dd ${dd.tone}`}>{dd.label}</span>}
                 <button type="button" onClick={closeDetail} className="lf-tsm-x" aria-label="닫기(ESC)">
                   {TsMIcon.x}
                 </button>
               </div>
               <h2 className="lf-tsm-headname" id="lf-tsm-detail-title">{selectedSite.name}</h2>
-              {subParts.length > 0 && <p className="lf-tsm-headsub">{subParts.join(' · ')}</p>}
             </header>
 
             <div className="lf-tsm-body">
@@ -2164,7 +2214,7 @@ export default function TeamSitesPage() {
                         {phoneNums.length > 0 && (
                           <>
                             <p className="lf-tsm-subl">전화번호{phoneNums.length > 1 ? ` · ${phoneNums.length}개` : ''}</p>
-                            <div className="lf-tsm-chips">
+                            <div className={`lf-tsm-chips${phoneNums.length === 1 ? ' single' : ''}`}>
                               {phoneNums.map((num, i) => (
                                 <a key={`p${i}`} className="lf-tsm-chip" href={`tel:${phoneTel(num)}`}>
                                   {TsMIcon.phone}
@@ -2177,7 +2227,7 @@ export default function TeamSitesPage() {
                         {emergencyNums.length > 0 && (
                           <>
                             <p className="lf-tsm-subl">비통번호{emergencyNums.length > 1 ? ` · ${emergencyNums.length}개` : ''}</p>
-                            <div className="lf-tsm-chips">
+                            <div className={`lf-tsm-chips${emergencyNums.length === 1 ? ' single' : ''}`}>
                               {emergencyNums.map((num, i) => (
                                 <a key={`e${i}`} className="lf-tsm-chip em" href={`tel:${phoneTel(num)}`}>
                                   {TsMIcon.siren}
@@ -2207,16 +2257,6 @@ export default function TeamSitesPage() {
                       {!selectedSite.lat && (
                         <p className="lf-tsm-warn">⚠️ 좌표가 없어 지도에 표시되지 않아요. 수정 후 저장하면 다시 시도돼요.</p>
                       )}
-                    </section>
-                  )}
-
-                  {/* ④ 메모 */}
-                  {selectedSite.memo && (
-                    <section className="lf-tsm-card">
-                      <h3 className="lf-tsm-cardh">
-                        <span className="lf-tsm-cardt">{TsMIcon.note}메모</span>
-                      </h3>
-                      <p className="lf-tsm-memo">{selectedSite.memo}</p>
                     </section>
                   )}
                 </div>
@@ -2250,7 +2290,7 @@ export default function TeamSitesPage() {
                                 <div key={elev.id} className={`lf-tsm-acc${isOpen ? ' open' : ''}`}>
                                   <button
                                     type="button"
-                                    onClick={() => setExpandedElevatorId(isOpen ? null : elev.id)}
+                                    onClick={() => toggleElevator(elev.id)}
                                     className="lf-tsm-accb"
                                     aria-expanded={isOpen}
                                   >
@@ -2292,6 +2332,15 @@ export default function TeamSitesPage() {
                       </div>
                     )}
                   </section>
+
+                  {/* ⑥ 계약·현장 정보 — 호기 목록 아래 (넓은 화면 기본 펼침 · 호기 펼치면 슬림 1줄 / 좁은 화면은 헤더 바로 아래 컴팩트 요약) */}
+                  <SiteInfoCard
+                    site={selectedSite}
+                    dd={dd}
+                    narrow={isNarrowSheet}
+                    expanded={infoExpanded}
+                    onToggle={toggleInfo}
+                  />
                 </div>
               </div>
             </div>
@@ -2479,6 +2528,12 @@ const TsMIcon = {
   cal: (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M8 3v4M16 3v4" /></svg>
   ),
+  doc: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4" /><path d="M10 12h5M10 16h5" /></svg>
+  ),
+  chevSm: (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+  ),
   x: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
   ),
@@ -2519,6 +2574,29 @@ function contractDday(end?: string): { label: string; tone: DdayTone } | null {
   return { label: `D-${days}`, tone: 'normal' };
 }
 
+// ─── 계약기간 경과율 (계약·현장 정보 카드 경과 막대) — contract_start/contract_end 만으로 계산 ───
+function parseYmd(v?: string): Date | null {
+  const m = String(v || '').trim().slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function contractProgress(start?: string, end?: string): { pct: number; daysLeft: number } | null {
+  const s = parseYmd(start);
+  const e = parseYmd(end);
+  if (!s || !e) return null;
+  const total = e.getTime() - s.getTime();
+  if (total <= 0) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const elapsed = Math.min(Math.max(today - s.getTime(), 0), total);
+  return {
+    pct: Math.round((elapsed / total) * 100),
+    daysLeft: Math.round((e.getTime() - today) / 86400000),
+  };
+}
+
 // ─── 현장 카드 (PC 3열 · 태블릿 2열 · 모바일 1열) ───
 function SiteCard({
   site, canEdit, onClick, onDelete,
@@ -2549,7 +2627,7 @@ function SiteCard({
     >
       <div className="lf-ts-top">
         {site.teamName && <span className="lf-ts-team">{site.teamName}</span>}
-        {site.contractType && <span className="lf-ts-ctype">{site.contractType}</span>}
+        <span className={`lf-ts-ctype ${contractTypeClass(site.contractType)}`}>{site.contractType || CONTRACT_NONE_LABEL}</span>
         {dd && <span className={`lf-ts-dd ${dd.tone}`}>{dd.label}</span>}
       </div>
 
@@ -2616,5 +2694,113 @@ function SiteCard({
         )}
       </div>
     </article>
+  );
+}
+
+// ─── 계약·현장 정보 카드 (상세 모달 ⑥) — 이미 받은 SITE_BASE_COLS/SITE_BIZ_COLS 값만 사용(추가 쿼리 0) ───
+function SiteInfoCard({
+  site, dd, narrow, expanded, onToggle,
+}: {
+  site: SiteItem;
+  dd: { label: string; tone: DdayTone } | null;
+  narrow: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const fee = site.maintenanceFee || 0;
+  const hasPeriod = !!(site.contractStart || site.contractEnd);
+  const periodText = hasPeriod ? `${site.contractStart || '?'} ~ ${site.contractEnd || '?'}` : '계약기간 미등록';
+  const progress = contractProgress(site.contractStart, site.contractEnd);
+  const hasBiz = !!(site.bizNo || site.bizCeo || site.bizBranchNo || site.bizUptae || site.bizJongmok || site.bizEmail);
+  const bizRows = [
+    { label: '사업자번호', value: site.bizNo },
+    { label: '대표자', value: site.bizCeo },
+    { label: '업태', value: site.bizUptae },
+    { label: '종목', value: site.bizJongmok },
+  ].filter(r => r.value);
+  const toggleLabel = expanded ? '접기' : (narrow ? '현장 정보 더보기' : '펼치기');
+
+  return (
+    <section
+      className={`lf-tsm-card lf-tsm-info${expanded ? '' : ' is-closed'}`}
+      id="lf-tsm-site-info"
+      aria-label="계약·현장 정보"
+    >
+      <div className="lf-tsm-info-h">
+        <span className="lf-tsm-cardt">{TsMIcon.doc}계약·현장 정보</span>
+        {dd && <span className="lf-tsm-info-dd"><span className={`lf-tsm-badge dd ${dd.tone}`}>{dd.label}</span></span>}
+        <span className="lf-tsm-info-slim">
+          <span className="dds">{dd ? dd.label : '계약기간 미등록'}</span><span className="sep">·</span>
+          {fee ? <>월 <b>{fee.toLocaleString()}원</b></> : <b>월 보수료 미등록</b>}
+        </span>
+        <button
+          type="button"
+          className="lf-tsm-info-toggle"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-controls="lf-tsm-info-body"
+        >
+          <span>{toggleLabel}</span>{TsMIcon.chevSm}
+        </button>
+      </div>
+      <div className="lf-tsm-info-m-sum">
+        {periodText} <span className="u">·</span> {fee ? `월 ${fee.toLocaleString()}원` : '월 보수료 미등록'}
+      </div>
+      <div className="lf-tsm-info-b" id="lf-tsm-info-body">
+        <div className="lf-tsm-ct-tiles">
+          <div className="lf-tsm-ct-tile">
+            <div className="lf-tsm-ct-l">계약기간</div>
+            {hasPeriod ? (
+              <div className="lf-tsm-ct-v">{site.contractStart || '?'} <span className="tilde">~</span> {site.contractEnd || '?'}</div>
+            ) : (
+              <div className="lf-tsm-ct-v none">미등록</div>
+            )}
+          </div>
+          <div className="lf-tsm-ct-tile">
+            <div className="lf-tsm-ct-l">월 보수료</div>
+            {fee ? (
+              <div className="lf-tsm-ct-v fee">{fee.toLocaleString()}<span className="u">원/월</span></div>
+            ) : (
+              <div className="lf-tsm-ct-v fee none">미등록</div>
+            )}
+          </div>
+        </div>
+        <div className="lf-tsm-progrow">
+          <div className="lf-tsm-prog"><span style={{ width: `${progress ? progress.pct : 0}%` }} /></div>
+          <div className="lf-tsm-progcap">
+            {progress ? (
+              progress.daysLeft > 0
+                ? <><b>{progress.pct}%</b> 경과 · {progress.daysLeft}일 남음</>
+                : <><b>{progress.pct}%</b> 경과 · 계약만료</>
+            ) : '미등록'}
+          </div>
+        </div>
+        <div className="lf-tsm-info-sec">
+          <div className="lf-tsm-info-sech">
+            <span className="t">사업자 · 세금계산서</span>
+            <span className={`lf-tsm-reg ${hasBiz ? 'ok' : 'none'}`}>{hasBiz ? '등록됨' : '미등록'}</span>
+          </div>
+          {hasBiz ? (
+            <div className="lf-tsm-kv2">
+              {bizRows.map(r => (
+                <div key={r.label} className="lf-tsm-kv"><span className="lf-tsm-kvl">{r.label}</span><span className="lf-tsm-kvv">{r.value}</span></div>
+              ))}
+              {site.bizBranchNo && (
+                <div className="lf-tsm-kv"><span className="lf-tsm-kvl">종사업장번호</span><span className="lf-tsm-kvv">{site.bizBranchNo}</span></div>
+              )}
+              {site.bizEmail && (
+                <div className="lf-tsm-kv span2"><span className="lf-tsm-kvl">세금계산서</span><span className="lf-tsm-kvv">{site.bizEmail}</span></div>
+              )}
+            </div>
+          ) : (
+            <p className="lf-tsm-info-empty">사업자·세금계산서 정보 미등록 — 관리자 엑셀 일괄등록에서 입력하면 세금계산서 발급에 바로 쓸 수 있어요.</p>
+          )}
+        </div>
+        <div className="lf-tsm-info-sec lf-tsm-info-memosec">
+          <span className="t">현장 메모</span>
+          {site.memo ? <p className="lf-tsm-memo">{site.memo}</p> : <span className="lf-tsm-info-empty">미등록</span>}
+        </div>
+      </div>
+    </section>
   );
 }
