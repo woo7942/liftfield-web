@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { parseQrElevatorNo } from '@/lib/teamSitesRegister';
+import { useBackClose } from '@/lib/useBackClose';
 
 type ScanMode = 'starting' | 'camera' | 'fallback' | 'unsupported';
 
@@ -37,6 +38,8 @@ function CamIcon() {
 }
 
 export default function QrScanner({ onClose, onDetected }: Props) {
+  // 모바일 뒤로가기: QR 스캐너만 닫힌다(아래 등록/수정 모달은 유지)
+  useBackClose(true, onClose);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const doneRef = useRef(false);

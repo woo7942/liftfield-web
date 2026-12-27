@@ -13,6 +13,7 @@ import UiCard from '@/components/ui/UiCard';
 import UiButton from '@/components/ui/UiButton';
 import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
 import { accountTypeOf } from '@/lib/account';
+import { useBackClose } from '@/lib/useBackClose';
 import {
   isEscalatorType,
   ELEVATOR_CAUSE_GROUPS,
@@ -838,6 +839,26 @@ const groupedElevators = useMemo(() => {
     { label: '처리중', count: monthFaults.filter(f => f.status === '처리중').length, color: C.primary },
     { label: '완료', count: monthFaults.filter(f => f.status === '완료').length, color: C.green },
   ];
+
+  // ─── 모바일 뒤로가기 + Esc: 겹쳐 열린 모달을 맨 위부터 1개씩 닫기 ───
+  useBackClose(pdfModal, () => setPdfModal(false));
+  useBackClose(!!receiveTarget, () => setReceiveTarget(null));
+  useBackClose(detailModal, () => setDetailModal(false));
+  useBackClose(reportModal, () => { if (!isSubmitting) { setReportModal(false); resetForm(); } });
+
+  useEffect(() => {
+    if (!reportModal && !receiveTarget && !detailModal && !pdfModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pdfModal) { setPdfModal(false); return; }
+      if (receiveTarget) { setReceiveTarget(null); return; }
+      if (detailModal) { setDetailModal(false); return; }
+      if (reportModal && !isSubmitting) { setReportModal(false); resetForm(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportModal, receiveTarget, detailModal, pdfModal, isSubmitting]);
 
   if (loading) {
     return (

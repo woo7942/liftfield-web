@@ -11,6 +11,7 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { fetchUserProfile } from '@/lib/account';
+import { useBackClose } from '@/lib/useBackClose';
 import {
   cleanAddressInput,
   stripSidoPrefix,
@@ -427,6 +428,10 @@ export default function TeamSitesPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAddModal, selectedSite, addLoading, qrOpen, showImportModal, showMonthlyModal]);
+
+  // ─── 모바일 뒤로가기: 맨 위 모달 1개씩 닫기 (QR·거래처·월보수료 모달은 각 컴포넌트가 직접 등록) ───
+  useBackClose(!!selectedSite, () => { setSelectedSite(null); setExpandedElevatorId(null); });
+  useBackClose(showAddModal, () => { if (!addLoading) closeAddModal(); });
 
   // ─── 인증 ───
   useEffect(() => {

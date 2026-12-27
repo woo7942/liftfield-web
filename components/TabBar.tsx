@@ -2,8 +2,9 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { C, Icon } from "@/lib/theme";
+import { useBackClose } from "@/lib/useBackClose";
 import { supabase } from "@/lib/supabase";
 import AdminAlerts from "@/components/AdminAlerts";
 import FaultAlerts from "@/components/FaultAlerts";
@@ -466,7 +467,10 @@ function BottomTabBar({ active, mode }: { active: string; mode: AccountMode }) {
 // ─────────────────────────────────────────────
 function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mode: AccountMode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // 모바일 뒤로가기: 전체메뉴 시트가 열려 있으면 시트만 닫는다(페이지 유지)
+  const back = useBackClose(open, () => setOpen(false));
   const byKey = new Map(tabs.map((t) => [t.key, t]));
   const groups = adGroupsFor(tabs);
 
@@ -488,7 +492,15 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const go = (path: string) => { setOpen(false); router.push(path); };
+  // 시트가 열린 채 다른 페이지로 이동할 때: 더미 엔트리를 되돌리면 이동이 취소되므로
+  // leave() 로 레이어만 해제한 뒤 router.replace → [이전 페이지, 목적지] 스택(죽은 뒤로가기 0)
+  const go = (path: string) => {
+    if (!open) { router.push(path); return; }
+    if (path === pathname) { setOpen(false); return; } // 같은 화면 타일: 시트만 닫기(더미 정리)
+    back.leave();
+    setOpen(false);
+    router.replace(path);
+  };
   // 스와이프 직후 따라오는 클릭 무시 (일반 탭은 그대로 동작)
   const tap = (fn: () => void) => () => {
     if (suppressClick.current) { suppressClick.current = false; return; }

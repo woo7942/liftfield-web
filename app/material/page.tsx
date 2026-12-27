@@ -9,6 +9,7 @@ import { accountTypeOf } from '@/lib/account';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
+import { useBackClose } from '@/lib/useBackClose';
 
 const KST_TZ = 'Asia/Seoul';
 
@@ -415,6 +416,12 @@ export default function MaterialPage() {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anyModal, pendingAction, registerModal, pdfModal, detailItem, actionLoading, registerLoading]);
+
+  // 모바일 뒤로가기: 맨 위 모달 1개씩 닫기 (상세 위 확인 다이얼로그는 확인만 먼저 · 삭제 완료 시 두 레이어가 한 커밋에 닫혀 go(-2) 1회)
+  useBackClose(!!detailId, () => setDetailId(null));
+  useBackClose(pdfModal, () => setPdfModal(false));
+  useBackClose(registerModal, () => { if (!registerLoading) closeRegister(); });
+  useBackClose(!!pendingAction, () => { if (!actionLoading) setPendingAction(null); });
 
   // ✅ 자재신청 등록 폼 초기화
   function resetRegisterForm() {

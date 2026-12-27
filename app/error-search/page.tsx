@@ -24,6 +24,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import { LF } from '@/lib/ui-tokens';
 import { MAKERS, normalizeMaker } from '@/components/fault/MakerModelPicker';
 import { analyze, fetchCodedFaults, normCode, parseCodes, cleanAction, topTexts, type FaultRow } from '@/components/fault/faultAnalysis';
+import { useBackClose } from '@/lib/useBackClose';
 
 interface BookRow {
   id: string; maker: string; model: string | null; code: string; code_norm: string;
@@ -100,6 +101,8 @@ function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // 모바일 뒤로가기: 열려 있는 시트만 닫는다(검색 조건 시트 · 기종별 매뉴얼 시트 공통)
+  useBackClose(true, onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     document.addEventListener('keydown', onKey);

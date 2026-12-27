@@ -12,6 +12,7 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, LFH } from '@/lib/ui-tokens';
 import { NV, todayStr } from '@/components/inspection-calendar/util';
+import { useBackClose } from '@/lib/useBackClose';
 
 interface UserInfo {
   uid: string;
@@ -855,6 +856,11 @@ export default function InspectionPage() {
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [selectedSite, siteGroupChoices, reportPreviewOpen]);
+
+  // 모바일 뒤로가기: 리포트 미리보기(중첩) → 같은 주소 선택 → 점검 패널 순으로 맨 위 1개씩 닫기
+  useBackClose(!!selectedSite, () => setSelectedSite(null));
+  useBackClose(!!siteGroupChoices, () => setSiteGroupChoices(null));
+  useBackClose(reportPreviewOpen, () => setReportPreviewOpen(false));
 
   if (loading) {
     return (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NV } from './util';
+import { useBackClose } from '@/lib/useBackClose';
 
 // ─────────────────────────────────────────────
 // 캘린더 공용 UI 조각 (점검 탭 슬레이트 네이비 #2B4257)
@@ -42,6 +43,8 @@ export function Tabs<T extends string>({ items, value, onChange }: {
 export function Modal({ children, onClose, width = 460, title }: {
   children: React.ReactNode; onClose: () => void; width?: number; title?: string;
 }) {
+  // 모바일 뒤로가기: 이 시트/모달만 닫기 (조건부 렌더되는 동안 항상 열림)
+  useBackClose(true, onClose);
   // SSR 에서 window 접근 금지 → 처음엔 false, 마운트 후 측정
   const [wide, setWide] = useState(false);
   useEffect(() => {

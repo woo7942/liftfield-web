@@ -9,6 +9,7 @@
 //  · 100건/파일 자동 분할 — 홈택스_월보수료_YYYY-MM_1ofN.xlsx (브라우저 생성 · 서버 전송 0건)
 // ─────────────────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
+import { useBackClose } from '@/lib/useBackClose';
 import {
   HFX,
   HOMETAX_COLUMN_COUNT,
@@ -153,6 +154,9 @@ export default function MonthlyFeeExportModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [allowed, busy, onClose]);
+
+  // 모바일 뒤로가기: 생성 중(busy)이 아니면 닫기
+  useBackClose(allowed, () => { if (!busy) onClose(); });
 
   useEffect(() => {
     if (!itemEdited) setItemName(defaultMonthlyItemName(year, month));

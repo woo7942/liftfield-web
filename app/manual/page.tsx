@@ -17,6 +17,7 @@ import { MANUALS_DATA } from '@/lib/manualsData';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
 import { LF } from '@/lib/ui-tokens';
+import { useBackClose } from '@/lib/useBackClose';
 
 type Hit = { key: string; maker: string; file: string; label: string; idx: number };
 type Item = { file: string; label: string; idx: number };
@@ -124,6 +125,9 @@ function ManualInner() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [lbOpen, closeLb, stepLb]);
+
+  // 모바일 뒤로가기: 라이트박스만 닫기 (URL ?open= replaceState 는 태그가 지워져도 위 레이어 닫기로 동작)
+  useBackClose(lbOpen, closeLb);
 
   const clearQ = useCallback(() => {
     setQ('');

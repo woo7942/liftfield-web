@@ -14,6 +14,7 @@ import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import QuoteDocV2 from './quote-doc-v2';
 import { HometaxToolbar, HometaxExportDialog } from './HometaxExportPanel';
 import { isMissingColumnError } from '@/lib/hometax-excel';
+import { useBackClose } from '@/lib/useBackClose';
 
 
 interface MaterialItem {
@@ -216,6 +217,25 @@ export default function QuotePage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedQuote]);
+
+  // 작성/수정 모달: Escape 키로 닫기
+  useEffect(() => {
+    if (!showCreate) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (saving) return;
+        setShowCreate(false);
+        resetCreateForm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCreate, saving]);
+
+  // 모바일 뒤로가기: 상세·작성/수정 모달을 1개씩 닫기 (홈택스 시트는 HometaxExportDialog 가 직접 등록)
+  useBackClose(!!selectedQuote, () => { setSelectedQuote(null); setShowRejectInput(false); });
+  useBackClose(showCreate, () => { if (saving) return; setShowCreate(false); resetCreateForm(); });
 
   useEffect(() => {
     if (!showCreate || !siteSearch.trim() || !userInfo) { setSiteResults([]); return; }

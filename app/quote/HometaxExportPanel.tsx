@@ -8,6 +8,7 @@
 //  · 다운로드만으로 invoice_issued 를 바꾸지 않는다 — 사용자가 [발행 완료로 표시]를 눌러야 바뀜
 // ─────────────────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
+import { useBackClose } from '@/lib/useBackClose';
 import { supabase } from '@/lib/supabase';
 import {
   BuyerDraft,
@@ -225,6 +226,9 @@ export function HometaxExportDialog({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose, saving, allowed]);
+
+  // 모바일 뒤로가기: 저장 중(saving)이 아니면 닫기 (상세 모달 위에 떠 있으면 이 시트만 먼저 닫힘)
+  useBackClose(allowed, () => { if (!saving) onClose(); });
 
   const backdrop = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget && !saving) onClose();

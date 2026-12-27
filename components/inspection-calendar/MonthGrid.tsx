@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Panel } from './ui';
 import { holidayOf } from './holidays';
 import { NV, WEEK_KO, addDays, dowOf, fmtRange, fmtTime, hasTime, planForDay, timeLabel, todayStr } from './util';
+import { useBackClose } from '@/lib/useBackClose';
 
 // ─────────────────────────────────────────────
 // 월간 그리드
@@ -56,6 +57,8 @@ export default function MonthGrid({
 
   // '+N' 주간 팝오버
   const [weekPop, setWeekPop] = useState<number | null>(null);
+  // 모바일 뒤로가기: 주간 팝오버만 닫기
+  useBackClose(weekPop !== null, () => setWeekPop(null));
   useEffect(() => {
     if (weekPop === null) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setWeekPop(null); };

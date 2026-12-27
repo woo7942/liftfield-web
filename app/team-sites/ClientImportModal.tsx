@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { isMissingColumnError } from '@/lib/hometax-excel';
+import { useBackClose } from '@/lib/useBackClose';
 import {
   CLIENT_FIELDS,
   ClientFieldKey,
@@ -117,6 +118,9 @@ export default function ClientImportModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [allowed, busy, onClose]);
+
+  // 모바일 뒤로가기: 저장 중(busy)이 아니면 닫기
+  useBackClose(allowed, () => { if (!busy) onClose(); });
 
   const siteById = useMemo(() => {
     const m = new Map<string, SiteMatchTarget>();
