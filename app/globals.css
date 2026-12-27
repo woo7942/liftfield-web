@@ -4137,16 +4137,22 @@ tr.lf-sel td{background:#F1F5F9 !important}
 
 /* ══════════════════════════════════════════════════════════════
    하단 메뉴 — A+D 합체 플로팅 알약 바 (components/TabBar.tsx)
-   · 좁은 폰(<600px): AD-1 — 5자리 유리 알약 + 솟은 🔴고장접수 + 위로 스와이프 전체메뉴 시트
-   · 넓은 화면(≥600px): AD-와이드 — 11개 한 줄 알약 + 그룹 구분선 2개
+   · 전 폭 공통 AD-1 — 5자리 유리 알약(가운데 정렬 · 최대 440px) + 솟은 🔴고장접수 + 전체메뉴 시트
+   · 넓은 화면에서도 같은 알약 · 시트(최대 520px)를 가운데에 둔다 (11개 한 줄 AD-와이드 분기 없음)
    · PC 관리자(≥768px)는 AdminSidebar 그대로 (여기 영향 없음)
    ══════════════════════════════════════════════════════════════ */
 .lf-adbar, .lf-adbar * { box-sizing: border-box; }
 .lf-adbar button { background: none; border: none; padding: 0; margin: 0; cursor: pointer; font-family: inherit; -webkit-tap-highlight-color: transparent; }
 .lf-adbar .lf-adlab { display: block; white-space: nowrap; line-height: 1.15; }
 
-.lf-adwrap { position: fixed; left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 48; font-family: var(--lf-font); touch-action: none; user-select: none; -webkit-user-select: none; }
-.lf-adwrap.lf-adwrap-wide { left: 12px; right: 12px; }
+.lf-adwrap { position: fixed; left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: 440px; margin: 0 auto; z-index: 48; font-family: var(--lf-font); touch-action: none; user-select: none; -webkit-user-select: none; }
+
+/* 하단 페이드 — 바 뒤·아래 12px 틈으로 뒤 콘텐츠가 어수선하게 비치지 않게 (딤 z45·시트 z46·알약 z48 아래, 클릭 통과) */
+.lf-adfade {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 136px; z-index: 44; pointer-events: none;
+  background: linear-gradient(to top, #F3F5F9 0%, #F3F5F9 38%, rgba(243,245,249,.62) 66%, rgba(243,245,249,0) 100%);
+  background: linear-gradient(to top, var(--lf-bg, #F3F5F9) 0%, var(--lf-bg, #F3F5F9) 38%, color-mix(in srgb, var(--lf-bg, #F3F5F9) 62%, transparent) 66%, transparent 100%);
+}
 
 .lf-adpill {
   position: relative; display: flex; align-items: stretch; height: 62px; padding: 0 4px; border-radius: 31px;
@@ -4185,27 +4191,10 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .lf-adhandle { position: relative; display: block; width: 32px; height: 4px; border-radius: 2px; background: rgba(43,66,87,.32); pointer-events: auto; }
 .lf-adhandle::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 52px; height: 12px; }
 
-/* ── AD-와이드 (≥600px): 11개 한 줄 알약 ── */
-.lf-adpill.lf-adpill-wide { height: 64px; padding: 0 6px; border-radius: 32px; }
-.lf-adwd { flex: 1 1 0; min-width: 0; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #64748B; border-radius: 31px; }
-.lf-adwd .lf-adic { width: 38px; height: 26px; }
-.lf-adwd .lf-adlab { font-size: 11px; font-weight: 700; letter-spacing: -.3px; }
-.lf-adwd.lf-on { color: #2B4257; }
-.lf-adwd.lf-on .lf-adic { background: rgba(43,66,87,.11); }
-.lf-adwd.lf-on .lf-adlab { font-weight: 800; }
-.lf-adsep { flex: none; align-self: center; width: 1px; height: 22px; background: #D5DEE8; margin: 0 4px; }
-.lf-adwd.lf-adfault { height: 62px; padding-bottom: 6px; justify-content: flex-end; }
-.lf-adwd.lf-adfault .lf-adlab { font-size: 11px; font-weight: 800; color: #DC2626; letter-spacing: -.3px; }
-.lf-adwd .lf-adcircle {
-  top: -9px; width: 44px; height: 44px; border-width: 3px;
-  background: linear-gradient(160deg, #F47C7C 0%, #EF4444 100%);
-  box-shadow: 0 6px 14px -6px rgba(239,68,68,.55);
-}
-
-/* ── 전체메뉴 시트 (좁은 폰) ── */
+/* ── 전체메뉴 시트 (전 폭 공통 — 넓은 화면에서는 최대 520px 가운데 정렬) ── */
 .lf-addim { position: fixed; inset: 0; z-index: 45; background: rgba(15,23,42,.38); animation: lfAdFade .15s ease; }
 .lf-adsheet {
-  position: fixed; left: 10px; right: 10px; bottom: 0; z-index: 46; background: #fff; border-radius: 26px 26px 0 0;
+  position: fixed; left: 10px; right: 10px; bottom: 0; max-width: 520px; margin: 0 auto; z-index: 46; background: #fff; border-radius: 26px 26px 0 0;
   border: 1px solid rgba(226,232,240,.95); border-bottom: none;
   box-shadow: 0 -14px 36px rgba(15,23,42,.20), 0 -2px 8px rgba(15,23,42,.06);
   padding: 10px 14px calc(130px + env(safe-area-inset-bottom, 0px));

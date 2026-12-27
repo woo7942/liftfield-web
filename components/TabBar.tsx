@@ -1,7 +1,7 @@
 // components/TabBar.tsx
 "use client";
 
-import { Fragment, useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { C, Icon } from "@/lib/theme";
 import { supabase } from "@/lib/supabase";
@@ -394,20 +394,18 @@ function AdminSidebar({ active }: { active: string }) {
 }
 
 // ─────────────────────────────────────────────
-// 팀원·개인·모바일 관리자 하단 메뉴 — A+D 합체 플로팅 알약 바
-//   · 넓은 화면(≥600px: 폴드7 펼침 · 태블릿 · 개인 PC): AD-와이드
-//       같은 유리 알약을 넓혀 11개 전부 한 줄, 그룹 구분선 2개, 고장접수만 44px 레드 원형(8px 솟음)
-//   · 좁은 폰(<600px: 344 · 390): AD-1
+// 팀원·개인·모바일 관리자 하단 메뉴 — A+D 합체 플로팅 알약 바 (전 폭 AD-1 통일)
+//   · 모든 폭(344 · 390 · 728 · 태블릿 · PC): AD-1 — 5자리 플로팅 알약(가운데 정렬, 최대 440px)
 //       [홈] [현장] (🔴고장접수) [점검] [전체] · 가운데 52px 고장접수 원형이 알약 위로 15~16px 솟음
 //       알약 바(핸들 포함) 위로 36px+ 스와이프 또는 [전체] 탭 → 3그룹 전체메뉴 시트
 //       시트 상단 핸들에서 아래로 48px+ 스와이프 / Esc / 딤 클릭 → 닫힘
+//   · 넓은 화면에서도 11개 한 줄(AD-와이드) 분기는 쓰지 않는다 — 정신없다는 실사용 피드백
 //   · PC 관리자(≥768px)는 AdminSidebar 그대로 (위쪽 분기 유지)
 // ─────────────────────────────────────────────
-const AD_WIDE_MIN = 600;   // 이 폭 이상이면 AD-와이드
 const AD_SWIPE_OPEN = 36;  // 알약 바에서 위로 스와이프 → 시트 열기
 const AD_SWIPE_CLOSE = 48; // 시트 핸들에서 아래로 스와이프 → 시트 닫기
 
-// 같은 맥락끼리 3그룹 (시트 · AD-와이드 공용)
+// 같은 맥락끼리 3그룹 (전체메뉴 시트)
 //   현장 업무: 홈 · 팀별현장 · 고장접수 · 점검 · 검사
 //   자재·기술: 자재 · 에러검색 · 매뉴얼
 //   서류·휴가: 견적서 · 각종서류 · (휴가신청 | 연차/휴가 | 설정)
@@ -437,19 +435,6 @@ const AdChevIcon = (dir: "up" | "down", s: number) => (
   </svg>
 );
 
-// 넓은 화면 판별 (판별 전 null → 좁은/넓은 바가 깜빡이지 않게)
-function useIsWide() {
-  const [wide, setWide] = useState<boolean | null>(null);
-  useEffect(() => {
-    const mq = window.matchMedia(`(min-width: ${AD_WIDE_MIN}px)`);
-    const on = () => setWide(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return wide;
-}
-
 // 하단바 메뉴 결정 — 개인 / 회사 관리자(모바일) / 회사 팀원
 //   관리자 모바일: 휴가신청 → 연차/휴가, 홈 → /dashboard
 //   개인 계정: 내 현장 · 고장기록 · 자재기록 + 설정 포함 11개
@@ -472,60 +457,12 @@ function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] 
 
 function BottomTabBar({ active, mode }: { active: string; mode: AccountMode }) {
   const tabs = tabsFor(mode);
-  const wide = useIsWide();
-  if (wide === null) return null;
-  if (wide) return <AdWideBar active={active} tabs={tabs} />;
+  // 폭과 무관하게 항상 AD-1(5자리 플로팅 알약 + 전체메뉴 시트) — 가운데 정렬은 globals.css(.lf-adwrap)
   return <AdCompactBar active={active} tabs={tabs} mode={mode} />;
 }
 
 // ─────────────────────────────────────────────
-// AD-와이드 (≥600px) — 같은 유리 알약을 넓혀 11개 전부 한 줄
-//   그룹 구분선 2개 · 고장접수만 44px 레드 원형(알약 위로 8px 솟음)
-// ─────────────────────────────────────────────
-function AdWideBar({ active, tabs }: { active: string; tabs: Tab[] }) {
-  const router = useRouter();
-  const groups = adGroupsFor(tabs);
-
-  return (
-    <div className="lf-adbar">
-      <div className="lf-adwrap lf-adwrap-wide">
-        <nav className="lf-adpill lf-adpill-wide" aria-label="하단 메뉴">
-          {groups.map((g, gi) => (
-            <Fragment key={g.id}>
-              {gi > 0 && <span className="lf-adsep" aria-hidden="true" />}
-              {g.items.map((t) => {
-                const on = t.key === active;
-                const fault = t.key === "fault";
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    data-key={t.key}
-                    title={t.label}
-                    aria-label={t.label}
-                    aria-current={on ? "page" : undefined}
-                    className={`lf-adwd${fault ? " lf-adfault" : ""}${on ? " lf-on" : ""}`}
-                    onClick={() => router.push(t.path)}
-                  >
-                    {fault ? (
-                      <span className="lf-adcircle">{t.icon(20)}</span>
-                    ) : (
-                      <span className="lf-adic">{t.icon(20)}</span>
-                    )}
-                    <span className="lf-adlab">{t.label}</span>
-                  </button>
-                );
-              })}
-            </Fragment>
-          ))}
-        </nav>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────
-// AD-1 (<600px) — 플로팅 알약 5자리 + 솟은 고장접수 + 위로 스와이프 전체메뉴 시트
+// AD-1 (전 폭 공통) — 플로팅 알약 5자리 + 솟은 고장접수 + 위로 스와이프 전체메뉴 시트
 // ─────────────────────────────────────────────
 function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mode: AccountMode }) {
   const router = useRouter();
@@ -640,6 +577,8 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
 
   return (
     <div className="lf-adbar">
+      {/* 바 뒤·아래 12px 틈으로 뒤 콘텐츠가 어수선하게 비치지 않게 — 하단 그라데이션 페이드 (클릭 통과) */}
+      <div className="lf-adfade" aria-hidden="true" />
       {/* 전체메뉴 시트 */}
       {open && (
         <>
