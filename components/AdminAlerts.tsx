@@ -148,7 +148,8 @@ export default function AdminAlerts() {
         Notification.requestPermission().catch(() => {});
       }
 
-      channel = supabase.channel('admin-alerts');
+      // 같은 topic 채널이 정리 중이면 재구독된 채널이 돌아와 on() 이 throw 하므로 마운트마다 새 topic 으로 구독한다
+      channel = supabase.channel(`admin-alerts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
       WATCH.forEach((w) => {
         channel!.on('postgres_changes', { event: 'INSERT', schema: 'public', table: w.table }, (payload) => {
           const r: any = payload.new || {};
@@ -203,14 +204,13 @@ export default function AdminAlerts() {
         )}
       </div>
 
-      {/* 알림음 켜기/끄기 (왼쪽 아래, 작게) */}
+      {/* 알림음 켜기/끄기 (작게) — 미처리 업무 위젯 꼭대기 위로 비켜서 배치 (globals.css .lf-alert-sound) */}
       <button
+        type="button"
+        className="lf-alert-sound"
         onClick={toggleSound}
         title={soundOn ? '알림음 끄기' : '알림음 켜기'}
-        style={{
-          position: 'fixed', right: 14, bottom: 96, zIndex: 79, width: 38, height: 38, borderRadius: '50%',
-          border: '1px solid #e5e7eb', background: '#fff', boxShadow: '0 4px 12px rgba(15,23,42,.12)', cursor: 'pointer', fontSize: 16,
-        }}
+        aria-label={soundOn ? '알림음 끄기' : '알림음 켜기'}
       >
         {soundOn ? '🔔' : '🔕'}
       </button>

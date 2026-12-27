@@ -1,19 +1,20 @@
 'use client';
 
 /**
- * app/ops/page.tsx — 관리자 운영 홈 (새 디자인)
+ * app/dashboard/page.tsx — 관리자 운영 홈 (슬레이트 네이비 벤토)
  *
  * - 관리자 사이드바(TabBar)의 '홈'이 이 페이지로 연결됩니다.
- * - 기존 /dashboard 는 건드리지 않습니다 (비교 후 교체 결정).
+ * - 기존 /dashboard-old 는 비교용으로 남겨 둡니다.
  * - 확인된 테이블: users, teams, sites, elevators, site_inspection_units
  * - 고장(fault_reports): 완료 여부는 completed_at 또는 status로 판단
  *   (테이블/컬럼이 다르면 고장 카드만 비고 나머지는 정상 동작)
+ * - 쿼리·숫자·동작은 기존 관리자 홈과 동일 (디자인만 work/ui-audit/home-redesign 시안 반영)
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { C } from '@/lib/theme';
+import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import { fetchUserProfile } from '@/lib/account';
 
@@ -25,10 +26,11 @@ interface Unit { elevatorId: string; year: number; month: number; completed: boo
 interface Member { name: string; team: string; role: string; }
 interface Fault { id: string; siteName: string; siteId: string; team: string; symptom: string; done: boolean; createdAt: string; }
 
-const RED = '#ef4444';
+const RED = '#dc2626';
 // 홈 화면에서 숨길 팀 (관리용 팀 등)
 const HIDDEN_TEAMS = ['운영팀'];
-const TEAM_COLORS = ['#3b5bdb', '#0ca678', '#f08c00', '#ae3ec9', '#1098ad', '#e8590c', '#5c7cfa', '#2b8a3e'];
+// 슬레이트 네이비 → 스틸 램프 (팀 구분색)
+const TEAM_COLORS = ['#2B4257', '#4E6E8A', '#7B96AE', '#3B5872', '#A9BDCE', '#D5DEE7'];
 
 // ── 헬퍼 ─────────────────────────────────────
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
@@ -222,7 +224,14 @@ export default function OpsHomePage() {
     return { typeRows, fee: ss.reduce((a, s) => a + s.fee, 0), expired: expired.length, soon: soon.length, noEnd, list, total: ss.length,
       lists: { expired, soon, noEnd: noEndList } };
   }, [sites, siteStats, team, today0]);
-  const typeColor = (k: string) => k.includes('SMART') ? '#7048e8' : k.includes('분담종합') ? '#5c7cfa' : k.includes('종합') ? C.primary : k.includes('분담일반') ? '#adb5bd' : k === '미분류' ? '#e9ecef' : '#ced4da';
+  // 계약유형 색 — 6색 → 네이비 → 스틸 램프 (종합계약이 가장 짙은 네이비)
+  const typeColor = (k: string) =>
+    k.includes('SMART') ? (k.includes('분담') ? '#A9BDCE' : '#D5DEE7')
+    : k.includes('분담종합') ? '#3B5872'
+    : k.includes('분담일반') ? '#7B96AE'
+    : k.includes('종합') ? '#1F3245'
+    : k === '미분류' ? '#E2E8F0'
+    : '#2B4257';
   const won = (n: number) => n >= 1e8 ? `${(n / 1e8).toFixed(1)}억` : n >= 1e4 ? `${Math.round(n / 1e4).toLocaleString()}만` : n.toLocaleString();
 
   const recentFaults = (faults || []).filter(f => inTeam(f.team || siteById[f.siteId]?.team || '')).slice(0, 6);
@@ -240,6 +249,12 @@ export default function OpsHomePage() {
     return out;
   }, [units, elevs, siteById, elevSite, team, Y, M]);
 
+  // 최근 5개월(이번 달 제외) 평균 완료율 — 히어로 참고 칩
+  const prev5Avg = useMemo(() => {
+    const prev = monthly.slice(0, -1);
+    return prev.length ? Math.round(prev.reduce((a, m) => a + m.p, 0) / prev.length) : 0;
+  }, [monthly]);
+
   const memberRows = useMemo(() => {
     const cnt: Record<string, number> = {};
     units.filter(u => u.year === Y && u.month === M).forEach(u => { cnt[u.completedBy] = (cnt[u.completedBy] || 0) + 1; });
@@ -249,219 +264,260 @@ export default function OpsHomePage() {
   // ── 렌더 ──
   if (!me || loading) {
     return (
-      <div style={{ minHeight: '100vh', background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.inkDim }}>
-        로딩 중...
+      <>
+        <div className="d2 d2-loading">
+          <div className="d2-loadbox">로딩 중...</div>
+        </div>
         <TabBar active="home" />
-      </div>
+      </>
     );
   }
 
-  const card: React.CSSProperties = { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 14, overflow: 'hidden' };
-  const cardH: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: '14px 18px', borderBottom: `1px solid ${C.line}` };
-  const h3: React.CSSProperties = { fontSize: 15, fontWeight: 800, color: C.ink, margin: 0 };
-  const sub: React.CSSProperties = { fontSize: 12, color: C.inkFaint };
-  const more = (path: string, label = '전체 →') => (
-    <button onClick={() => router.push(path)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.primary, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>{label}</button>
-  );
-  const bar = (p: number, color: string, w: number | string = '100%', h = 8) => (
-    <div style={{ width: w, height: h, borderRadius: h, background: C.bg, overflow: 'hidden', flexShrink: 0 }}>
-      <div style={{ width: `${p}%`, height: '100%', background: color, borderRadius: h, transition: 'width .3s' }} />
-    </div>
-  );
-  const kpi = (label: string, value: React.ReactNode, unit: string, foot: React.ReactNode, color?: string, onClick?: () => void) => (
-    <div onClick={onClick} style={{ ...card, padding: '16px 18px', cursor: onClick ? 'pointer' : 'default' }}>
-      <div style={{ fontSize: 12.5, color: C.inkDim, fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: 26, fontWeight: 800, color: color || C.ink, marginTop: 6, letterSpacing: -0.5 }}>
-        {value}<span style={{ fontSize: 14, color: C.inkFaint, fontWeight: 600, marginLeft: 2 }}>{unit}</span>
-      </div>
-      <div style={{ ...sub, marginTop: 4 }}>{foot}</div>
-    </div>
-  );
-
   const gen = st.sites - st.full;
+  const weekday = ['일', '월', '화', '수', '목', '금', '토'][now.getDay()];
+  const teamName = team === '전체' ? '전체 팀' : team;
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.ink }}>
-      {/* 상단 헤더 */}
-      <header style={{
-        position: 'sticky', top: 0, zIndex: 20, background: `${C.bg}ee`, backdropFilter: 'blur(8px)',
-        borderBottom: `1px solid ${C.line}`, height: 64, display: 'flex', alignItems: 'center', gap: 16, padding: '0 28px',
-      }}>
-        <div>
-          <div style={sub}>{me.companyName || '운영'}</div>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>홈</div>
-        </div>
-        {/* 팀 전환 */}
-        <div style={{ display: 'flex', background: C.line, borderRadius: 10, padding: 3, gap: 2, marginLeft: 8, overflowX: 'auto' }}>
-          {['전체', ...teamList].map(t => {
-            const on = t === team;
-            return (
-              <button key={t} onClick={() => chooseTeam(t)} style={{
-                height: 32, padding: '0 14px', borderRadius: 8, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
-                background: on ? '#fff' : 'transparent', color: on ? C.ink : C.inkDim, fontWeight: 700, fontSize: 13,
-                boxShadow: on ? '0 1px 3px rgba(0,0,0,.08)' : 'none', display: 'flex', alignItems: 'center', gap: 6,
-              }}>
-                {t !== '전체' && <span style={{ width: 8, height: 8, borderRadius: '50%', background: teamColor(t) }} />}
-                {t}
-                <span style={{ fontSize: 11.5, color: C.inkFaint, fontWeight: 600 }}>{statOf(t).sites}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div style={{ marginLeft: 'auto', ...sub, whiteSpace: 'nowrap' }}>
-          {Y}년 {M}월 {now.getDate()}일
-        </div>
-      </header>
-
-      <main style={{ padding: '22px 28px 120px', maxWidth: 1400 }}>
-        {/* KPI */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 14 }}>
-          {kpi(`${M}월 점검 완료율`, st.pct, '%', `${st.done} / ${st.total}대 완료`)}
-          {kpi('남은 점검', st.left, '대', <span style={{ color: st.zero ? RED : undefined }}>미착수 현장 {st.zero}곳</span>, undefined, () => router.push('/inspection'))}
-          {kpi('미처리 고장', faults ? st.open : '—', '건', `최근 접수 ${faults ? st.faultsAll : '—'}건`, st.open ? RED : undefined, () => router.push('/fault'))}
-          {kpi('관리 현장', st.sites, '곳', `점검 완료 현장 ${st.doneSites}곳`)}
-          {kpi('관리 승강기', st.total, '대', `종합계약 ${st.full}곳 · 일반 ${gen}곳`)}
-        </div>
-
-        {/* 팀 카드 (전체일 때만) */}
-        {team === '전체' && teamList.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(240px, 1fr))`, gap: 12, marginBottom: 14 }}>
-            {teamList.map(t => {
-              const x = statOf(t); const c = teamColor(t);
-              return (
-                <div key={t} onClick={() => chooseTeam(t)} style={{ ...card, padding: '16px 18px', cursor: 'pointer', borderTop: `3px solid ${c}` }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                    <b style={{ fontSize: 16 }}>{t}</b>
-                    <span style={sub}>{members.filter(m => m.team === t).length}명</span>
-                    <b style={{ marginLeft: 'auto', fontSize: 24, letterSpacing: -0.5 }}>{x.pct}%</b>
-                  </div>
-                  <div style={{ margin: '10px 0 14px' }}>{bar(x.pct, c)}</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
-                    {[['현장', `${x.sites}곳`], ['승강기', `${x.total}대`], ['남은 점검', `${x.left}대`], ['고장', `${faults ? x.open : '—'}건`]].map(([k, v], i) => (
-                      <div key={k} style={{ fontSize: 11, color: C.inkFaint, whiteSpace: 'nowrap', minWidth: 0 }}>{k}
-                        <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2, whiteSpace: 'nowrap', color: i === 3 && x.open ? RED : C.ink }}>{v}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* 계약 / 최근 고장 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))', gap: 14, marginBottom: 14 }}>
-          <div style={card}>
-            <div style={cardH}>
-              <h3 style={h3}>계약 현황</h3>
-              <span style={sub}>{contract.total}곳{contract.fee > 0 && ` · 월 보수료 ${won(contract.fee)}원`}</span>
-              {more('/team-sites', '팀별현장 →')}
+    <>
+      <div className="d2">
+        <div className="d2-body">
+          {/* 상단 헤더 + 팀 전환 */}
+          <header className="d2-top">
+            <div>
+              <div className="d2-co">{me.companyName || '운영'}</div>
+              <div className="d2-page">홈</div>
             </div>
-            <div style={{ padding: '16px 18px 6px' }}>
-              <div style={{ display: 'flex', height: 12, borderRadius: 6, overflow: 'hidden', gap: 2, marginBottom: 12, background: C.bg }}>
-                {contract.typeRows.map(([k, v]) => <div key={k} title={k} style={{ flex: v.n, background: typeColor(k) }} />)}
-              </div>
-              {contract.typeRows.map(([k, v]) => (
-                <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', fontSize: 13 }}>
-                  <span style={{ width: 10, height: 10, borderRadius: 3, background: typeColor(k), flexShrink: 0 }} />
-                  <span style={{ color: k === '미분류' ? C.inkFaint : C.ink }}>{k}</span>
-                  <span style={{ ...sub, marginLeft: 6 }}>{v.units}대{v.fee > 0 && ` · ${won(v.fee)}원`}</span>
-                  <b style={{ marginLeft: 'auto' }}>{v.n}곳</b>
-                  <span style={{ ...sub, width: 40, textAlign: 'right' }}>{pct(v.n, contract.total)}%</span>
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: 6, padding: '10px 18px', borderTop: `1px solid ${C.bg}`, flexWrap: 'wrap' }}>
-              {([
-                ['expired', '만료 현장', contract.expired, RED, '#fff5f5'],
-                ['soon', '90일 내 만료', contract.soon, '#e8590c', '#fff4e6'],
-                ['noEnd', '기간 미입력', contract.noEnd, C.inkDim, C.bg],
-              ] as const).map(([k, label, n, fg, bg]) => (
-                <button key={k} onClick={() => setCView(k)} disabled={!n} style={{
-                  height: 32, padding: '0 11px', borderRadius: 8, cursor: n ? 'pointer' : 'default', fontSize: 12.5, fontWeight: 700,
-                  border: `1px solid ${n ? fg + '33' : C.line}`, background: n ? bg : '#fff', color: n ? fg : C.inkFaint,
-                  display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap',
-                }}>
-                  {label} <b style={{ fontWeight: 800 }}>{n}</b>곳{n ? <span style={{ opacity: .6 }}>›</span> : null}
-                </button>
-              ))}
-            </div>
-            {contract.list.length === 0
-              ? <div style={{ padding: '18px', textAlign: 'center', color: C.inkFaint, fontSize: 13, borderTop: `1px solid ${C.bg}` }}>90일 안에 만료되는 계약이 없어요</div>
-              : contract.list.slice(0, 6).map(s => {
-                const d = s.d as number;
+            <div className="d2-switch" role="tablist" aria-label="팀 전환">
+              {['전체', ...teamList].map(t => {
+                const on = t === team;
                 return (
-                  <div key={s.id} onClick={() => router.push('/team-sites')} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderTop: `1px solid ${C.bg}`, cursor: 'pointer' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</div>
-                      <div style={sub}>{s.team || '팀 미지정'} · {s.contractType || '미분류'} · ~{s.contractEnd}</div>
-                    </div>
-                    <span style={{ fontSize: 12, fontWeight: 800, padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap',
-                      background: d < 0 ? '#fff5f5' : d <= 30 ? '#fff4e6' : C.bg, color: d < 0 ? RED : d <= 30 ? '#e8590c' : C.inkDim }}>
-                      {d < 0 ? `${-d}일 지남` : d === 0 ? '오늘 만료' : `D-${d}`}
-                    </span>
-                  </div>
+                  <button key={t} type="button" role="tab" aria-selected={on} className={`d2-sw${on ? ' on' : ''}`} onClick={() => chooseTeam(t)}>
+                    {t !== '전체' && <i style={{ background: teamColor(t) }} />}
+                    {t}
+                    <em>{statOf(t).sites}</em>
+                  </button>
                 );
               })}
-            {contract.list.length > 6 && (
-              <button onClick={() => setCView(contract.expired ? 'expired' : 'soon')} style={{ width: '100%', height: 40, border: 'none', borderTop: `1px solid ${C.bg}`, background: 'none', color: C.primary, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
-                외 {contract.list.length - 6}곳 모아보기 →
-              </button>
-            )}
-          </div>
-
-          <div style={card}>
-            <div style={cardH}><h3 style={h3}>최근 고장 접수</h3>{faults && <span style={sub}>미처리 {st.open}건</span>}{more('/fault')}</div>
-            {faults === null && <div style={{ padding: 40, textAlign: 'center', color: C.inkFaint }}>불러오는 중...</div>}
-            {faults && recentFaults.length === 0 && <div style={{ padding: 40, textAlign: 'center', color: C.inkFaint }}>접수된 고장이 없습니다</div>}
-            {recentFaults.map(f => (
-              <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: `1px solid ${C.bg}` }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: f.done ? C.green : RED, flexShrink: 0 }} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {f.siteName || siteById[f.siteId]?.name || '현장 미상'}
-                  </div>
-                  <div style={sub}>{f.symptom || '-'}{(f.team || siteById[f.siteId]?.team) ? ` · ${f.team || siteById[f.siteId]?.team}` : ''}</div>
-                </div>
-                <span style={{ ...sub, whiteSpace: 'nowrap' }}>{f.done ? '처리완료' : ago(f.createdAt)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 월별 / 팀원 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 14 }}>
-          <div style={card}>
-            <div style={cardH}><h3 style={h3}>월별 점검 완료율</h3><span style={sub}>최근 6개월</span></div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, height: 180, padding: '18px 18px 12px' }}>
-              {monthly.map((m, i) => (
-                <div key={m.label} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 6, height: '100%' }}>
-                  <b style={{ fontSize: 11.5, color: C.inkSoft }}>{m.p}%</b>
-                  <div style={{ width: '100%', maxWidth: 34, height: Math.max(4, m.p * 1.1), borderRadius: '5px 5px 2px 2px', background: i === monthly.length - 1 ? C.primary : C.line }} />
-                  <span style={{ fontSize: 11, color: C.inkFaint }}>{m.label}</span>
-                </div>
-              ))}
             </div>
-          </div>
+            <div className="d2-date">{Y}년 {M}월 {now.getDate()}일 {weekday}요일</div>
+          </header>
 
-          <div style={card}>
-            <div style={cardH}><h3 style={h3}>팀원 현황</h3><span style={sub}>{memberRows.length}명 · 이번 달 점검</span></div>
-            {memberRows.slice(0, 6).map(m => (
-              <div key={m.name + m.team} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 18px', borderBottom: `1px solid ${C.bg}` }}>
-                <div style={{ width: 30, height: 30, borderRadius: '50%', background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 12, color: C.inkSoft }}>
-                  {m.name[0] || '?'}
+          <main className="d2-main">
+            {/* 운영 브리핑 히어로 */}
+            <section className="d2-hero">
+              <div className="d2-hl">
+                <div className="d2-hk">{M}월 운영 브리핑 · {teamName}</div>
+                <div className="d2-hrow">
+                  <span className="d2-hbig">{st.pct}%</span>
+                  <span className="d2-hlab">{M}월 점검 완료율</span>
                 </div>
-                <div style={{ minWidth: 0 }}>
-                  <b style={{ fontSize: 13.5 }}>{m.name}</b>{' '}
-                  <span style={sub}>{m.team || '팀 미지정'}{m.role === 'admin' ? ' · 관리자' : ''}</span>
+                <div className="d2-hbar"><i style={{ width: `${st.pct}%` }} /></div>
+                <div className="d2-hsub">
+                  <span>{st.done} / {st.total}대 완료 · 남은 {st.left}대</span>
+                  <span className={`d2-hchip${st.zero === 0 ? ' ca' : ''}`}>미착수 현장 {st.zero}곳</span>
+                  <span className="d2-hchip ca">최근 5개월 평균 {prev5Avg}%</span>
                 </div>
-                <b style={{ marginLeft: 'auto' }}>{m.n}<span style={{ ...sub, fontWeight: 500 }}> 대</span></b>
               </div>
-            ))}
-            {memberRows.length === 0 && <div style={{ padding: 40, textAlign: 'center', color: C.inkFaint }}>팀원이 없습니다</div>}
-          </div>
+              <div className="d2-htiles">
+                <div className="d2-htile warn">
+                  <span>만료 임박 계약</span>
+                  <b>{contract.expired + contract.soon}<small>곳</small></b>
+                  <em>만료 {contract.expired} · 90일 내 {contract.soon}</em>
+                </div>
+                <div className="d2-htile">
+                  <span>이번 달 완료 현장</span>
+                  <b>{st.doneSites}<small>/ {st.sites}곳</small></b>
+                  <em>점검 완료 현장</em>
+                </div>
+              </div>
+            </section>
+
+            {/* KPI 벤토 4칸 */}
+            <section className="d2-kpis">
+              <button type="button" className="d2-kpi" onClick={() => router.push('/fault')}>
+                <div className="d2-kt">
+                  <span className="d2-kic" style={{ background: '#FEECEC', color: '#DC2626' }}>{Icon.alert(15)}</span>
+                  <span className="d2-kl">미처리 고장</span>
+                </div>
+                <div className="d2-kv"><b className={faults && st.open ? 'red' : undefined}>{faults ? st.open : '—'}</b><span>건</span></div>
+                <div className="d2-ks">최근 접수 <b>{faults ? st.faultsAll : '—'}건</b></div>
+              </button>
+              <button type="button" className="d2-kpi" onClick={() => router.push('/inspection')}>
+                <div className="d2-kt">
+                  <span className="d2-kic" style={{ background: '#FFF4E5', color: '#A15C07' }}>{Icon.clock(15)}</span>
+                  <span className="d2-kl">남은 점검</span>
+                </div>
+                <div className="d2-kv"><b>{st.left}</b><span>대</span></div>
+                <div className="d2-ks">미착수 현장 <b style={{ color: st.zero ? RED : undefined }}>{st.zero}곳</b></div>
+              </button>
+              <div className="d2-kpi">
+                <div className="d2-kt">
+                  <span className="d2-kic" style={{ background: '#EEF2F6', color: '#2B4257' }}>{Icon.building(15)}</span>
+                  <span className="d2-kl">관리 현장</span>
+                </div>
+                <div className="d2-kv"><b>{st.sites}</b><span>곳</span></div>
+                <div className="d2-ks">점검 완료 현장 <b>{st.doneSites}곳</b></div>
+              </div>
+              <div className="d2-kpi">
+                <div className="d2-kt">
+                  <span className="d2-kic" style={{ background: '#EEF2F6', color: '#1F3245' }}>{Icon.box(15)}</span>
+                  <span className="d2-kl">관리 승강기</span>
+                </div>
+                <div className="d2-kv"><b>{st.total}</b><span>대</span></div>
+                <div className="d2-ks">종합계약 <b>{st.full}곳</b> · 일반 <b>{gen}곳</b></div>
+              </div>
+            </section>
+
+            {/* 팀별 현황 (전체일 때만 — 기존 동작 유지) */}
+            {team === '전체' && teamList.length > 0 && (
+              <>
+                <div className="d2-sec">
+                  <span className="d2-sect">팀별 현황</span>
+                  <span className="d2-secs">{teamList.length}개 팀 · 카드를 누르면 그 팀으로 전환</span>
+                  <button type="button" className="d2-cm" onClick={() => router.push('/team-sites')}>팀별현장 →</button>
+                </div>
+                <section className="d2-teams">
+                  {teamList.map(t => {
+                    const x = statOf(t);
+                    const c = teamColor(t);
+                    const cells: [string, string, string][] = [
+                      ['현장', `${x.sites}곳`, ''],
+                      ['승강기', `${x.total}대`, ''],
+                      ['남은 점검', `${x.left}대`, ''],
+                      ['고장', `${faults ? x.open : '—'}건`, faults && x.open ? 'red' : 'mute'],
+                    ];
+                    return (
+                      <button key={t} type="button" className="d2-team" style={{ '--tc': c } as React.CSSProperties} onClick={() => chooseTeam(t)}>
+                        <div className="d2-trow">
+                          <span className="d2-tname">{t}</span>
+                          <span className="d2-tmem">{members.filter(m => m.team === t).length}명</span>
+                          <span className="d2-tpct">{x.pct}%</span>
+                        </div>
+                        <div className="d2-tbar"><i style={{ width: `${x.pct}%` }} /></div>
+                        <div className="d2-tstats">
+                          {cells.map(([k, v, cls]) => (
+                            <div key={k}><span>{k}</span><b className={cls || undefined}>{v}</b></div>
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </section>
+              </>
+            )}
+
+            {/* 계약 현황 · 최근 고장 */}
+            <div className="d2-g2">
+              <section className="d2-card">
+                <div className="d2-chead">
+                  <span className="d2-ct">계약 현황</span>
+                  <span className="d2-cs">{contract.total}곳{contract.fee > 0 && ` · 월 보수료 ${won(contract.fee)}원`}</span>
+                  <button type="button" className="d2-cm" onClick={() => router.push('/team-sites')}>팀별현장 →</button>
+                </div>
+                <div className="d2-cbar">
+                  {contract.typeRows.map(([k, v]) => <span key={k} title={k} style={{ flex: v.n, background: typeColor(k) }} />)}
+                </div>
+                {contract.typeRows.map(([k, v]) => (
+                  <div key={k} className="d2-ctype">
+                    <i style={{ background: typeColor(k) }} />
+                    <span className="nm" style={{ color: k === '미분류' ? '#64748B' : undefined }}>{k}</span>
+                    <span className="dt">{v.units}대{v.fee > 0 && ` · ${won(v.fee)}원`}</span>
+                    <b>{v.n}곳</b>
+                    <span className="pct">{pct(v.n, contract.total)}%</span>
+                  </div>
+                ))}
+                <div className="d2-pills">
+                  {([
+                    ['expired', '만료 현장', contract.expired, 'exp'],
+                    ['soon', '90일 내 만료', contract.soon, 'soon'],
+                    ['noEnd', '기간 미입력', contract.noEnd, 'none'],
+                  ] as const).map(([k, label, n, cls]) => (
+                    <button key={k} type="button" className={`d2-pill ${cls}`} onClick={() => setCView(k)} disabled={!n}>
+                      {label} <b>{n}</b>곳{n ? ' ›' : ''}
+                    </button>
+                  ))}
+                </div>
+                {contract.list.length === 0
+                  ? <div className="d2-empty">90일 안에 만료되는 계약이 없어요</div>
+                  : contract.list.slice(0, 6).map(s => {
+                    const d = s.d as number;
+                    return (
+                      <button key={s.id} type="button" className="d2-crow" onClick={() => router.push('/team-sites')}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="nm">{s.name}</div>
+                          <div className="sb">{s.team || '팀 미지정'} · {s.contractType || '미분류'} · ~{s.contractEnd}</div>
+                        </div>
+                        <span className={`d2-dd ${d < 0 ? 'exp' : d <= 30 ? 'soon' : 'mid'}`}>
+                          {d < 0 ? `${-d}일 지남` : d === 0 ? '오늘 만료' : `D-${d}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                {contract.list.length > 6 && (
+                  <button type="button" className="d2-morebtn" onClick={() => setCView(contract.expired ? 'expired' : 'soon')}>
+                    외 {contract.list.length - 6}곳 모아보기 →
+                  </button>
+                )}
+              </section>
+
+              <section className="d2-card">
+                <div className="d2-chead">
+                  <span className="d2-ct">최근 고장 접수</span>
+                  {faults && <span className="d2-cs">미처리 {st.open}건</span>}
+                  <button type="button" className="d2-cm" onClick={() => router.push('/fault')}>전체 →</button>
+                </div>
+                {faults === null && <div className="d2-empty">불러오는 중...</div>}
+                {faults && recentFaults.length === 0 && <div className="d2-empty">접수된 고장이 없습니다</div>}
+                {recentFaults.map(f => (
+                  <div key={f.id} className="d2-frow">
+                    <span className={`d2-fdot${f.done ? ' done' : ''}`} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="nm">{f.siteName || siteById[f.siteId]?.name || '현장 미상'}</div>
+                      <div className="sb">{f.symptom || '-'}{(f.team || siteById[f.siteId]?.team) ? ` · ${f.team || siteById[f.siteId]?.team}` : ''}</div>
+                    </div>
+                    <span className={`tm${f.done ? ' done' : ''}`}>{f.done ? '처리완료' : ago(f.createdAt)}</span>
+                  </div>
+                ))}
+              </section>
+            </div>
+
+            {/* 월별 · 팀원 */}
+            <div className="d2-g3">
+              <section className="d2-card">
+                <div className="d2-chead">
+                  <span className="d2-ct">월별 점검 완료율</span>
+                  <span className="d2-cs">최근 6개월 · {M}월 진행 중</span>
+                </div>
+                <div className="d2-chart">
+                  {monthly.map((m, i) => (
+                    <div key={m.label} className={`d2-col${i === monthly.length - 1 ? ' on' : ''}`}>
+                      <b>{m.p}%</b>
+                      <i style={{ height: Math.max(4, Math.round(m.p)) }} />
+                      <span>{m.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="d2-card">
+                <div className="d2-chead">
+                  <span className="d2-ct">팀원 현황</span>
+                  <span className="d2-cs">{memberRows.length}명 · 이번 달 점검</span>
+                </div>
+                {memberRows.slice(0, 6).map(m => (
+                  <div key={m.name + m.team} className="d2-mrow">
+                    <span className="d2-mav">{m.name[0] || '?'}</span>
+                    <span className="nm">{m.name}</span>
+                    <span className="sb">{m.team || '팀 미지정'}{m.role === 'admin' ? ' · 관리자' : ''}</span>
+                    <span className="n">{m.n}<small> 대</small></span>
+                  </div>
+                ))}
+                {memberRows.length === 0 && <div className="d2-empty">팀원이 없습니다</div>}
+              </section>
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
 
       {/* ── 계약 모아보기 ── */}
       {cView && (() => {
@@ -470,11 +526,11 @@ export default function OpsHomePage() {
         const fee = rows.reduce((a, s) => a + s.fee, 0);
         const unitsN = rows.reduce((a, s) => a + (siteStats[s.id]?.total || 0), 0);
         return (
-          <div onClick={() => setCView(null)} style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(15,23,42,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={() => setCView(null)} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(15,23,42,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
             <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 16, width: '100%', maxWidth: 720, maxHeight: '86vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 50px rgba(15,23,42,.25)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '16px 20px 12px' }}>
-                <h3 style={{ ...h3, fontSize: 17 }}>계약 모아보기</h3>
-                <span style={sub}>{team === '전체' ? '전체 팀' : team}</span>
+                <h3 style={{ fontSize: 17, fontWeight: 800, color: C.ink, margin: 0 }}>계약 모아보기</h3>
+                <span style={{ fontSize: 12, color: C.inkFaint }}>{team === '전체' ? '전체 팀' : team}</span>
                 <button onClick={() => setCView(null)} aria-label="닫기" style={{ marginLeft: 'auto', width: 34, height: 34, borderRadius: 8, border: 'none', background: C.bg, cursor: 'pointer', fontSize: 16, color: C.inkDim }}>✕</button>
               </div>
               <div style={{ display: 'flex', gap: 4, padding: '0 20px 12px', borderBottom: `1px solid ${C.line}` }}>
@@ -498,7 +554,7 @@ export default function OpsHomePage() {
                     <div key={s.id} onClick={() => router.push('/team-sites')} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 12, alignItems: 'center', padding: '11px 20px', borderBottom: `1px solid ${C.bg}`, cursor: 'pointer' }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</div>
-                        <div style={{ ...sub, marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: C.inkFaint, marginTop: 2 }}>
                           {s.team || '팀 미지정'} · {s.contractType || '미분류'} · {siteStats[s.id]?.total || 0}대
                           {s.fee > 0 && ` · ${won(s.fee)}원`}
                           {(s.contractStart || s.contractEnd) && ` · ${s.contractStart || '?'} ~ ${s.contractEnd || '?'}`}
@@ -520,6 +576,6 @@ export default function OpsHomePage() {
       })()}
 
       <TabBar active="home" />
-    </div>
+    </>
   );
 }

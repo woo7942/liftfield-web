@@ -10,6 +10,7 @@ import AdminAlerts from "@/components/AdminAlerts";
 import FaultAlerts from "@/components/FaultAlerts";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import { fetchUserProfile } from "@/lib/account";
+import AdminPendingWidget, { useAdminPending } from "@/components/admin/AdminPendingWidget";
 
 // ─────────────────────────────────────────────
 // 메뉴 정의 (팀원 하단바 / 관리자 사이드바 공용)
@@ -187,8 +188,8 @@ export default function TabBar({ active }: { active: string }) {
   const isAdmin = mode === "company_admin";
   // 관리자는 어느 화면에 있든 자재·견적·휴가 신청 알림을 받음
   // 고장 알림(FaultAlerts)은 팀원·관리자 모두, 신청 알림(AdminAlerts)은 관리자만
-  if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} /><AdminAlerts /><FaultAlerts /></>;
-  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} />{isAdmin && <AdminAlerts />}<FaultAlerts /></>;
+  if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} /><AdminAlerts /><FaultAlerts /><AdminPendingWidget /></>;
+  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} />{isAdmin && <AdminAlerts />}<FaultAlerts />{isAdmin && <AdminPendingWidget />}</>;
 }
 
 // ─────────────────────────────────────────────
@@ -199,6 +200,14 @@ function AdminSidebar({ active }: { active: string }) {
   const [mini, setMini] = useState(false);
   const [userName, setUserName] = useState("");
   const [isSuper, setIsSuper] = useState(false);
+  const pending = useAdminPending();
+
+  // 승인 대기 배지 — 견적 · 자재 · 연차/휴가 (고장·검사는 제외)
+  const badgeOf: Record<string, number> = {
+    quote: pending.quote.length,
+    material: pending.material.length,
+    leave: pending.leave.length,
+  };
 
   useEffect(() => {
     setMini(localStorage.getItem("lf_side_mini") === "1");
@@ -237,93 +246,51 @@ function AdminSidebar({ active }: { active: string }) {
   );
 
   return (
-    <aside
-      style={{
-        position: "fixed", top: "var(--lf-ann-h, 0px)", left: 0, bottom: 0, width,
-        background: "#fff", borderRight: `1px solid ${C.line}`,
-        display: "flex", flexDirection: "column", zIndex: 35,
-        transition: "width .2s ease",
-      }}
-    >
+    <aside className={`lf-as${mini ? " is-mini" : ""}`} style={{ width }}>
       {/* 로고 */}
-      <div
-        style={{
-          height: 64, display: "flex", alignItems: "center", gap: 10,
-          padding: mini ? 0 : "0 18px", justifyContent: mini ? "center" : "flex-start",
-          borderBottom: `1px solid ${C.line}`, cursor: "pointer", flexShrink: 0,
-        }}
-        onClick={() => router.push(ADMIN_PATH_OVERRIDE.home)}
-      >
-        <div
-          style={{
-            width: 30, height: 30, borderRadius: 9, background: C.primary, color: "#fff",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontWeight: 800, fontSize: 13, flexShrink: 0,
-          }}
-        >
-          LF
-        </div>
+      <div className="lf-as-logo" onClick={() => router.push(ADMIN_PATH_OVERRIDE.home)}>
+        <span className="lf-as-logot">LF</span>
         {!mini && (
           <>
-            <span style={{ fontSize: 16, fontWeight: 800, color: C.ink }}>LiftField</span>
-            <span
-              style={{
-                fontSize: 11, fontWeight: 700, color: C.primary,
-                background: `${C.primary}14`, padding: "2px 6px", borderRadius: 5,
-              }}
-            >
-              관리자
-            </span>
+            <span className="lf-as-logon">LiftField</span>
+            <span className="lf-as-logop">관리자</span>
           </>
         )}
       </div>
 
       {/* 접기 버튼 */}
       <button
+        type="button"
+        className="lf-as-toggle"
         onClick={toggle}
         title={mini ? "사이드바 펼치기" : "사이드바 접기"}
-        style={{
-          position: "absolute", top: 20, right: -12, width: 24, height: 24, borderRadius: "50%",
-          background: "#fff", border: `1px solid ${C.line}`, color: C.inkDim,
-          display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
-          fontSize: 12, fontWeight: 800, lineHeight: 1,
-        }}
+        aria-label={mini ? "사이드바 펼치기" : "사이드바 접기"}
       >
         {mini ? "›" : "‹"}
       </button>
 
       {/* 메뉴 */}
-      <nav style={{ flex: 1, overflowY: "auto", padding: "12px 12px" }}>
+      <nav className="lf-as-nav">
         {SIDE_GROUPS.map((g) => (
-          <div key={g.title} style={{ marginBottom: 8 }}>
-            {!mini && (
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.inkFaint, padding: "10px 10px 6px" }}>
-                {g.title}
-              </div>
-            )}
+          <div key={g.title} className="lf-as-grp">
+            {!mini && <div className="lf-as-gtitle">{g.title}</div>}
             {g.keys.map((k) => {
               const t = byKey[k];
               if (!t) return null;
               const on = t.key === active;
+              const cnt = badgeOf[t.key] || 0;
               return (
                 <div
                   key={t.key}
-                  title={t.label}
+                  title={cnt > 0 ? `${t.label} (${cnt})` : t.label}
                   onClick={() => router.push(t.path)}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 11, height: 42,
-                    padding: mini ? 0 : "0 12px", justifyContent: mini ? "center" : "flex-start",
-                    borderRadius: 10, cursor: "pointer", marginBottom: 2,
-                    background: on ? `${C.primary}14` : "transparent",
-                    color: on ? C.primary : C.inkDim,
-                    fontWeight: on ? 700 : 600, fontSize: 14,
-                    transition: "background .15s",
-                  }}
-                  onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = C.bg; }}
-                  onMouseLeave={(e) => { if (!on) e.currentTarget.style.background = "transparent"; }}
+                  className={`lf-as-item${on ? " on" : ""}${mini ? " is-mini" : ""}`}
                 >
                   {t.icon(19)}
-                  {!mini && <span style={{ whiteSpace: "nowrap" }}>{t.label}</span>}
+                  {!mini && <span className="lf-as-lab">{t.label}</span>}
+                  {cnt > 0 && (mini
+                    ? <span className="lf-as-dot" aria-hidden="true" />
+                    : <span className={`lf-as-cnt${t.key === "quote" ? " hot" : ""}`}>{cnt}</span>)}
                 </div>
               );
             })}
@@ -331,62 +298,32 @@ function AdminSidebar({ active }: { active: string }) {
         ))}
         {/* 개발자(슈퍼어드민) 전용 */}
         {isSuper && (
-          <div style={{ marginTop: 8 }}>
-            {!mini && (
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#dc2626", padding: "10px 10px 6px" }}>개발자</div>
-            )}
+          <div className="lf-as-grp" style={{ marginTop: 8 }}>
+            {!mini && <div className="lf-as-gtitle is-dev">개발자</div>}
             <div
               title="개발자 관리"
               onClick={() => router.push("/admin")}
-              style={{
-                display: "flex", alignItems: "center", gap: 11, height: 42,
-                padding: mini ? 0 : "0 12px", justifyContent: mini ? "center" : "flex-start",
-                borderRadius: 10, cursor: "pointer",
-                background: active === "admin" ? "#fee2e2" : "transparent",
-                color: active === "admin" ? "#dc2626" : C.inkDim, fontWeight: 700, fontSize: 14,
-              }}
+              className={`lf-as-item is-dev${active === "admin" ? " on" : ""}${mini ? " is-mini" : ""}`}
             >
               <svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7l8-4z" /><path d="M9 12l2 2 4-4" />
               </svg>
-              {!mini && <span style={{ whiteSpace: "nowrap" }}>개발자 관리</span>}
+              {!mini && <span className="lf-as-lab">개발자 관리</span>}
             </div>
           </div>
         )}
       </nav>
 
       {/* 사용자 */}
-      <div
-        style={{
-          borderTop: `1px solid ${C.line}`, padding: mini ? "14px 0" : "14px 16px",
-          display: "flex", alignItems: "center", gap: 10,
-          justifyContent: mini ? "center" : "flex-start", flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            width: 34, height: 34, borderRadius: "50%", background: C.bg, color: C.inkSoft,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontWeight: 800, fontSize: 13, flexShrink: 0,
-          }}
-        >
-          {userName ? userName[0] : "관"}
-        </div>
+      <div className="lf-as-user">
+        <span className="lf-as-av">{userName ? userName[0] : "관"}</span>
         {!mini && (
           <>
-            <div style={{ minWidth: 0, lineHeight: 1.3 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: C.ink }}>{userName || "관리자"}</div>
-              <div style={{ fontSize: 12, color: C.inkFaint }}>관리자</div>
+            <div className="lf-as-uinfo">
+              <div className="lf-as-un">{userName || "관리자"}</div>
+              <div className="lf-as-ur">관리자</div>
             </div>
-            <button
-              onClick={logout}
-              style={{
-                marginLeft: "auto", background: "none", border: "none", cursor: "pointer",
-                color: C.inkFaint, fontSize: 12, fontWeight: 700,
-              }}
-            >
-              로그아웃
-            </button>
+            <button type="button" className="lf-as-out" onClick={logout}>로그아웃</button>
           </>
         )}
       </div>

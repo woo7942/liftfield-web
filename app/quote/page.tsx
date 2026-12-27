@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useState, useMemo, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
@@ -60,7 +60,17 @@ function ElevatorLogo({ size = 40, color = '#1B1B1B', accent = '#8A6E4B' }) {
 }
 
 export default function QuotePage() {
+  // useSearchParams 는 Suspense 경계 안에서 읽는다 (/quote?status=승인대기 딥링크)
+  return (
+    <Suspense fallback={<div style={{ padding: 40, textAlign: 'center', color: '#8A6E4B', fontFamily: 'serif' }}>불러오는 중...</div>}>
+      <QuotePageInner />
+    </Suspense>
+  );
+}
+
+function QuotePageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [userInfo, setUserInfo] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -114,6 +124,18 @@ export default function QuotePage() {
   const [hxDialogIds, setHxDialogIds] = useState<string[] | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState('');
   const [showRejectInput, setShowRejectInput] = useState(false);
+
+  // 딥링크: /quote?status=승인대기 (미처리 업무 위젯 · 알림에서 이동)
+  //   관리자 /quote 는 기본 '미발행만'(승인 & 미발행) 필터가 켜져 있어 승인대기 견적이 숨겨진다.
+  //   status 쿼리가 있으면 '미발행만'을 풀고 해당 상태 필터를 선택 + 월 필터도 해제해 바로 보이게 한다.
+  const statusParam = searchParams?.get('status') || '';
+  useEffect(() => {
+    if (!statusParam) return;
+    if (!['전체', '승인대기', '승인', '반려', '미결제'].includes(statusParam)) return;
+    setQStatus(statusParam);
+    setHxUnissuedOnly(false);
+    setFilterMonth('');
+  }, [statusParam]);
 
   const [companyForm, setCompanyForm] = useState<any>({});
   const [companySaving, setCompanySaving] = useState(false);

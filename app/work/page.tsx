@@ -3,13 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { C, Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
+import { Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
 import { accountTypeOf } from "@/lib/account";
 import TabBar from "@/components/TabBar";
-import PageHeader from "@/components/ui/PageHeader";
-import UiCard from "@/components/ui/UiCard";
-import UiButton from "@/components/ui/UiButton";
-import { LF, LFH } from "@/lib/ui-tokens";
 
 // ── 작업 홈 전용 아이콘 (lib/theme 에 없는 것만) ─────
 const LIcon = {
@@ -51,217 +47,80 @@ const LIcon = {
   ),
 };
 
-// ── 도넛 차트 ───────────────────────────
-function Donut({
-  pct,
-  size = 90,
-  stroke = 10,
-  color = C.primary,
-  bg = "#e2e8f0",
-  children,
-}: {
-  pct: number;
-  size?: number;
-  stroke?: number;
-  color?: string;
-  bg?: string;
-  children?: React.ReactNode;
-}) {
+// ── 도넛 차트 (히어로 60px · #EAF2FA) ───────────────
+function HeroDonut({ pct }: { pct: number }) {
+  const size = 60;
+  const stroke = 5.5;
   const r = (size - stroke) / 2;
-  const cir = 2 * Math.PI * r;
-  const offset = cir - (Math.min(100, Math.max(0, pct)) / 100) * cir;
+  const c = 2 * Math.PI * r;
+  const off = c - (Math.min(100, Math.max(0, pct)) / 100) * c;
   return (
-    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
-      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={bg} strokeWidth={stroke} />
+    <div className="w2-donut">
+      <svg viewBox={`0 0 ${size} ${size}`} width="100%" height="100%" aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.16)" strokeWidth={stroke} />
         <circle
           cx={size / 2}
           cy={size / 2}
           r={r}
           fill="none"
-          stroke={color}
+          stroke="#EAF2FA"
           strokeWidth={stroke}
-          strokeDasharray={cir}
-          strokeDashoffset={offset}
           strokeLinecap="round"
+          strokeDasharray={c.toFixed(1)}
+          strokeDashoffset={off.toFixed(1)}
           style={{ transition: "stroke-dashoffset .5s ease" }}
         />
       </svg>
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {children}
-      </div>
+      <b>{pct}%</b>
+      <span>완료율</span>
     </div>
   );
 }
 
-// ── 히어로 (오늘의 진행률) ───────────────
-function ProgressHero({
-  completedToday,
-  openFaults,
-  urgent,
-  overdue,
-}: {
-  completedToday: number;
-  openFaults: number;
-  urgent: number;
-  overdue: number;
-}) {
-  const total = completedToday + openFaults;
-  const pct = total === 0 ? 0 : Math.round((completedToday / total) * 100);
-  return (
-    <div className="lfw-hero-card">
-      <div className="lfw-hero-dots" aria-hidden />
-      <Donut pct={pct} size={82} stroke={7} color="#fff" bg="rgba(255,255,255,0.18)">
-        <div style={{ fontSize: 20, fontWeight: 800, fontFamily: C.mono, color: "#fff", lineHeight: 1 }}>{pct}%</div>
-        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.72)", fontWeight: 600, marginTop: 2 }}>완료율</div>
-      </Donut>
-      <div className="lfw-hero-mid">
-        <div className="lfw-hero-label">오늘의 진행률</div>
-        <div className="lfw-hero-line">
-          <span className="lfw-hero-pct">{pct}%</span>
-          <span className="lfw-hero-count">
-            완료 {completedToday}건 · 남음 {openFaults}건
-          </span>
-        </div>
-      </div>
-      <div className="lfw-hero-tiles">
-        <div className="lfw-hero-tile">
-          <span>긴급</span>
-          <b>{urgent}</b>
-        </div>
-        <div className="lfw-hero-tile">
-          <span>초과</span>
-          <b>{overdue}</b>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── KPI 카드 (가짜 분모·진행바 없이 실제 숫자만) ───────
+// ── KPI 카드 (실제 숫자만) ───────────────
 function KpiCard({
   label,
   value,
   unit = "건",
   sub,
   color,
+  bg,
   icon,
+  valueClass,
 }: {
   label: string;
   value: number;
   unit?: string;
   sub: string;
   color: string;
+  bg: string;
   icon: (s: number) => React.ReactNode;
+  valueClass?: string;
 }) {
   return (
-    <UiCard padding="14px 16px">
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-        <div
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 8,
-            background: `${color}14`,
-            color,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          {icon(15)}
-        </div>
-        <span style={{ fontSize: 12.5, color: LF.muted, fontWeight: 700 }}>{label}</span>
+    <div className="w2-card">
+      <div className="w2-kt">
+        <span className="w2-kic" style={{ background: bg, color }}>{icon(14)}</span>
+        <span className="w2-kl">{label}</span>
       </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginBottom: 8 }}>
-        <span style={{ fontSize: 28, fontWeight: 800, color: LF.text, fontFamily: C.mono, letterSpacing: "-1px", lineHeight: 1 }}>
-          {value}
-        </span>
-        <span style={{ fontSize: 11.5, color: LF.faint, fontWeight: 600 }}>{unit}</span>
+      <div className="w2-kv">
+        <b className={valueClass}>{value}</b>
+        <span>{unit}</span>
       </div>
-      <div
-        style={{
-          borderTop: `1px solid ${LF.border}`,
-          paddingTop: 8,
-          fontSize: 11.5,
-          color: LF.muted,
-          fontWeight: 600,
-          lineHeight: 1.4,
-        }}
-      >
-        {sub}
-      </div>
-    </UiCard>
+      <div className="w2-ks">{sub}</div>
+    </div>
   );
 }
 
 function SectionTitle({ title, count, onMore }: { title: string; count: number; onMore: () => void }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 4px 10px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 15, fontWeight: 800, color: LF.text, letterSpacing: "-0.4px" }}>{title}</span>
-        <span
-          style={{
-            padding: "1px 8px",
-            borderRadius: 6,
-            background: LF.accentSoft,
-            color: LF.accent,
-            fontSize: 11,
-            fontWeight: 800,
-            fontFamily: C.mono,
-          }}
-        >
-          {count}
-        </span>
+    <div className="w2-sech">
+      <div className="w2-sect">
+        {title} <span className="w2-secn">{count}</span>
       </div>
-      <button
-        onClick={onMore}
-        style={{
-          background: "none",
-          border: "none",
-          color: LF.accent,
-          fontSize: 12.5,
-          fontWeight: 700,
-          cursor: "pointer",
-          padding: 0,
-          display: "flex",
-          alignItems: "center",
-          gap: 2,
-        }}
-      >
-        전체 보기 · {count} {Icon.chevronRight(14)}
+      <button type="button" className="w2-more" onClick={onMore}>
+        전체 보기 · {count} {Icon.chevronRight(13)}
       </button>
-    </div>
-  );
-}
-
-function IconChip({ icon, color, size = 36 }: { icon: (s: number) => React.ReactNode; color: string; size?: number }) {
-  return (
-    <div
-      style={{
-        width: size,
-        height: size,
-        borderRadius: 10,
-        flexShrink: 0,
-        background: `${color}12`,
-        color,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        border: `1px solid ${color}20`,
-      }}
-    >
-      {icon(size * 0.5)}
     </div>
   );
 }
@@ -275,40 +134,29 @@ function FaultItemRow({ f, onClick }: { f: any; onClick: () => void }) {
   const status = pick(f, ["status"], "접수대기");
   const hoursAgo = (Date.now() - new Date(createdAt).getTime()) / 3600000;
   const urgent = status === "접수대기" && hoursAgo >= 2;
-  const color = urgent ? C.red : status === "접수대기" ? C.amber : C.inkFaint;
+  const ac = urgent ? "#DC2626" : status === "접수대기" ? "#D97706" : "#64748B";
+  const acbg = urgent ? "#FEECEC" : status === "접수대기" ? "#FFF4E5" : "#F1F5F9";
   const badge = urgent ? "긴급" : status;
   return (
-    <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
-      <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-        <IconChip icon={Icon.wrench} color={color} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-            <span style={{ padding: "2px 7px", borderRadius: 6, background: `${color}15`, color, fontSize: 11, fontWeight: 800 }}>
-              {badge}
-            </span>
-            <span style={{ fontSize: 11.5, color: LF.muted, fontWeight: 600 }}>{status}</span>
-          </div>
-          <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 2 }}>
-            {siteName} {hogiNo && <span style={{ color: LF.faint, fontWeight: 500, fontSize: 12 }}>· {hogiNo}</span>}
-          </div>
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 500,
-              color: LF.muted,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {content}
-          </div>
-        </div>
-        <div style={{ fontSize: 11, color: LF.faint, fontWeight: 600, flexShrink: 0, fontFamily: C.mono }}>
-          {timeAgo(createdAt)}
-        </div>
-      </div>
-    </UiCard>
+    <button
+      type="button"
+      className="w2-item"
+      style={{ "--ac": ac, "--acbg": acbg } as React.CSSProperties}
+      onClick={onClick}
+    >
+      <span className="w2-fic">{Icon.wrench(16)}</span>
+      <span className="w2-fmain">
+        <span className="w2-frow">
+          <span className="w2-badge">{badge}</span>
+          {urgent && <span className="w2-ftxt">{status}</span>}
+        </span>
+        <span className="w2-ftitle">
+          {siteName} {hogiNo && <i>· {hogiNo}</i>}
+        </span>
+        <span className="w2-fsub">{content}</span>
+      </span>
+      <span className="w2-time">{timeAgo(createdAt)}</span>
+    </button>
   );
 }
 
@@ -322,49 +170,27 @@ function InspectItemRow({ i, onClick }: { i: any; onClick: () => void }) {
   const d = dDay(applcEnDt);
   const overdue = d < 0;
   const imminent = d >= 0 && d <= 3;
-  const color = overdue ? C.red : imminent ? C.amber : C.primary;
+  const ac = overdue ? "#DC2626" : imminent ? "#D97706" : "#2B4257";
+  const acbg = overdue ? "#FEECEC" : imminent ? "#FFF4E5" : "#EEF2F6";
   const badgeText = overdue ? `D+${Math.abs(d)}` : `D-${d}`;
 
   return (
-    <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
-      <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-        <span
-          style={{
-            flexShrink: 0,
-            width: 46,
-            height: 46,
-            borderRadius: "50%",
-            border: `3px solid ${color}`,
-            background: `${color}0d`,
-            color,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontFamily: C.mono,
-            fontSize: badgeText.length > 4 ? 10.5 : 12,
-            fontWeight: 800,
-            letterSpacing: "-0.4px",
-            lineHeight: 1,
-          }}
-        >
-          {badgeText}
+    <button
+      type="button"
+      className="w2-item"
+      style={{ "--ac": ac, "--acbg": acbg } as React.CSSProperties}
+      onClick={onClick}
+    >
+      <span className="w2-iday">{badgeText}</span>
+      <span className="w2-fmain">
+        <span className="w2-ftitle">{siteName}</span>
+        <span className="w2-isub">
+          {hogiNo && <span className="w2-ihogi">{hogiNo}</span>}
+          <span>{applcEnDt.slice(4, 6)}.{applcEnDt.slice(6, 8)}</span>
         </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 3 }}>{siteName}</div>
-          <div style={{ fontSize: 12, fontWeight: 500, color: LF.muted, display: "flex", alignItems: "center", gap: 5 }}>
-            {hogiNo && (
-              <span style={{ padding: "2px 7px", borderRadius: 6, background: `${color}12`, color, fontWeight: 800, fontSize: 11 }}>
-                {hogiNo}
-              </span>
-            )}
-            <span style={{ fontFamily: C.mono }}>
-              {applcEnDt.slice(4, 6)}.{applcEnDt.slice(6, 8)}
-            </span>
-          </div>
-        </div>
-        <span style={{ color: LF.faint }}>{Icon.chevronRight(16)}</span>
-      </div>
-    </UiCard>
+      </span>
+      <span className="w2-chev">{Icon.chevronRight(14)}</span>
+    </button>
   );
 }
 
@@ -374,33 +200,31 @@ function MaterialItemRow({ m, onClick }: { m: any; onClick: () => void }) {
   const materialName = pick(m, ["material_name", "item_name", "material", "name"], "자재명 없음");
   const quantity = pick(m, ["quantity", "qty", "count"], "-");
   const status = pick(m, ["status"], "접수");
-  const statusColor: Record<string, string> = { 접수: C.amber, 수령: C.primary, 교체완료: C.green };
-  const color = statusColor[status] ?? C.inkDim;
+  const ac = status === "수령" ? "#2B4257" : status === "교체완료" ? "#1F6B46" : "#D97706";
+  const acbg = status === "수령" ? "#EEF2F6" : status === "교체완료" ? "#E8F4ED" : "#FFF4E5";
   const steps = ["접수", "수령", "교체완료"];
   const currentStep = steps.indexOf(status);
   return (
-    <UiCard accent={color} onClick={onClick} style={{ marginBottom: 8 }}>
-      <div style={{ padding: "12px 14px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
-          <IconChip icon={Icon.box} color={C.purple} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 700, color: LF.text, marginBottom: 2 }}>
-              {materialName}{" "}
-              <span style={{ color: LF.faint, fontFamily: C.mono, fontWeight: 500, fontSize: 12 }}>×{quantity}</span>
-            </div>
-            <div style={{ fontSize: 12, fontWeight: 500, color: LF.muted }}>{siteName}</div>
-          </div>
-          <span style={{ padding: "2px 7px", borderRadius: 6, fontSize: 11, fontWeight: 800, background: `${color}14`, color }}>
-            {status}
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 3 }}>
+    <button
+      type="button"
+      className="w2-item"
+      style={{ "--ac": ac, "--acbg": acbg } as React.CSSProperties}
+      onClick={onClick}
+    >
+      <span className="w2-fic">{Icon.box(16)}</span>
+      <span className="w2-fmain">
+        <span className="w2-ftitle">
+          {materialName} <i>×{quantity}</i>
+        </span>
+        <span className="w2-fsub">{siteName}</span>
+        <span className="w2-steps">
           {steps.map((s, idx) => (
-            <div key={idx} style={{ flex: 1, height: 3, borderRadius: 2, background: idx <= currentStep ? color : LF.border }} />
+            <i key={s} className={idx <= currentStep ? "on" : ""} />
           ))}
-        </div>
-      </div>
-    </UiCard>
+        </span>
+      </span>
+      <span className="w2-mchip">{status}</span>
+    </button>
   );
 }
 
@@ -587,205 +411,222 @@ export default function WorkPage() {
     .join(" · ");
   const headerTitle = userName && userName !== "이름없음" ? `${userName}님 작업 홈` : "작업 홈";
 
-  const quickActions: { label: string; sub: string; href: string; icon: React.ReactNode; color: string; pri?: boolean }[] = [
-    { label: "고장 신고", sub: "현장 즉시 접수", href: "/fault", icon: LIcon.plus(18), color: C.primary, pri: true },
-    { label: "검사 조회", sub: "임박·초과 검사 확인", href: "/inspect", icon: Icon.clipboard(16), color: C.amber },
-    { label: "자재 신청", sub: "필요 자재 요청", href: "/material", icon: Icon.box(16), color: C.purple },
-    { label: "각종서류", sub: "소견서 · 사진철", href: "/docs", icon: Icon.fileText(16), color: C.primary },
+  // 오늘의 진행률 (완료 + 남은 고장 기준)
+  const todayTotal = completedToday + faults.length;
+  const todayPct = todayTotal === 0 ? 0 : Math.round((completedToday / todayTotal) * 100);
+
+  const quickActions: { label: string; sub: string; href: string; icon: React.ReactNode; color?: string; bg?: string; pri?: boolean }[] = [
+    { label: "고장 신고", sub: "현장 즉시 접수", href: "/fault", icon: LIcon.plus(16), pri: true },
+    { label: "검사 조회", sub: "임박·초과 검사 확인", href: "/inspect", icon: Icon.clipboard(16), color: "#A15C07", bg: "#FFF4E5" },
+    { label: "자재 신청", sub: "필요 자재 요청", href: "/material", icon: Icon.box(16), color: "#2B4257", bg: "#EEF2F6" },
+    { label: "각종서류", sub: "소견서 · 사진철", href: "/docs", icon: Icon.fileText(16), color: "#3B5872", bg: "#E9EFF5" },
   ];
 
-  const quickTools: { label: string; sub: string; href: string; icon: React.ReactNode; color: string }[] = [
-    { label: "점검 지도", sub: "현장 점검 지도", href: "/inspection", icon: LIcon.mapPin(16), color: C.primary },
-    { label: "견적서", sub: "견적 작성·승인", href: "/quote", icon: LIcon.quote(16), color: C.green },
-    { label: "소견서", sub: "사전통보 보고서", href: "/docs/opinion", icon: LIcon.doc(16), color: C.purple },
-    { label: "에러검색", sub: "에러코드 검색", href: "/error-search", icon: LIcon.search(16), color: C.amber },
+  const quickTools: { label: string; sub: string; href: string; icon: React.ReactNode; color: string; bg: string }[] = [
+    { label: "점검 지도", sub: "현장 점검 지도", href: "/inspection", icon: LIcon.mapPin(15), color: "#2B4257", bg: "#EEF2F6" },
+    { label: "견적서", sub: "견적 작성·승인", href: "/quote", icon: LIcon.quote(15), color: "#1F6B46", bg: "#E8F4ED" },
+    { label: "소견서", sub: "사전통보 보고서", href: "/docs/opinion", icon: LIcon.doc(15), color: "#5B6B7C", bg: "#EEF1F5" },
+    { label: "에러검색", sub: "에러코드 검색", href: "/error-search", icon: LIcon.search(15), color: "#A15C07", bg: "#FFF4E5" },
   ];
 
   return (
-    <div style={{ minHeight: "100vh", background: LF.bg, color: LF.text, paddingBottom: 120 }}>
-      <PageHeader
-        maxWidth={1160}
-        eyebrow={headerEyebrow}
-        title={headerTitle}
-        right={
-          <>
-            <UiButton
-              variant="secondary"
-              height={34}
-              aria-label="설정"
-              title="설정"
-              onClick={() => router.push("/settings")}
-              icon={Icon.settings(16)}
-            />
-            <UiButton
-              variant="secondary"
-              height={34}
-              aria-label="로그아웃"
-              title="로그아웃"
-              onClick={handleLogout}
-              icon={Icon.logout(16)}
-              style={{ color: LF.danger }}
-            />
-          </>
-        }
-      />
-
-      <div className="lfw-wrap">
-        <div className="lfw-grid">
-          {/* ── 히어로: 오늘의 진행률 ── */}
-          <div className="lfw-hero">
-            <ProgressHero
-              completedToday={completedToday}
-              openFaults={faults.length}
-              urgent={urgentCount}
-              overdue={overdueInspectCount}
-            />
-          </div>
-
-          {/* ── 빠른 실행 2×2 ── */}
-          <div className="lfw-quick">
-            {quickActions.map((a) => (
-              <button
-                key={a.href}
-                type="button"
-                className={"lfw-qa" + (a.pri ? " pri" : "")}
-                onClick={() => router.push(a.href)}
-              >
-                <span
-                  className="lfw-qa-ic"
-                  style={a.pri ? undefined : { background: `${a.color}14`, color: a.color }}
-                >
-                  {a.icon}
-                </span>
-                <span className="lfw-qa-tx">
-                  <span className="lfw-qa-t">{a.label}</span>
-                  <span className="lfw-qa-s">{a.sub}</span>
-                </span>
-                <span className="lfw-qa-arrow">{Icon.chevronRight(16)}</span>
+    <>
+      <div className="w2">
+        <header className="w2-head">
+          <div className="w2-headin">
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="w2-eyebrow">{headerEyebrow}</div>
+              <div className="w2-h1">{headerTitle}</div>
+            </div>
+            <div className="w2-hbtns">
+              <button type="button" className="w2-hbtn" aria-label="설정" title="설정" onClick={() => router.push("/settings")}>
+                {Icon.settings(16)}
               </button>
-            ))}
+              <button type="button" className="w2-hbtn danger" aria-label="로그아웃" title="로그아웃" onClick={handleLogout}>
+                {Icon.logout(16)}
+              </button>
+            </div>
           </div>
+        </header>
 
-          {/* ── KPI 4 카드 ── */}
-          <div className="lfw-kpi">
-            <KpiCard
-              label="긴급 고장"
-              value={urgentCount}
-              unit="건"
-              sub={`긴급 ${urgentCount}건 · 접수대기 ${waitingFaultCount}`}
-              color={C.red}
-              icon={Icon.alert}
-            />
-            <KpiCard
-              label="임박 검사"
-              value={imminentInspectCount}
-              unit="건"
-              sub={`임박 ${imminentInspectCount}건 · 초과 ${overdueInspectCount}건`}
-              color={C.amber}
-              icon={Icon.clock}
-            />
-            <KpiCard
-              label="자재 대기"
-              value={materials.length}
-              unit="건"
-              sub={materialBreakdown || "신청 중인 자재 없음"}
-              color={C.purple}
-              icon={Icon.box}
-            />
-            <KpiCard
-              label="담당 현장"
-              value={activeSites}
-              unit="곳"
-              sub={!personal && teamName && teamName !== "-" ? `${teamName} · 담당 ${activeSites}곳` : `담당 ${activeSites}곳`}
-              color={C.primary}
-              icon={Icon.building}
-            />
-          </div>
-
-          {/* ── 왼쪽: 우선 처리 ── */}
-          <div className="lfw-col lfw-left">
-            <section>
-              <SectionTitle title="고장접수" count={faults.length} onMore={() => router.push("/fault")} />
-              {faults.length === 0 ? (
-                <div className="lfw-empty-ok">
-                  <span className="lfw-empty-ic">{LIcon.check(14)}</span>
-                  <span className="lfw-empty-t">현재 처리할 고장이 없어요</span>
-                  <span className="lfw-empty-s">새 고장이 접수되면 바로 표시돼요</span>
-                </div>
-              ) : (
-                faults.slice(0, 3).map((f, idx) => (
-                  <FaultItemRow key={f.id ?? idx} f={f} onClick={() => router.push("/fault")} />
-                ))
-              )}
-            </section>
-
-            <section>
-              <SectionTitle title="검사관련" count={inspects.length} onMore={() => router.push("/inspect")} />
-              {inspects.length === 0 ? (
-                <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>임박한 검사가 없습니다</p>
-              ) : (
-                <>
-                  {inspects.slice(0, 6).map((i, idx) => (
-                    <InspectItemRow key={i.id ?? idx} i={i} onClick={() => router.push("/inspect")} />
-                  ))}
-                  <div className="lfw-insp-foot">
-                    <div className="lfw-insp-sum">
-                      <span className="lfw-insp-dot" />
-                      <span style={{ color: overdueInspectCount > 0 ? LF.danger : LF.textSoft }}>
-                        기한 초과 {overdueInspectCount}건
-                      </span>
-                      <span style={{ color: LF.faint }}>·</span>
-                      <span style={{ color: imminentInspectCount > 0 ? LF.warn : LF.textSoft }}>
-                        3일 내 임박 {imminentInspectCount}건
-                      </span>
-                      <span className="lfw-insp-note">급한 순 6건 표시</span>
-                    </div>
-                    <button type="button" className="lfw-insp-link" onClick={() => router.push("/inspect")}>
-                      검사 관리 열기 ›
-                    </button>
+        <main className="w2-main">
+          <div className="w2-bento">
+            {/* ── 히어로: 오늘의 진행률 ── */}
+            <section className="w2-hero">
+              <div className="w2-hero-top">
+                <HeroDonut pct={todayPct} />
+                <div className="w2-hmid">
+                  <div className="w2-hk">오늘의 진행률</div>
+                  <div className="w2-hline">
+                    <b>{todayPct}%</b>
+                    <span>완료 {completedToday}건 · 남음 {faults.length}건</span>
                   </div>
-                </>
-              )}
-            </section>
-          </div>
-
-          {/* ── 오른쪽: 자재 · 도구 ── */}
-          <div className="lfw-col lfw-right">
-            <section>
-              <SectionTitle title="자재신청" count={materials.length} onMore={() => router.push("/material")} />
-              {materials.length === 0 ? (
-                <p style={{ fontSize: 13, color: LF.faint, padding: "8px 4px" }}>신청 중인 자재가 없습니다</p>
-              ) : (
-                materials.slice(0, 3).map((m, idx) => (
-                  <MaterialItemRow key={m.id ?? idx} m={m} onClick={() => router.push("/material")} />
-                ))
-              )}
-            </section>
-
-            <section>
-              <div style={{ padding: "2px 4px 10px" }}>
-                <span style={{ fontSize: 15, fontWeight: 800, color: LF.text, letterSpacing: "-0.4px" }}>자주 쓰는 도구</span>
+                </div>
               </div>
-              <div className="lfw-tools">
-                {quickTools.map((t) => (
-                  <button key={t.href} type="button" className="lfw-tool" onClick={() => router.push(t.href)}>
-                    <span className="lfw-tool-ic" style={{ background: `${t.color}14`, color: t.color }}>
-                      {t.icon}
-                    </span>
-                    <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
-                      <span className="lfw-tool-t">{t.label}</span>
-                      <span className="lfw-tool-s">{t.sub}</span>
-                    </span>
-                    <span className="lfw-tool-arrow">{Icon.chevronRight(16)}</span>
-                  </button>
-                ))}
+              <div className="w2-htiles">
+                <div className="w2-htile u">
+                  <span>긴급</span>
+                  <b>{urgentCount}</b>
+                </div>
+                <div className="w2-htile o">
+                  <span>초과</span>
+                  <b>{overdueInspectCount}</b>
+                </div>
               </div>
             </section>
+
+            {/* ── 빠른 실행 4칩 ── */}
+            <section className="w2-quick">
+              {quickActions.map((a) => (
+                <button
+                  key={a.href}
+                  type="button"
+                  className={"w2-qa" + (a.pri ? " pri" : "")}
+                  onClick={() => router.push(a.href)}
+                >
+                  <span
+                    className={"w2-qic" + (a.pri ? " w" : "")}
+                    style={a.pri ? undefined : { background: a.bg, color: a.color }}
+                  >
+                    {a.icon}
+                  </span>
+                  <span className="w2-qtx">
+                    <span className="w2-qt">{a.label}</span>
+                    <span className="w2-qs">{a.sub}</span>
+                  </span>
+                  <span className="w2-qarr">{Icon.chevronRight(15)}</span>
+                </button>
+              ))}
+            </section>
+
+            {/* ── KPI 4장 ── */}
+            <section className="w2-kpi">
+              <KpiCard
+                label="긴급 고장"
+                value={urgentCount}
+                unit="건"
+                sub={`긴급 ${urgentCount}건 · 접수대기 ${waitingFaultCount}`}
+                color="#DC2626"
+                bg="#FEECEC"
+                icon={Icon.alert}
+                valueClass="red"
+              />
+              <KpiCard
+                label="임박 검사"
+                value={imminentInspectCount}
+                unit="건"
+                sub={`임박 ${imminentInspectCount}건 · 초과 ${overdueInspectCount}건`}
+                color="#A15C07"
+                bg="#FFF4E5"
+                icon={Icon.clock}
+                valueClass="amber"
+              />
+              <KpiCard
+                label="자재 대기"
+                value={materials.length}
+                unit="건"
+                sub={materialBreakdown || "신청 중인 자재 없음"}
+                color="#2B4257"
+                bg="#EEF2F6"
+                icon={Icon.box}
+              />
+              <KpiCard
+                label="담당 현장"
+                value={activeSites}
+                unit="곳"
+                sub={!personal && teamName && teamName !== "-" ? `${teamName} · 담당 ${activeSites}곳` : `담당 ${activeSites}곳`}
+                color="#1F3245"
+                bg="#EEF2F6"
+                icon={Icon.building}
+              />
+            </section>
+
+            {/* ── 목록: 좌(고장·검사) / 우(자재·도구) ── */}
+            <div className="w2-lists">
+              <div className="w2-col">
+                <section>
+                  <SectionTitle title="고장접수" count={faults.length} onMore={() => router.push("/fault")} />
+                  {faults.length === 0 ? (
+                    <div className="w2-ok">
+                      <span className="w2-okic">{LIcon.check(14)}</span>
+                      <span className="w2-okt">현재 처리할 고장이 없어요</span>
+                      <span className="w2-oks">새 고장이 접수되면 바로 표시돼요</span>
+                    </div>
+                  ) : (
+                    faults.slice(0, 3).map((f, idx) => (
+                      <FaultItemRow key={f.id ?? idx} f={f} onClick={() => router.push("/fault")} />
+                    ))
+                  )}
+                </section>
+
+                <section>
+                  <SectionTitle title="검사관련" count={inspects.length} onMore={() => router.push("/inspect")} />
+                  {inspects.length === 0 ? (
+                    <p className="w2-empty">임박한 검사가 없습니다</p>
+                  ) : (
+                    <>
+                      {inspects.slice(0, 6).map((i, idx) => (
+                        <InspectItemRow key={i.id ?? idx} i={i} onClick={() => router.push("/inspect")} />
+                      ))}
+                      <div className="w2-ifoot">
+                        <div className="w2-isum">
+                          <span className="w2-dot" />
+                          <span style={{ color: overdueInspectCount > 0 ? "#B42323" : "#475569" }}>
+                            기한 초과 {overdueInspectCount}건
+                          </span>
+                          <span style={{ color: "#94A3B8" }}>·</span>
+                          <span style={{ color: imminentInspectCount > 0 ? "#A15C07" : "#475569" }}>
+                            3일 내 임박 {imminentInspectCount}건
+                          </span>
+                          <span className="w2-inote">급한 순 6건 표시</span>
+                        </div>
+                        <button type="button" className="w2-ilink" onClick={() => router.push("/inspect")}>
+                          검사 관리 열기 ›
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              </div>
+
+              <div className="w2-col">
+                <section>
+                  <SectionTitle title="자재신청" count={materials.length} onMore={() => router.push("/material")} />
+                  {materials.length === 0 ? (
+                    <p className="w2-empty">신청 중인 자재가 없습니다</p>
+                  ) : (
+                    materials.slice(0, 3).map((m, idx) => (
+                      <MaterialItemRow key={m.id ?? idx} m={m} onClick={() => router.push("/material")} />
+                    ))
+                  )}
+                </section>
+
+                <section>
+                  <div className="w2-sech">
+                    <div className="w2-sect">자주 쓰는 도구</div>
+                  </div>
+                  <div className="w2-tools">
+                    {quickTools.map((t) => (
+                      <button key={t.href} type="button" className="w2-tool" onClick={() => router.push(t.href)}>
+                        <span className="w2-tic" style={{ background: t.bg, color: t.color }}>
+                          {t.icon}
+                        </span>
+                        <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                          <span className="w2-tt">{t.label}</span>
+                          <span className="w2-ts">{t.sub}</span>
+                        </span>
+                        <span className="w2-tarr">{Icon.chevronRight(14)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
           </div>
-        </div>
+        </main>
       </div>
 
       <TabBar active="home" />
-    </div>
+    </>
   );
 }
