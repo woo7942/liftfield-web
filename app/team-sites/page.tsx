@@ -25,6 +25,7 @@ import HometaxToolsBar from './HometaxToolsBar';
 import ClientImportModal, { ImportAppliedResult } from './ClientImportModal';
 import MonthlyFeeExportModal from './MonthlyFeeExportModal';
 import { isMissingColumnError } from '@/lib/hometax-excel';
+import { splitPhoneList, phoneTel } from '@/lib/phone';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -285,21 +286,9 @@ function openNavigation(site: { name?: string; address?: string; lat?: number; l
 
 const getHogiNum = (h?: string) => parseInt((h || '').replace(/[^0-9]/g, '') || '0');
 
-// ─── 표시 전용: 한 칸에 이어 붙은 전화번호 나누기 ───
-// 실데이터의 비통번호·전화번호 한 칸에는 번호 여러 개가 '----------'나 공백으로 붙어 들어온다
-// (예: "012-2011-7673----------- 012-2011-7146----------- …").
-// 상세 모달에서 번호별 tel: 칩으로 보여주기 위해서만 나누고, DB에 저장된 원본 값은 바꾸지 않는다.
-function splitPhoneList(list?: string[]): string[] {
-  const out: string[] = [];
-  (list || []).forEach(raw => {
-    String(raw || '')
-      .split(/-{2,}|\s+/)
-      .map(part => part.replace(/^-+|-+$/g, '').trim())
-      .filter(Boolean)
-      .forEach(part => out.push(part));
-  });
-  return out;
-}
+// 전화번호·비통번호 나누기는 lib/phone.ts 공용 헬퍼(splitPhoneList · phoneTel)를 쓴다.
+// - 단일 하이픈은 나누지 않고, '----------' 연속 대시·쉼표·공백으로 나뉜 번호만 번호별 칩으로
+// - DB에 저장된 원본 값은 바꾸지 않는다(표시 전용)
 
 export default function TeamSitesPage() {
   const router = useRouter();
@@ -2084,7 +2073,7 @@ export default function TeamSitesPage() {
           subParts.push(`계약 ${selectedSite.contractStart || '?'} ~ ${selectedSite.contractEnd || '?'}`);
         }
         if (selectedSite.maintenanceFee) subParts.push(`월 보수료 ${selectedSite.maintenanceFee.toLocaleString()}원`);
-        // 표시 전용: 한 칸에 '----------'·공백으로 이어 붙은 번호를 번호별 tel: 칩으로 나눔 (DB 저장값 무변경)
+        // 표시 전용: 한 칸에 이어 붙은 번호를 번호별 tel: 칩으로 나눔 (DB 저장값 무변경 · lib/phone.ts)
         const phoneNums = splitPhoneList(selectedSite.phones);
         const emergencyNums = splitPhoneList(selectedSite.emergencyPhones);
         const canCall = phoneNums.length > 0;
@@ -2177,7 +2166,7 @@ export default function TeamSitesPage() {
                             <p className="lf-tsm-subl">전화번호{phoneNums.length > 1 ? ` · ${phoneNums.length}개` : ''}</p>
                             <div className="lf-tsm-chips">
                               {phoneNums.map((num, i) => (
-                                <a key={`p${i}`} className="lf-tsm-chip" href={`tel:${num}`}>
+                                <a key={`p${i}`} className="lf-tsm-chip" href={`tel:${phoneTel(num)}`}>
                                   {TsMIcon.phone}
                                   <span className="lf-tsm-num">{num}</span>
                                 </a>
@@ -2190,7 +2179,7 @@ export default function TeamSitesPage() {
                             <p className="lf-tsm-subl">비통번호{emergencyNums.length > 1 ? ` · ${emergencyNums.length}개` : ''}</p>
                             <div className="lf-tsm-chips">
                               {emergencyNums.map((num, i) => (
-                                <a key={`e${i}`} className="lf-tsm-chip em" href={`tel:${num}`}>
+                                <a key={`e${i}`} className="lf-tsm-chip em" href={`tel:${phoneTel(num)}`}>
                                   {TsMIcon.siren}
                                   <span className="lf-tsm-num">{num}</span>
                                 </a>
@@ -2310,7 +2299,7 @@ export default function TeamSitesPage() {
             {/* sticky 하단 액션바: 전화 · 지도 · (관리자) 삭제 · 수정 — 모두 44px */}
             <footer className="lf-tsm-foot">
               {canCall ? (
-                <a className="lf-tsm-btn tonal" href={`tel:${phoneNums[0]}`}>{TsMIcon.phone}전화</a>
+                <a className="lf-tsm-btn tonal" href={`tel:${phoneTel(phoneNums[0])}`}>{TsMIcon.phone}전화</a>
               ) : (
                 <button type="button" className="lf-tsm-btn tonal off" aria-disabled="true">{TsMIcon.phone}전화</button>
               )}
@@ -2540,9 +2529,10 @@ function SiteCard({
   onDelete: () => void;
 }) {
   const dd = contractDday(site.contractEnd);
-  const phones = (site.phones || []).filter(p => p && p.trim());
-  const emergencyPhones = (site.emergencyPhones || []).filter(p => p && p.trim());
-  const callHref = phones.length > 0 ? `tel:${phones[0]}` : null;
+  // 카드도 상세 모달과 같은 규칙(lib/phone.ts)으로 번호별로 나눠 tel: 링크를 건다
+  const phones = splitPhoneList(site.phones);
+  const emergencyPhones = splitPhoneList(site.emergencyPhones);
+  const callHref = phones.length > 0 ? `tel:${phoneTel(phones[0])}` : null;
   const hasMeta = !!(site.elevatorCount || site.managerName || site.maintenanceFee);
 
   return (
@@ -2600,13 +2590,13 @@ function SiteCard({
             {phones.map((p, i) => (
               <React.Fragment key={`p${i}`}>
                 {i > 0 && <span className="lf-ts-phsep">·</span>}
-                <a className="lf-ts-ph" href={`tel:${p}`} onClick={e => e.stopPropagation()}><span className="lf-ts-pico" aria-hidden>{TsIcon.phone}</span>{p}</a>
+                <a className="lf-ts-ph" href={`tel:${phoneTel(p)}`} onClick={e => e.stopPropagation()}><span className="lf-ts-pico" aria-hidden>{TsIcon.phone}</span>{p}</a>
               </React.Fragment>
             ))}
             {emergencyPhones.map((p, i) => (
               <React.Fragment key={`e${i}`}>
                 {i > 0 && <span className="lf-ts-phsep">·</span>}
-                <a className="lf-ts-ph em" href={`tel:${p}`} onClick={e => e.stopPropagation()}><span className="lf-ts-pico" aria-hidden>{TsIcon.siren}</span>{p}</a>
+                <a className="lf-ts-ph em" href={`tel:${phoneTel(p)}`} onClick={e => e.stopPropagation()}><span className="lf-ts-pico" aria-hidden>{TsIcon.siren}</span>{p}</a>
               </React.Fragment>
             ))}
           </>
