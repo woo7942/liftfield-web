@@ -313,7 +313,7 @@ export default function OpsHomePage() {
         </div>
       </header>
 
-      <main style={{ padding: '22px 28px 60px', maxWidth: 1400 }}>
+      <main style={{ padding: '22px 28px 120px', maxWidth: 1400 }}>
         {/* KPI */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 14 }}>
           {kpi(`${M}월 점검 완료율`, st.pct, '%', `${st.done} / ${st.total}대 완료`)}

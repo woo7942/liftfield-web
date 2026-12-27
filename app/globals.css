@@ -4134,3 +4134,119 @@ tr.lf-sel td{background:#F1F5F9 !important}
   .mf-alert .b{margin-left:0;width:100%}
   .mf-split{font-size:11px}
 }
+
+/* ══════════════════════════════════════════════════════════════
+   하단 메뉴 — A+D 합체 플로팅 알약 바 (components/TabBar.tsx)
+   · 좁은 폰(<600px): AD-1 — 5자리 유리 알약 + 솟은 🔴고장접수 + 위로 스와이프 전체메뉴 시트
+   · 넓은 화면(≥600px): AD-와이드 — 11개 한 줄 알약 + 그룹 구분선 2개
+   · PC 관리자(≥768px)는 AdminSidebar 그대로 (여기 영향 없음)
+   ══════════════════════════════════════════════════════════════ */
+.lf-adbar, .lf-adbar * { box-sizing: border-box; }
+.lf-adbar button { background: none; border: none; padding: 0; margin: 0; cursor: pointer; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+.lf-adbar .lf-adlab { display: block; white-space: nowrap; line-height: 1.15; }
+
+.lf-adwrap { position: fixed; left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 48; font-family: var(--lf-font); touch-action: none; user-select: none; -webkit-user-select: none; }
+.lf-adwrap.lf-adwrap-wide { left: 12px; right: 12px; }
+
+.lf-adpill {
+  position: relative; display: flex; align-items: stretch; height: 62px; padding: 0 4px; border-radius: 31px;
+  background: rgba(255,255,255,.84);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+  border: 1px solid rgba(255,255,255,.9);
+  box-shadow: 0 0 0 1px rgba(196,207,220,.6), 0 14px 30px -10px rgba(15,23,42,.28), 0 3px 8px rgba(15,23,42,.07);
+}
+
+/* 일반 슬롯 (홈 · 현장 · 점검 · 전체) */
+.lf-aditem { flex: 1 1 0; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #64748B; border-radius: 30px; }
+.lf-adic { display: flex; align-items: center; justify-content: center; width: 40px; height: 26px; border-radius: 13px; }
+.lf-aditem .lf-adlab { font-size: 11px; font-weight: 700; letter-spacing: -.2px; }
+.lf-aditem.lf-on, .lf-aditem.lf-moreon { color: #2B4257; }
+.lf-aditem.lf-on .lf-adic, .lf-aditem.lf-moreon .lf-adic { background: rgba(43,66,87,.11); }
+.lf-aditem.lf-on .lf-adlab, .lf-aditem.lf-moreon .lf-adlab { font-weight: 800; }
+
+/* 가운데 🔴고장접수 — 알약 위로 솟은 원형 (52px · 16px 솟음) */
+.lf-adfault { flex: 1 1 0; min-width: 0; height: 60px; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 7px; border-radius: 30px; }
+.lf-adfault .lf-adlab { font-size: 11px; font-weight: 800; color: #DC2626; letter-spacing: -.3px; }
+.lf-adcircle {
+  position: absolute; top: -16px; left: 50%; transform: translateX(-50%); width: 52px; height: 52px; border-radius: 50%;
+  background: linear-gradient(160deg, #F25C5C 0%, #DC2626 100%); color: #fff; display: flex; align-items: center; justify-content: center;
+  border: 4px solid #fff; box-shadow: 0 8px 18px -6px rgba(220,38,38,.55), 0 1px 3px rgba(15,23,42,.12);
+}
+
+/* 알약 위 그랩 핸들(32×4) + 스와이프 힌트 칩 */
+.lf-adhint { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 21px; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; white-space: nowrap; }
+.lf-adhint-chip {
+  display: inline-flex; align-items: center; gap: 3px; height: 19px; padding: 0 8px; border-radius: 10px;
+  background: rgba(255,255,255,.97); border: 1px solid rgba(203,213,225,.85); box-shadow: 0 2px 6px rgba(15,23,42,.06);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  font-size: 9.5px; font-weight: 800; color: #475569; letter-spacing: -.1px; line-height: 1;
+}
+.lf-adhint-chip svg { color: #2B4257; flex: none; }
+.lf-adhandle { position: relative; display: block; width: 32px; height: 4px; border-radius: 2px; background: rgba(43,66,87,.32); pointer-events: auto; }
+.lf-adhandle::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 52px; height: 12px; }
+
+/* ── AD-와이드 (≥600px): 11개 한 줄 알약 ── */
+.lf-adpill.lf-adpill-wide { height: 64px; padding: 0 6px; border-radius: 32px; }
+.lf-adwd { flex: 1 1 0; min-width: 0; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #64748B; border-radius: 31px; }
+.lf-adwd .lf-adic { width: 38px; height: 26px; }
+.lf-adwd .lf-adlab { font-size: 11px; font-weight: 700; letter-spacing: -.3px; }
+.lf-adwd.lf-on { color: #2B4257; }
+.lf-adwd.lf-on .lf-adic { background: rgba(43,66,87,.11); }
+.lf-adwd.lf-on .lf-adlab { font-weight: 800; }
+.lf-adsep { flex: none; align-self: center; width: 1px; height: 22px; background: #D5DEE8; margin: 0 4px; }
+.lf-adwd.lf-adfault { height: 62px; padding-bottom: 6px; justify-content: flex-end; }
+.lf-adwd.lf-adfault .lf-adlab { font-size: 11px; font-weight: 800; color: #DC2626; letter-spacing: -.3px; }
+.lf-adwd .lf-adcircle {
+  top: -9px; width: 44px; height: 44px; border-width: 3px;
+  background: linear-gradient(160deg, #F47C7C 0%, #EF4444 100%);
+  box-shadow: 0 6px 14px -6px rgba(239,68,68,.55);
+}
+
+/* ── 전체메뉴 시트 (좁은 폰) ── */
+.lf-addim { position: fixed; inset: 0; z-index: 45; background: rgba(15,23,42,.38); animation: lfAdFade .15s ease; }
+.lf-adsheet {
+  position: fixed; left: 10px; right: 10px; bottom: 0; z-index: 46; background: #fff; border-radius: 26px 26px 0 0;
+  border: 1px solid rgba(226,232,240,.95); border-bottom: none;
+  box-shadow: 0 -14px 36px rgba(15,23,42,.20), 0 -2px 8px rgba(15,23,42,.06);
+  padding: 10px 14px calc(130px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 8px); overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; animation: lfAdUp .2s ease; font-family: var(--lf-font); color: #0F172A;
+}
+.lf-adsheet-top { touch-action: none; }
+.lf-adsheet-handle { width: 40px; height: 5px; border-radius: 3px; background: rgba(100,116,139,.38); margin: 0 auto 10px; }
+.lf-adsheet-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 6px; }
+.lf-adsheet-title { font-size: 16px; font-weight: 800; color: #0F172A; letter-spacing: -.3px; line-height: 1.25; }
+.lf-adsheet-sub { font-size: 10.5px; font-weight: 600; color: #94A3B8; margin-top: 2px; letter-spacing: -.1px; }
+.lf-adsheet-x { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.lf-adsheet-x i { width: 30px; height: 30px; border-radius: 50%; background: #F1F5F9; color: #64748B; display: flex; align-items: center; justify-content: center; }
+.lf-adgrp { margin-top: 10px; }
+.lf-adghead { display: flex; align-items: center; gap: 6px; padding: 0 2px 6px; }
+.lf-adghead .gbar { width: 3px; height: 12px; border-radius: 2px; background: #2B4257; }
+.lf-adgname { font-size: 12px; font-weight: 800; color: #334155; letter-spacing: -.2px; line-height: 1.2; }
+.lf-adgcount { font-size: 10.5px; font-weight: 700; color: #94A3B8; font-family: ui-monospace, monospace; line-height: 1.2; }
+.lf-adgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lf-adtile { position: relative; height: 46px; border-radius: 13px; border: 1px solid #E2E8F0; background: #fff; color: #1E293B; display: flex; align-items: center; gap: 6px; padding: 0 8px; text-align: left; min-width: 0; }
+.lf-adtile .lf-adbic { flex: none; width: 26px; height: 26px; border-radius: 8px; background: #EEF2F6; color: #2B4257; display: flex; align-items: center; justify-content: center; }
+.lf-adtile .lf-adbl { font-size: 12px; font-weight: 700; white-space: nowrap; letter-spacing: -.3px; line-height: 1.2; }
+.lf-adtile.lf-tilefault { border-color: #FBD5D5; background: #FFF8F8; }
+.lf-adtile.lf-tilefault .lf-adbic { background: #FEECEC; color: #DC2626; }
+.lf-adtile.lf-tilefault .lf-adbl { color: #B91C1C; }
+/* 현재 활성 메뉴 — 슬레이트 네이비 강조 */
+.lf-adtile.lf-on, .lf-adtile.lf-on.lf-tilefault { border-color: #2B4257; background: #2B4257; color: #fff; box-shadow: 0 4px 10px -5px rgba(43,66,87,.55); }
+.lf-adtile.lf-on .lf-adbic, .lf-adtile.lf-on.lf-tilefault .lf-adbic { background: rgba(255,255,255,.18); color: #fff; }
+.lf-adtile.lf-on .lf-adbl, .lf-adtile.lf-on.lf-tilefault .lf-adbl { color: #fff; font-weight: 800; }
+
+/* 좁은 폰(344·360px) 시트 타일 — 3열에서 라벨이 넘치지 않게 */
+@media (max-width: 370px) {
+  .lf-adsheet { padding-left: 12px; padding-right: 12px; }
+  .lf-adgrid { gap: 5px; }
+  .lf-adtile { padding: 0 6px; gap: 5px; }
+  .lf-adtile .lf-adbic { width: 24px; height: 24px; border-radius: 7px; }
+  .lf-adtile .lf-adbl { font-size: 11.5px; letter-spacing: -.4px; }
+}
+
+@keyframes lfAdFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lfAdUp { from { transform: translateY(24px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .lf-addim, .lf-adsheet { animation: none; }
+}

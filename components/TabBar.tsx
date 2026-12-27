@@ -1,7 +1,7 @@
 // components/TabBar.tsx
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { C, Icon } from "@/lib/theme";
 import { supabase } from "@/lib/supabase";
@@ -394,20 +394,65 @@ function AdminSidebar({ active }: { active: string }) {
 }
 
 // ─────────────────────────────────────────────
-// 팀원(및 모바일) 하단 탭바 — 글자 표시 + 가운데 고장접수
-//   [홈] [현장] (고장접수) [점검] [더보기]
-//   더보기: 검사 · 자재 · 매뉴얼 · 견적서 (아래에서 올라오는 시트)
+// 팀원·개인·모바일 관리자 하단 메뉴 — A+D 합체 플로팅 알약 바
+//   · 넓은 화면(≥600px: 폴드7 펼침 · 태블릿 · 개인 PC): AD-와이드
+//       같은 유리 알약을 넓혀 11개 전부 한 줄, 그룹 구분선 2개, 고장접수만 44px 레드 원형(8px 솟음)
+//   · 좁은 폰(<600px: 344 · 390): AD-1
+//       [홈] [현장] (🔴고장접수) [점검] [전체] · 가운데 52px 고장접수 원형이 알약 위로 15~16px 솟음
+//       알약 바(핸들 포함) 위로 36px+ 스와이프 또는 [전체] 탭 → 3그룹 전체메뉴 시트
+//       시트 상단 핸들에서 아래로 48px+ 스와이프 / Esc / 딤 클릭 → 닫힘
+//   · PC 관리자(≥768px)는 AdminSidebar 그대로 (위쪽 분기 유지)
 // ─────────────────────────────────────────────
-const BAR_LEFT  = ["home", "sites"];
-const BAR_RIGHT = ["inspection"];
-const BAR_CENTER = "fault";
-const MORE_KEYS = ["inspect", "errorsearch", "material", "manual", "quote", "myleave", "leave", "docs"];
-const FAULT_RED = "#ef4444";
+const AD_WIDE_MIN = 600;   // 이 폭 이상이면 AD-와이드
+const AD_SWIPE_OPEN = 36;  // 알약 바에서 위로 스와이프 → 시트 열기
+const AD_SWIPE_CLOSE = 48; // 시트 핸들에서 아래로 스와이프 → 시트 닫기
 
-// ★ 하단바 스타일 선택: "indicator" (B · 옆으로 밀어서 전체 메뉴) | "center" (C · 가운데 고장접수)
-const BAR_STYLE: "indicator" | "center" = "indicator";
+// 같은 맥락끼리 3그룹 (시트 · AD-와이드 공용)
+//   현장 업무: 홈 · 팀별현장 · 고장접수 · 점검 · 검사
+//   자재·기술: 자재 · 에러검색 · 매뉴얼
+//   서류·휴가: 견적서 · 각종서류 · (휴가신청 | 연차/휴가 | 설정)
+const AD_GROUPS: { id: string; name: string; keys: string[] }[] = [
+  { id: "field", name: "현장 업무", keys: ["home", "sites", "fault", "inspection", "inspect"] },
+  { id: "tech",  name: "자재·기술", keys: ["material", "errorsearch", "manual"] },
+  { id: "docs",  name: "서류·휴가", keys: ["quote", "docs", "myleave", "leave", "settings"] },
+];
+
+// 좁은 폰 알약 바 4자리 (+ 가운데 고장접수 + 전체)
+const AD_BAR_KEYS = ["home", "sites", "fault", "inspection"];
+
+const AdXIcon = (s: number) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+const AdGrid4Icon = (s: number) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
+  </svg>
+);
+const AdChevIcon = (dir: "up" | "down", s: number) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={dir === "up" ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} />
+  </svg>
+);
+
+// 넓은 화면 판별 (판별 전 null → 좁은/넓은 바가 깜빡이지 않게)
+function useIsWide() {
+  const [wide, setWide] = useState<boolean | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia(`(min-width: ${AD_WIDE_MIN}px)`);
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
 
 // 하단바 메뉴 결정 — 개인 / 회사 관리자(모바일) / 회사 팀원
+//   관리자 모바일: 휴가신청 → 연차/휴가, 홈 → /dashboard
+//   개인 계정: 내 현장 · 고장기록 · 자재기록 + 설정 포함 11개
 function tabsFor(mode: AccountMode): Tab[] {
   if (mode === "personal") return PERSONAL_TABS;
   if (mode !== "company_admin") return TABS;
@@ -417,310 +462,274 @@ function tabsFor(mode: AccountMode): Tab[] {
   );
 }
 
+// 현재 계정의 메뉴를 3그룹으로 묶는다 (없는 메뉴는 자동 제외, 모든 메뉴가 정확히 한 그룹에 들어감)
+function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] {
+  const byKey = new Map(tabs.map((t) => [t.key, t]));
+  return AD_GROUPS
+    .map((g) => ({ id: g.id, name: g.name, items: g.keys.map((k) => byKey.get(k)).filter(Boolean) as Tab[] }))
+    .filter((g) => g.items.length > 0);
+}
+
 function BottomTabBar({ active, mode }: { active: string; mode: AccountMode }) {
   const tabs = tabsFor(mode);
-  return BAR_STYLE === "indicator" ? <BottomTabBarIndicator active={active} tabs={tabs} /> : <BottomTabBarCenter active={active} tabs={tabs} />;
+  const wide = useIsWide();
+  if (wide === null) return null;
+  if (wide) return <AdWideBar active={active} tabs={tabs} />;
+  return <AdCompactBar active={active} tabs={tabs} mode={mode} />;
 }
 
 // ─────────────────────────────────────────────
-// B · 인디케이터형 — 메뉴 전부, 좁은 화면에서는 좌우로 밀어서 이동
-//   · PC(≥768px): 10개 메뉴가 한 줄에 전부 보이고 그대로 클릭 (가로 스크롤 없음)
-//   · 그보다 좁을 때: 가로 스크롤 + 마우스 휠·드래그로도 넘길 수 있게
-//     (예전에는 스크롤바가 숨겨져 있어 마우스만으로는 뒤쪽 메뉴를 고를 수 없었음)
+// AD-와이드 (≥600px) — 같은 유리 알약을 넓혀 11개 전부 한 줄
+//   그룹 구분선 2개 · 고장접수만 44px 레드 원형(알약 위로 8px 솟음)
 // ─────────────────────────────────────────────
-// [lf-tabbar-wide]
-function BottomTabBarIndicator({ active, tabs }: { active: string; tabs: Tab[] }) {
+function AdWideBar({ active, tabs }: { active: string; tabs: Tab[] }) {
   const router = useRouter();
-  const wide = false as boolean; // [lf-tabbar-five] 5 per view at every width - swipe / wheel / drag for the rest
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState({ left: false, right: false });
-  const [hovered, setHovered] = useState<string | null>(null);
-  const drag = useRef({ down: false, x: 0, left: 0, moved: false });
-
-  const check = () => {
-    const el = scrollRef.current; if (!el) return;
-    if (wide) { setEdge({ left: false, right: false }); return; }
-    setEdge({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
-  };
-
-  // 현재 메뉴가 화면 가운데쯤 오도록 가로 스크롤 (scrollIntoView 대신 scrollLeft 사용)
-  useEffect(() => {
-    const el = scrollRef.current; if (!el) return;
-    const btn = el.querySelector<HTMLElement>(`[data-key="${active}"]`);
-    if (btn && !wide) el.scrollLeft = Math.max(0, btn.offsetLeft - (el.clientWidth - btn.offsetWidth) / 2);
-    check();
-    el.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    return () => { el.removeEventListener("scroll", check); window.removeEventListener("resize", check); };
-  }, [active, wide]);
-
-  // 마우스 휠(세로) → 가로 스크롤. 트랙패드 가로 스와이프는 기본 동작 그대로 둠
-  useEffect(() => {
-    const el = scrollRef.current; if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (wide) return;
-      if (el.scrollWidth <= el.clientWidth + 1) return;
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      el.scrollLeft += e.deltaY;
-      e.preventDefault();
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [wide]);
-
-  // 마우스로 잡고 끌어서 넘기기 (드래그 후에는 클릭으로 오인하지 않음)
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = scrollRef.current; if (!el || wide) return;
-    if (e.pointerType !== "mouse") return; // 터치는 기본 스와이프 그대로
-    drag.current = { down: true, x: e.clientX, left: el.scrollLeft, moved: false };
-  };
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = scrollRef.current; if (!el || !drag.current.down) return;
-    const dx = e.clientX - drag.current.x;
-    if (!drag.current.moved && Math.abs(dx) > 6) drag.current.moved = true;
-    if (drag.current.moved) el.scrollLeft = drag.current.left - dx;
-  };
-  const endDrag = () => { drag.current.down = false; };
-
-  const fade = (side: "left" | "right") => (
-    <div style={{
-      position: "absolute", top: 0, bottom: 0, [side]: 0, width: 28, pointerEvents: "none", zIndex: 1,
-      background: `linear-gradient(to ${side === "left" ? "right" : "left"}, rgba(255,255,255,.98), rgba(255,255,255,0))`,
-      opacity: edge[side] ? 1 : 0, transition: "opacity .2s",
-    }} />
-  );
+  const groups = adGroupsFor(tabs);
 
   return (
-    <nav style={{
-      position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 47,
-      background: "rgba(255,255,255,.96)", backdropFilter: "blur(10px)",
-      borderTop: `1px solid ${C.line}`, boxShadow: "0 -4px 16px rgba(15,23,42,.05)",
-      paddingBottom: "env(safe-area-inset-bottom)",
-    }}>
-      <div style={{ position: "relative", maxWidth: wide ? 1180 : 640, margin: "0 auto" }}>
-        {!wide && fade("left")}
-        {!wide && fade("right")}
-        <div
-          ref={scrollRef}
-          className="lf-tabscroll"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={endDrag}
-          onPointerLeave={endDrag}
-          onPointerCancel={endDrag}
-          style={{
-            display: "flex",
-            overflowX: wide ? "visible" : "auto",
-            scrollSnapType: wide ? undefined : "x proximity",
-            WebkitOverflowScrolling: "touch",
-            scrollbarWidth: "none",
-            padding: wide ? "0 10px" : "0 6px",
-            cursor: wide ? "default" : "grab",
-            userSelect: "none",
-          }}
-        >
-          {tabs.map((t) => {
-            const on = t.key === active;
-            const isFault = t.key === "fault";
-            const hov = hovered === t.key && !on;
-            const color = on ? (isFault ? FAULT_RED : C.primary) : hov ? C.ink : C.inkFaint;
-            return (
-              <button
-                key={t.key}
-                data-key={t.key}
-                onClick={() => {
-                  if (drag.current.moved) { drag.current.moved = false; return; } // 끌어서 넘긴 경우엔 이동 안 함
-                  router.push(t.path);
-                }}
-                onMouseEnter={() => setHovered(t.key)}
-                onMouseLeave={() => setHovered((h) => (h === t.key ? null : h))}
-                title={t.label}
-                style={{
-                  flex: wide ? "1 1 0" : "0 0 auto",
-                  width: wide ? "auto" : "max(19%, 68px)",
-                  minWidth: 0,
-                  height: wide ? 70 : 66,
-                  background: "none", border: "none",
-                  cursor: "pointer", position: "relative",
-                  scrollSnapAlign: wide ? undefined : "start",
-                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
-                  color, WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                {/* 상단 인디케이터 */}
-                <span style={{
-                  position: "absolute", top: 0, left: "50%", width: 30, height: 3, borderRadius: "0 0 3px 3px",
-                  background: isFault ? FAULT_RED : C.primary,
-                  transform: `translateX(-50%) scaleX(${on ? 1 : 0})`, transition: "transform .2s",
-                }} />
-                {/* 아이콘 하이라이트 (PC 호버 시에도 반응) */}
-                <span style={{
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  width: wide ? 54 : 48, height: 30, borderRadius: 15,
-                  background: on ? (isFault ? `${FAULT_RED}18` : `${C.primary}16`) : hov ? "#f1f3f5" : "transparent",
-                  transition: "background .15s",
-                }}>
-                  {t.icon(wide ? 22 : 21)}
-                </span>
-                <span style={{ fontSize: wide ? 12 : 11, fontWeight: on ? 800 : 600, whiteSpace: "nowrap" }}>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+    <div className="lf-adbar">
+      <div className="lf-adwrap lf-adwrap-wide">
+        <nav className="lf-adpill lf-adpill-wide" aria-label="하단 메뉴">
+          {groups.map((g, gi) => (
+            <Fragment key={g.id}>
+              {gi > 0 && <span className="lf-adsep" aria-hidden="true" />}
+              {g.items.map((t) => {
+                const on = t.key === active;
+                const fault = t.key === "fault";
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    data-key={t.key}
+                    title={t.label}
+                    aria-label={t.label}
+                    aria-current={on ? "page" : undefined}
+                    className={`lf-adwd${fault ? " lf-adfault" : ""}${on ? " lf-on" : ""}`}
+                    onClick={() => router.push(t.path)}
+                  >
+                    {fault ? (
+                      <span className="lf-adcircle">{t.icon(20)}</span>
+                    ) : (
+                      <span className="lf-adic">{t.icon(20)}</span>
+                    )}
+                    <span className="lf-adlab">{t.label}</span>
+                  </button>
+                );
+              })}
+            </Fragment>
+          ))}
+        </nav>
       </div>
-      <style>{`.lf-tabscroll::-webkit-scrollbar{display:none}.lf-tabscroll{scrollbar-width:none;-ms-overflow-style:none}`}</style>
-    </nav>
+    </div>
   );
 }
 
 // ─────────────────────────────────────────────
-// C · 가운데 고장접수형 (BAR_STYLE = "center" 일 때)
+// AD-1 (<600px) — 플로팅 알약 5자리 + 솟은 고장접수 + 위로 스와이프 전체메뉴 시트
 // ─────────────────────────────────────────────
-function BottomTabBarCenter({ active, tabs }: { active: string; tabs: Tab[] }) {
+function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mode: AccountMode }) {
   const router = useRouter();
-  const [moreOpen, setMoreOpen] = useState(false);
-  const byKey = Object.fromEntries(tabs.map((t) => [t.key, t]));
-  const go = (path: string) => { setMoreOpen(false); router.push(path); };
+  const [open, setOpen] = useState(false);
+  const byKey = new Map(tabs.map((t) => [t.key, t]));
+  const groups = adGroupsFor(tabs);
 
-  // 더보기 안의 메뉴를 보고 있으면 그 메뉴 아이콘/이름을 더보기 자리에 표시
-  const activeMore = MORE_KEYS.includes(active) ? byKey[active] : null;
+  // 알약에 직접 없는 메뉴(시트 안)를 보고 있으면 [전체]를 은은하게 활성 표시
+  const directKeys = [...AD_BAR_KEYS, "more"];
+  const activeInSheet = !directKeys.includes(active) && byKey.has(active);
+  const moreOn = open || activeInSheet;
 
-  // ESC 로 시트 닫기
+  const barSwipe = useRef<{ x: number; y: number } | null>(null);
+  const sheetSwipeY = useRef<number | null>(null);
+  // 스와이프로 시트를 연 뒤 손가락을 떼면 버튼 클릭이 따라오지 않도록 한 번 무시
+  const suppressClick = useRef(false);
+
+  // Esc 로 시트 닫기
   useEffect(() => {
-    if (!moreOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [moreOpen]);
+  }, [open]);
 
-  const item = (key: string) => {
-    const t = byKey[key];
+  const go = (path: string) => { setOpen(false); router.push(path); };
+  // 스와이프 직후 따라오는 클릭 무시 (일반 탭은 그대로 동작)
+  const tap = (fn: () => void) => () => {
+    if (suppressClick.current) { suppressClick.current = false; return; }
+    fn();
+  };
+
+  // 좁은 폰 알약 라벨: 회사 계정은 디자인대로 짧게(현장), 개인 계정은 계정 용어 그대로(내 현장·고장기록)
+  const barLabel: Record<string, string> = {
+    home: byKey.get("home")?.label || "홈",
+    sites: mode === "personal" ? (byKey.get("sites")?.label || "내 현장") : "현장",
+    fault: byKey.get("fault")?.label || "고장접수",
+    inspection: byKey.get("inspection")?.label || "점검",
+  };
+
+  // 알약 바(핸들 포함)에서 위로 36px+ 스와이프 → 시트 열기
+  const onBarTouchStart = (e: React.TouchEvent) => {
+    suppressClick.current = false;
+    if (open) return;
+    const t = e.touches[0];
+    barSwipe.current = { x: t.clientX, y: t.clientY };
+  };
+  const onBarTouchEnd = (e: React.TouchEvent) => {
+    const s = barSwipe.current;
+    barSwipe.current = null;
+    if (!s || open) return;
+    const t = e.changedTouches[0];
+    const dy = s.y - t.clientY;             // 위로 올린 거리
+    const dx = Math.abs(s.x - t.clientX);
+    if (Math.hypot(dx, dy) >= 12) {
+      // 손가락이 움직인 제스처 — 뒤따르는 click 무시 (클릭이 없으면 잠시 뒤 해제)
+      suppressClick.current = true;
+      window.setTimeout(() => { suppressClick.current = false; }, 400);
+    }
+    if (dy >= AD_SWIPE_OPEN && dy > dx) setOpen(true);
+  };
+
+  // 시트 상단 핸들에서 아래로 48px+ 스와이프 → 시트 닫기
+  const onSheetTouchStart = (e: React.TouchEvent) => {
+    sheetSwipeY.current = e.touches[0].clientY;
+  };
+  const onSheetTouchEnd = (e: React.TouchEvent) => {
+    const y0 = sheetSwipeY.current;
+    sheetSwipeY.current = null;
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0; // 아래로 내린 거리
+    if (dy >= AD_SWIPE_CLOSE) setOpen(false);
+  };
+
+  const barItem = (key: string) => {
+    const t = byKey.get(key);
     if (!t) return null;
     const on = t.key === active;
+    if (key === "fault") {
+      return (
+        <button
+          key={key}
+          type="button"
+          data-key={key}
+          title={t.label}
+          aria-label={t.label}
+          aria-current={on ? "page" : undefined}
+          className={`lf-adfault${on ? " lf-on" : ""}`}
+          onClick={tap(() => go(t.path))}
+        >
+          <span className="lf-adcircle">{t.icon(24)}</span>
+          <span className="lf-adlab">{barLabel.fault}</span>
+        </button>
+      );
+    }
     return (
       <button
-        key={t.key}
-        onClick={() => go(t.path)}
-        style={{
-          flex: 1, minWidth: 0, height: "100%", background: "none", border: "none", cursor: "pointer",
-          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
-          color: on ? C.primary : C.inkFaint, position: "relative", WebkitTapHighlightColor: "transparent",
-        }}
+        key={key}
+        type="button"
+        data-key={key}
+        title={t.label}
+        aria-label={t.label}
+        aria-current={on ? "page" : undefined}
+        className={`lf-aditem${on ? " lf-on" : ""}`}
+        onClick={tap(() => go(t.path))}
       >
-        <span style={{
-          position: "absolute", top: 0, left: "50%", transform: `translateX(-50%) scaleX(${on ? 1 : 0})`,
-          width: 28, height: 3, borderRadius: "0 0 3px 3px", background: C.primary, transition: "transform .2s",
-        }} />
-        {t.icon(22)}
-        <span style={{ fontSize: 11, fontWeight: on ? 800 : 600, whiteSpace: "nowrap" }}>{t.label}</span>
+        <span className="lf-adic">{t.icon(21)}</span>
+        <span className="lf-adlab">{barLabel[key]}</span>
       </button>
     );
   };
 
-  const fault = byKey[BAR_CENTER];
-  const faultOn = active === BAR_CENTER;
-  const moreOn = !!activeMore || moreOpen;
-
   return (
-    <>
-      {/* 더보기 시트 */}
-      {moreOpen && (
-        <div
-          onClick={() => setMoreOpen(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.35)", zIndex: 45, animation: "lfFade .15s ease" }}
-        />
-      )}
-      <div
-        style={{
-          position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 46,
-          transform: moreOpen ? "translateY(0)" : "translateY(110%)", transition: "transform .22s ease",
-          background: "#fff", borderRadius: "20px 20px 0 0", boxShadow: "0 -10px 30px rgba(15,23,42,.15)",
-          padding: "10px 16px calc(88px + env(safe-area-inset-bottom))",
-        }}
-      >
-        <div style={{ width: 40, height: 4, borderRadius: 2, background: C.line, margin: "0 auto 14px" }} />
-        <div style={{ fontSize: 13, fontWeight: 800, color: C.inkDim, margin: "0 4px 10px" }}>더보기</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-          {MORE_KEYS.map((k) => {
-            const t = byKey[k]; if (!t) return null;
-            const on = t.key === active;
-            return (
-              <button key={k} onClick={() => go(t.path)} style={{
-                height: 78, borderRadius: 14, border: `1px solid ${on ? C.primary : C.line}`,
-                background: on ? `${C.primary}10` : "#fff", color: on ? C.primary : C.inkSoft, cursor: "pointer",
-                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6,
-              }}>
-                {t.icon(24)}
-                <span style={{ fontSize: 12.5, fontWeight: 700 }}>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 하단 바 */}
-      <nav
-        style={{
-          position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 47,
-          background: "rgba(255,255,255,.96)", backdropFilter: "blur(10px)",
-          borderTop: `1px solid ${C.line}`, boxShadow: "0 -4px 16px rgba(15,23,42,.05)",
-          paddingBottom: "env(safe-area-inset-bottom)",
-        }}
-      >
-        <div style={{ height: 64, maxWidth: 560, margin: "0 auto", display: "flex", alignItems: "stretch", padding: "0 4px" }}>
-          {BAR_LEFT.map(item)}
-
-          {/* 가운데 고장접수 */}
-          {fault && (
-            <button
-              onClick={() => go(fault.path)}
-              style={{
-                flex: 1, minWidth: 0, background: "none", border: "none", cursor: "pointer", position: "relative",
-                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end",
-                paddingBottom: 9, gap: 3, WebkitTapHighlightColor: "transparent",
-              }}
+    <div className="lf-adbar">
+      {/* 전체메뉴 시트 */}
+      {open && (
+        <>
+          <div className="lf-addim" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div id="lf-ad-sheet" className="lf-adsheet" role="dialog" aria-modal="true" aria-label="전체메뉴">
+            <div
+              className="lf-adsheet-top"
+              onTouchStart={onSheetTouchStart}
+              onTouchEnd={onSheetTouchEnd}
+              onTouchCancel={() => { sheetSwipeY.current = null; }}
             >
-              <span style={{
-                position: "absolute", top: -22, left: "50%", transform: "translateX(-50%)",
-                width: 58, height: 58, borderRadius: "50%", background: faultOn ? "#dc2626" : FAULT_RED, color: "#fff",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                border: "4px solid #fff", boxShadow: `0 8px 18px -6px ${FAULT_RED}aa`,
-              }}>
-                {fault.icon(26)}
-              </span>
-              <span style={{ fontSize: 11, fontWeight: 800, color: FAULT_RED, whiteSpace: "nowrap" }}>{fault.label}</span>
-            </button>
-          )}
+              <div className="lf-adsheet-handle" aria-hidden="true" />
+              <div className="lf-adsheet-head">
+                <div>
+                  <div className="lf-adsheet-title">전체메뉴</div>
+                  <div className="lf-adsheet-sub">{tabs.length}개 메뉴 · {groups.length}그룹</div>
+                </div>
+                <button type="button" className="lf-adsheet-x" aria-label="전체메뉴 닫기" onClick={() => setOpen(false)}>
+                  <i>{AdXIcon(14)}</i>
+                </button>
+              </div>
+            </div>
+            {groups.map((g) => (
+              <div key={g.id} className="lf-adgrp" data-g={g.id}>
+                <div className="lf-adghead">
+                  <span className="gbar" aria-hidden="true" />
+                  <span className="lf-adgname">{g.name}</span>
+                  <span className="lf-adgcount">{g.items.length}</span>
+                </div>
+                <div className="lf-adgrid">
+                  {g.items.map((t) => {
+                    const on = t.key === active;
+                    const fault = t.key === "fault";
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        data-key={t.key}
+                        title={t.label}
+                        aria-current={on ? "page" : undefined}
+                        className={`lf-adtile${fault ? " lf-tilefault" : ""}${on ? " lf-on" : ""}`}
+                        onClick={() => go(t.path)}
+                      >
+                        <span className="lf-adbic">{t.icon(17)}</span>
+                        <span className="lf-adbl">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
-          {BAR_RIGHT.map(item)}
-
-          {/* 더보기 */}
-          <button
-            onClick={() => setMoreOpen((v) => !v)}
-            style={{
-              flex: 1, minWidth: 0, height: "100%", background: "none", border: "none", cursor: "pointer",
-              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
-              color: moreOn ? C.primary : C.inkFaint, position: "relative", WebkitTapHighlightColor: "transparent",
-            }}
-          >
-            <span style={{
-              position: "absolute", top: 0, left: "50%", transform: `translateX(-50%) scaleX(${activeMore ? 1 : 0})`,
-              width: 28, height: 3, borderRadius: "0 0 3px 3px", background: C.primary, transition: "transform .2s",
-            }} />
-            {activeMore ? activeMore.icon(22) : (
-              <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                {moreOpen
-                  ? <path d="M6 6l12 12M18 6L6 18" />
-                  : <><circle cx="5" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="19" cy="12" r="1.3" /></>}
-              </svg>
-            )}
-            <span style={{ fontSize: 11, fontWeight: moreOn ? 800 : 600, whiteSpace: "nowrap" }}>
-              {activeMore && !moreOpen ? activeMore.label : moreOpen ? "닫기" : "더보기"}
-            </span>
-          </button>
+      {/* 플로팅 알약 바 + 그랩 핸들·힌트 */}
+      <div
+        className="lf-adwrap"
+        onTouchStart={onBarTouchStart}
+        onTouchEnd={onBarTouchEnd}
+        onTouchCancel={() => { barSwipe.current = null; }}
+      >
+        <div className="lf-adhint" aria-hidden="true">
+          <span className="lf-adhint-chip">
+            {AdChevIcon(open ? "down" : "up", 10)}
+            {open ? "아래로 내리면 닫기" : "위로 올리면 전체메뉴"}
+          </span>
+          <span className="lf-adhandle" />
         </div>
-      </nav>
-      <style>{`@keyframes lfFade{from{opacity:0}to{opacity:1}}`}</style>
-    </>
+        <nav className="lf-adpill" aria-label="하단 메뉴">
+          {barItem("home")}
+          {barItem("sites")}
+          {barItem("fault")}
+          {barItem("inspection")}
+          <button
+            type="button"
+            data-key="more"
+            title="전체메뉴"
+            aria-label={open ? "전체메뉴 닫기" : "전체메뉴 열기"}
+            aria-expanded={open}
+            aria-controls="lf-ad-sheet"
+            aria-haspopup="dialog"
+            className={`lf-aditem${moreOn ? " lf-moreon" : ""}`}
+            onClick={tap(() => setOpen((v) => !v))}
+          >
+            <span className="lf-adic">{open ? AdXIcon(21) : AdGrid4Icon(21)}</span>
+            <span className="lf-adlab">{open ? "닫기" : "전체"}</span>
+          </button>
+        </nav>
+      </div>
+    </div>
   );
 }
