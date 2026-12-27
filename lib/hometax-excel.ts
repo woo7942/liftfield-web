@@ -717,3 +717,265 @@ export function isMissingColumnError(error: any): boolean {
   if (code === '42703' || code === 'PGRST204') return true;
   return /could not find .*column|column .* does not exist|schema cache/i.test(text);
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  월보수료 일괄 작성 — /team-sites 관리자 전용 (홈택스 59열 양식 그대로)
+//  · 기본값 VAT 포함: 월보수료 = 합계금액 → 공급가액 = round(합계 / 1.1), 세액 = 합계 − 공급가액
+//  · VAT 별도: 월보수료 = 공급가액, 세액 = round(공급가액 × 0.1), 합계 = 공급가액 + 세액
+//  · 품목 1줄: "YYYY년 M월 승강기 유지보수료" (수량 1 · 단가 = 공급가액)
+//  · 100건 단위 자동 분할 (1ofN ~ NofN)
+// ══════════════════════════════════════════════════════════════════════════
+export type MonthlyVatMode = 'included' | 'excluded';
+
+export interface MonthlyFeeOptions {
+  /** 대상 연도 (예: 2026) */
+  year: number;
+  /** 대상 월 1~12 */
+  month: number;
+  /** 작성일자 YYYYMMDD */
+  writeDate: string;
+  /** 01 영수 · 02 청구 */
+  receipt: '01' | '02';
+  /** included = 월보수료를 부가세 포함 합계로 봄(기본) · excluded = 월보수료가 공급가액, 세액 별도 */
+  vatMode: MonthlyVatMode;
+  /** 품목명 (기본: YYYY년 M월 승강기 유지보수료) */
+  itemName?: string;
+}
+
+export interface MonthlyFeeSiteLike {
+  id: string;
+  name?: string | null;
+  site_name?: string | null;
+  address?: string | null;
+  biz_no?: string | null;
+  biz_ceo?: string | null;
+  biz_branch_no?: string | null;
+  biz_uptae?: string | null;
+  biz_jongmok?: string | null;
+  biz_email?: string | null;
+  email?: string | null;
+  maintenance_fee?: number | string | null;
+  contract_end?: string | null;
+}
+
+export function defaultMonthlyItemName(year: number, month: number): string {
+  return `${year}년 ${month}월 승강기 유지보수료`;
+}
+
+/** 대상 연·월의 말일 (YYYYMMDD) */
+export function monthEndYmdFor(year: number, month: number): string {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}${pad2(month)}${pad2(lastDay)}`;
+}
+
+/** 월보수료 → 공급가액·세액·합계 (항상 공급가액 + 세액 === 합계) */
+export function monthlyFeeAmounts(feeRaw: number, vatMode: MonthlyVatMode): { supply: number; vat: number; total: number } {
+  const fee = Math.max(0, Math.round(Number(feeRaw) || 0));
+  if (vatMode === 'excluded') {
+    const supply = fee;
+    const vat = Math.round(supply * 0.1);
+    return { supply, vat, total: supply + vat };
+  }
+  const { supply, vat } = splitHometaxAmount(fee, 'total');
+  return { supply, vat, total: fee };
+}
+
+export interface MonthlyFeeRowMeta {
+  siteId: string;
+  siteName: string;
+  fee: number;
+  supply: number;
+  vat: number;
+  total: number;
+  writeDate: string;
+  receipt: '01' | '02';
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface MonthlyFeeRowBuild {
+  row: (string | number)[];
+  meta: MonthlyFeeRowMeta;
+}
+
+/** 현장 1곳 → 홈택스 59열 한 줄 (월보수료 1건 = 1행) */
+export function buildMonthlyFeeRow(
+  site: MonthlyFeeSiteLike,
+  company: any,
+  options: MonthlyFeeOptions,
+): MonthlyFeeRowBuild {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const supplier = {
+    bizNo: normalizeBizNo(company?.biz_no),
+    branchNo: str(company?.branch_no),
+    name: str(company?.company_name ?? company?.name),
+    ceo: str(company?.ceo_name ?? company?.ceo),
+    address: str(company?.address),
+    uptae: str(company?.uptae),
+    jongmok: str(company?.jongmok),
+    email: str(company?.email),
+  };
+  const siteName = str(site?.name ?? site?.site_name).replace(/\s*귀중$/, '');
+  const buyer = {
+    bizNo: normalizeBizNo(site?.biz_no),
+    branchNo: str(site?.biz_branch_no),
+    name: siteName,
+    ceo: str(site?.biz_ceo),
+    address: str(site?.address),
+    uptae: str(site?.biz_uptae),
+    jongmok: str(site?.biz_jongmok),
+    email1: str(site?.biz_email || site?.email),
+    email2: site?.biz_email && site?.email && str(site.biz_email) !== str(site.email) ? str(site.email) : '',
+  };
+
+  if (!isValidSupplierBizNo(supplier.bizNo)) blockers.push('공급자 사업자등록번호(10자리)');
+  if (!supplier.name) blockers.push('공급자 상호');
+  if (!supplier.ceo) blockers.push('공급자 대표자 성명');
+  if (!isValidBuyerTaxId(buyer.bizNo)) blockers.push('사업자등록번호');
+  if (!buyer.ceo) blockers.push('대표자');
+  if (!buyer.name) blockers.push('상호');
+  if (!isValidEmail(buyer.email1)) warnings.push('이메일');
+
+  const fee = Math.max(0, Math.round(Number(site?.maintenance_fee) || 0));
+  const { supply, vat, total } = monthlyFeeAmounts(fee, options.vatMode);
+  const itemName = str(options.itemName) || defaultMonthlyItemName(options.year, options.month);
+  const writeDate = str(options.writeDate) || kstTodayYmd();
+  const receipt: '01' | '02' = options.receipt === '01' ? '01' : '02';
+
+  const cells: (string | number)[] = new Array(HOMETAX_COLUMN_COUNT).fill('');
+  cells[HFX.TYPE] = '01'; // 일반
+  cells[HFX.WRITE_DATE] = writeDate;
+  cells[HFX.SUP_BIZ] = supplier.bizNo;
+  cells[HFX.SUP_BRANCH] = supplier.branchNo;
+  cells[HFX.SUP_NAME] = supplier.name;
+  cells[HFX.SUP_CEO] = supplier.ceo;
+  cells[HFX.SUP_ADDR] = supplier.address;
+  cells[HFX.SUP_UPTAE] = supplier.uptae;
+  cells[HFX.SUP_JONGMOK] = supplier.jongmok;
+  cells[HFX.SUP_EMAIL] = supplier.email;
+  cells[HFX.BUY_BIZ] = buyer.bizNo;
+  cells[HFX.BUY_BRANCH] = buyer.branchNo;
+  cells[HFX.BUY_NAME] = buyer.name;
+  cells[HFX.BUY_CEO] = buyer.ceo;
+  cells[HFX.BUY_ADDR] = buyer.address;
+  cells[HFX.BUY_UPTAE] = buyer.uptae;
+  cells[HFX.BUY_JONGMOK] = buyer.jongmok;
+  cells[HFX.BUY_EMAIL1] = buyer.email1;
+  cells[HFX.BUY_EMAIL2] = buyer.email2;
+  cells[HFX.SUPPLY] = supply;
+  cells[HFX.VAT] = vat;
+  cells[HFX.NOTE] = '';
+  // 품목1 1줄 (W~AD): 일자 · 품목 · 규격 · 수량 · 단가 · 공급가액 · 세액 · 비고
+  cells[HFX.ITEM1] = writeDate;
+  cells[HFX.ITEM1 + 1] = itemName;
+  cells[HFX.ITEM1 + 2] = '-';
+  cells[HFX.ITEM1 + 3] = 1;
+  cells[HFX.ITEM1 + 4] = supply;
+  cells[HFX.ITEM1 + 5] = supply;
+  cells[HFX.ITEM1 + 6] = vat;
+  cells[HFX.ITEM1 + 7] = '';
+  // BC~BF (현금/수표/어음/외상미수금) 비움
+  cells[HFX.RECEIPT] = receipt;
+
+  return {
+    row: cells,
+    meta: {
+      siteId: String(site?.id ?? ''),
+      siteName,
+      fee,
+      supply,
+      vat,
+      total,
+      writeDate,
+      receipt,
+      blockers,
+      warnings,
+    },
+  };
+}
+
+export interface MonthlyFeeFile {
+  filename: string;
+  part: number;
+  totalParts: number;
+  count: number;
+  rows: (string | number)[][];
+  results: MonthlyFeeRowBuild[];
+  supplyTotal: number;
+  vatTotal: number;
+  totalTotal: number;
+}
+
+export interface MonthlyFeeBuildInput {
+  sites: MonthlyFeeSiteLike[];
+  company: any;
+  options: MonthlyFeeOptions;
+  /** 파일당 최대 행 (기본 100) */
+  maxRowsPerFile?: number;
+}
+
+export interface MonthlyFeeBuildResult {
+  files: MonthlyFeeFile[];
+  count: number;
+  supplyTotal: number;
+  vatTotal: number;
+  totalTotal: number;
+  blockers: string[];
+  warnings: string[];
+}
+
+/** 100건 단위 자동 분할 파일명 — 홈택스_월보수료_YYYY-MM_1ofN.xlsx (1개면 접미사 없음) */
+export function monthlyFeeFileName(year: number, month: number, part: number, totalParts: number): string {
+  const base = `홈택스_월보수료_${year}-${pad2(month)}`;
+  return totalParts > 1 ? `${base}_${part}of${totalParts}.xlsx` : `${base}.xlsx`;
+}
+
+/** 선택한 현장들을 월보수료 59열 행으로 만들고 maxRowsPerFile(기본 100) 단위로 나눈다 */
+export function buildMonthlyFeeFiles(input: MonthlyFeeBuildInput): MonthlyFeeBuildResult {
+  const max = Math.max(1, Math.floor(Number(input.maxRowsPerFile) || HOMETAX_MAX_ROWS_PER_FILE));
+  const results = input.sites.map((s) => buildMonthlyFeeRow(s, input.company, input.options));
+  const totalParts = Math.max(1, Math.ceil(results.length / max));
+  const files: MonthlyFeeFile[] = [];
+  for (let p = 0; p < totalParts; p++) {
+    const slice = results.slice(p * max, p * max + max);
+    if (slice.length === 0) continue;
+    files.push({
+      filename: monthlyFeeFileName(input.options.year, input.options.month, p + 1, totalParts),
+      part: p + 1,
+      totalParts,
+      count: slice.length,
+      rows: slice.map((r) => r.row),
+      results: slice,
+      supplyTotal: slice.reduce((a, r) => a + r.meta.supply, 0),
+      vatTotal: slice.reduce((a, r) => a + r.meta.vat, 0),
+      totalTotal: slice.reduce((a, r) => a + r.meta.total, 0),
+    });
+  }
+  const blockers = Array.from(new Set(results.flatMap((r) => r.meta.blockers)));
+  const warnings = Array.from(new Set(results.flatMap((r) => r.meta.warnings)));
+  return {
+    files,
+    count: results.length,
+    supplyTotal: results.reduce((a, r) => a + r.meta.supply, 0),
+    vatTotal: results.reduce((a, r) => a + r.meta.vat, 0),
+    totalTotal: results.reduce((a, r) => a + r.meta.total, 0),
+    blockers,
+    warnings,
+  };
+}
+
+/** 브라우저에서 월보수료 홈택스 59열 엑셀(분할 파일 포함)을 만들어 바로 내려받는다 (서버 전송 없음) */
+export function downloadMonthlyFeeExcel(input: MonthlyFeeBuildInput): MonthlyFeeBuildResult {
+  const built = buildMonthlyFeeFiles(input);
+  if (built.count === 0) throw new Error('다운로드할 현장이 없습니다.');
+  if (built.blockers.length > 0) {
+    throw new Error(`필수 항목이 비어 있어 엑셀을 만들 수 없습니다: ${built.blockers.join(', ')}`);
+  }
+  for (const f of built.files) {
+    const wb = buildHometaxWorkbook(f.rows);
+    XLSX.writeFile(wb, f.filename, { compression: true });
+  }
+  return built;
+}
+

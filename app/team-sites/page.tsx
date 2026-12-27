@@ -20,6 +20,10 @@ import {
   companyNamesMatch,
 } from '@/lib/teamSitesRegister';
 import QrScanner from './QrScanner';
+import HometaxToolsBar from './HometaxToolsBar';
+import ClientImportModal, { ImportAppliedResult } from './ClientImportModal';
+import MonthlyFeeExportModal from './MonthlyFeeExportModal';
+import { isMissingColumnError } from '@/lib/hometax-excel';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -47,7 +51,7 @@ interface SiteItem {
   contractStart?: string;
   contractEnd?: string;
   teamName?: string;
-  source?: 'admin' | 'member' | 'team';
+  source?: 'admin' | 'member' | 'team' | 'excel_import';
   createdAt?: string;
   managerName?: string;
   memo?: string;
@@ -55,6 +59,60 @@ interface SiteItem {
   maintenanceFee?: number;
   lat?: number;
   lng?: number;
+  // 세금계산서 공급받는자 정보 (biz_* 6컬럼 — 없는 DB는 빈 문자열로 안전 fallback)
+  bizNo?: string;
+  bizCeo?: string;
+  bizBranchNo?: string;
+  bizUptae?: string;
+  bizJongmok?: string;
+  bizEmail?: string;
+}
+
+const SITE_BASE_COLS = 'id, name, address, lat, lng, elevator_count, phones, emergency_phones, contract_type, contract_start, contract_end, team, source, created_at, manager_name, memo, access_code, maintenance_fee';
+const SITE_BIZ_COLS = 'biz_no, biz_ceo, biz_branch_no, biz_uptae, biz_jongmok, biz_email';
+
+/** sites DB 행 → SiteItem (목록 재조회 · 일괄등록 신규 INSERT 응답 공용) */
+function mapSiteRow(d: any, realCount?: Record<string, number>, realNos?: Record<string, string[]>): SiteItem {
+  return {
+    id: d.id,
+    name: d.name || '',
+    address: d.address || '',
+    lat: d.lat ?? undefined,
+    lng: d.lng ?? undefined,
+    elevatorCount: realCount?.[d.id] ?? (d.elevator_count || 0),
+    elevatorNos: (realNos?.[d.id] || []).slice().sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })),
+    phones: Array.isArray(d.phones) ? d.phones : [],
+    emergencyPhones: Array.isArray(d.emergency_phones) ? d.emergency_phones : [],
+    contractType: d.contract_type || '',
+    contractStart: d.contract_start || '',
+    contractEnd: d.contract_end || '',
+    teamName: d.team || '',
+    source: d.source as SiteItem['source'],
+    createdAt: d.created_at,
+    managerName: d.manager_name || '',
+    memo: d.memo || '',
+    password: d.access_code || '',
+    maintenanceFee: d.maintenance_fee || 0,
+    bizNo: d.biz_no || '',
+    bizCeo: d.biz_ceo || '',
+    bizBranchNo: d.biz_branch_no || '',
+    bizUptae: d.biz_uptae || '',
+    bizJongmok: d.biz_jongmok || '',
+    bizEmail: d.biz_email || '',
+  };
+}
+
+/** 일괄등록 UPDATE 패치(db 컬럼) → SiteItem 필드 즉시 반영 (리로드 없이 목록·상세 최신화) */
+function applySitePatch(site: SiteItem, patch: Record<string, string>): SiteItem {
+  const next: SiteItem = { ...site };
+  if ('address' in patch) next.address = patch.address;
+  if ('biz_no' in patch) next.bizNo = patch.biz_no;
+  if ('biz_ceo' in patch) next.bizCeo = patch.biz_ceo;
+  if ('biz_branch_no' in patch) next.bizBranchNo = patch.biz_branch_no;
+  if ('biz_uptae' in patch) next.bizUptae = patch.biz_uptae;
+  if ('biz_jongmok' in patch) next.bizJongmok = patch.biz_jongmok;
+  if ('biz_email' in patch) next.bizEmail = patch.biz_email;
+  return next;
 }
 
 interface ElevatorItem {
@@ -318,6 +376,13 @@ export default function TeamSitesPage() {
   const [qrForceNo, setQrForceNo] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
 
+  // 관리자 전용 세금계산서 도구 (거래처 엑셀 일괄등록 · 월보수료 홈택스 일괄 작성)
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showMonthlyModal, setShowMonthlyModal] = useState(false);
+  // sites.biz_* 6컬럼 적용 여부 (42703 fallback 이면 false)
+  const [bizColumnsReady, setBizColumnsReady] = useState(true);
+  const [company, setCompany] = useState<any | null>(null);
+
   // 주소·건물명 자동완성 (카카오맵 Places.keywordSearch — 이미 로드된 SDK 재사용)
   const [addrTyped, setAddrTyped] = useState('');
   const [placeSugs, setPlaceSugs] = useState<KakaoPlace[]>([]);
@@ -334,6 +399,8 @@ export default function TeamSitesPage() {
 
   const isAdmin = userInfo?.role === 'admin';
   const isSuperAdmin = userInfo?.superAdmin === true;
+  // 기존 /team-sites 관리자 판별 그대로 — 관리자 전용 도구 게이트
+  const isAdminUser = isAdmin || isSuperAdmin;
   const isPersonal = userInfo?.accountType === 'personal';
   const canEdit = isAdmin || isSuperAdmin;
   const hasTeam = !!(userInfo?.team && userInfo.team.trim());
@@ -344,6 +411,8 @@ export default function TeamSitesPage() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // 관리자 도구 모달이 열려 있으면 각 모달이 직접 Esc를 처리한다
+      if (showImportModal || showMonthlyModal) return;
       if (qrOpen) {
         setQrOpen(false);
       } else if (showAddModal) {
@@ -357,7 +426,7 @@ export default function TeamSitesPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAddModal, selectedSite, addLoading, qrOpen]);
+  }, [showAddModal, selectedSite, addLoading, qrOpen, showImportModal, showMonthlyModal]);
 
   // ─── 인증 ───
   useEffect(() => {
@@ -426,13 +495,49 @@ export default function TeamSitesPage() {
       return;
     }
 
-    const { data: sitesData, error } = await supabase
+    // sites + 세금계산서 컬럼 6개 — DB에 아직 없으면(42703) 기존 20컴럼으로 안전 fallback
+    let sitesData: any[] | null = null;
+    let error: any = null;
+    const first = await supabase
       .from('sites')
-      .select('id, name, address, lat, lng, elevator_count, phones, emergency_phones, contract_type, contract_start, contract_end, team, source, created_at, manager_name, memo, access_code, maintenance_fee')
+      .select(`${SITE_BASE_COLS}, ${SITE_BIZ_COLS}`)
       .eq('company_id', cid)
       .order('created_at', { ascending: false });
+    if (first.error && isMissingColumnError(first.error)) {
+      setBizColumnsReady(false);
+      const retry = await supabase
+        .from('sites')
+        .select(SITE_BASE_COLS)
+        .eq('company_id', cid)
+        .order('created_at', { ascending: false });
+      sitesData = retry.data;
+      error = retry.error;
+    } else {
+      setBizColumnsReady(true);
+      sitesData = first.data;
+      error = first.error;
+    }
 
     if (error) { console.error(error); return; }
+
+    // 관리자 전용 세금계산서 도구용 — 공급자(회사) 정보 (42703이면 기존 컴럼만으로 안전 조회)
+    if (isAdminUser) {
+      const c1 = await supabase
+        .from('companies')
+        .select('id, company_name, ceo_name, biz_no, branch_no, address, uptae, jongmok, email')
+        .eq('id', cid)
+        .maybeSingle();
+      if (c1.error && isMissingColumnError(c1.error)) {
+        const c2 = await supabase
+          .from('companies')
+          .select('id, company_name, ceo_name, biz_no, address')
+          .eq('id', cid)
+          .maybeSingle();
+        setCompany(c2.data || null);
+      } else {
+        setCompany(c1.data || null);
+      }
+    }
 
     // 실제 등록된 승강기 수 (elevators 테이블) — 1,000행 제한 때문에 나눠서 끝까지 조회
     const realCount: Record<string, number> = {};
@@ -460,28 +565,7 @@ export default function TeamSitesPage() {
     }
     setCompanyNoIndex(noIndex);
 
-    const list: SiteItem[] = (sitesData || []).map(d => ({
-      id: d.id,
-      name: d.name || '',
-      address: d.address || '',
-      lat: d.lat ?? undefined,
-      lng: d.lng ?? undefined,
-      // 등록된 호기가 있으면 실제 대수, 없으면 직접 입력한 대수(elevator_count)
-      elevatorCount: realCount[d.id] ?? (d.elevator_count || 0),
-      elevatorNos: (realNos[d.id] || []).slice().sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })),
-      phones: Array.isArray(d.phones) ? d.phones : [],
-      emergencyPhones: Array.isArray(d.emergency_phones) ? d.emergency_phones : [],
-      contractType: d.contract_type || '',
-      contractStart: d.contract_start || '',
-      contractEnd: d.contract_end || '',
-      teamName: d.team || '',
-      source: d.source as 'admin' | 'member' | 'team',
-      createdAt: d.created_at,
-      managerName: d.manager_name || '',
-      memo: d.memo || '',
-      password: d.access_code || '',
-      maintenanceFee: d.maintenance_fee || 0,
-    }));
+    const list: SiteItem[] = (sitesData || []).map(d => mapSiteRow(d, realCount, realNos));
 
     setSites(list);
 
@@ -519,6 +603,44 @@ export default function TeamSitesPage() {
     reloadSites(userInfo.companyId).catch(console.error);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userInfo?.companyId]);
+
+  // ─── 거래처 엑셀 일괄등록 저장 완료 → 목록·상세 즉시 최신화 + 재조회 ───
+  const handleImportApplied = async (result: ImportAppliedResult) => {
+    // 1) UPDATE 된 현장을 목록 상태·열린 상세 모달에 즉시 반영 (리로드 없이 바로 보이게)
+    if (result.updates.length > 0) {
+      const byId = new Map<string, Record<string, string>>();
+      result.updates.forEach(u => byId.set(u.siteId, u.patch));
+      setSites(prev => prev.map(s => {
+        const p = byId.get(s.id);
+        return p ? applySitePatch(s, p) : s;
+      }));
+      setSelectedSite(prev => {
+        if (!prev) return prev;
+        const p = byId.get(prev.id);
+        return p ? applySitePatch(prev, p) : prev;
+      });
+      setEditForm(prev => {
+        if (!prev?.id) return prev;
+        const p = byId.get(prev.id);
+        if (!p) return prev;
+        const merged = applySitePatch(prev as SiteItem, p);
+        return { ...prev, address: merged.address, bizNo: merged.bizNo, bizCeo: merged.bizCeo, bizBranchNo: merged.bizBranchNo, bizUptae: merged.bizUptae, bizJongmok: merged.bizJongmok, bizEmail: merged.bizEmail };
+      });
+    }
+    // 2) 신규 INSERT 된 현장을 목록 맨 앞에 즉시 추가 (총 현장 수 증가)
+    if (result.created.length > 0) {
+      const createdItems = result.created.map(d => mapSiteRow(d));
+      setSites(prev => {
+        const existed = new Set(prev.map(s => s.id));
+        const fresh = createdItems.filter(c => c.id && !existed.has(c.id));
+        return fresh.length ? [...fresh, ...prev] : prev;
+      });
+    }
+    // 3) 재조회로 서버 최신 상태와 동기화 (실패해도 위 즉시 반영은 유지)
+    if (userInfo?.companyId) {
+      try { await reloadSites(userInfo.companyId); } catch (e) { console.error(e); }
+    }
+  };
 
   // ─── 현장 클릭 시 호기 로드 ───
   async function handleSiteClick(site: SiteItem) {
@@ -1381,6 +1503,13 @@ export default function TeamSitesPage() {
 
       <div className="lf-ts-main" style={{ maxWidth: 1180, margin: '0 auto', padding: '14px 16px 0' }}>
 
+        {/* 관리자 전용 세금계산서 도구 바 — 일반 팀원(member)에게는 0개 */}
+        <HometaxToolsBar
+          allowed={isAdminUser}
+          onOpenImport={() => setShowImportModal(true)}
+          onOpenMonthly={() => setShowMonthlyModal(true)}
+        />
+
         {/* 검색 + 필터 */}
         <div className="lf-ts-filters" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}>
           <SearchBar
@@ -2208,6 +2337,34 @@ export default function TeamSitesPage() {
       {/* QR 스캔 오버레이 — 카메라(BarcodeDetector) 또는 사진 촬영 폴백 */}
       {qrOpen && (
         <QrScanner onClose={() => setQrOpen(false)} onDetected={handleQrDetected} />
+      )}
+
+      {/* ─── 관리자 전용 ① 거래처 엑셀 일괄 매칭 등록 (isAdmin 가드) ─── */}
+      {isAdminUser && showImportModal && userInfo && (
+        <ClientImportModal
+          allowed={isAdminUser}
+          companyId={userInfo.companyId}
+          userId={userInfo.uid}
+          teams={teams}
+          defaultTeam={selectedTeam === '전체' ? '' : selectedTeam}
+          sites={sites}
+          bizColumnsReady={bizColumnsReady}
+          onClose={() => setShowImportModal(false)}
+          onApplied={handleImportApplied}
+        />
+      )}
+
+      {/* ─── 관리자 전용 ② 월보수료 홈택스 일괄 작성 (isAdmin 가드) ─── */}
+      {isAdminUser && showMonthlyModal && (
+        <MonthlyFeeExportModal
+          allowed={isAdminUser}
+          company={company}
+          sites={sites}
+          teams={teams}
+          defaultTeam={selectedTeam === '전체' ? '' : selectedTeam}
+          onClose={() => setShowMonthlyModal(false)}
+          onOpenImport={() => { setShowMonthlyModal(false); setShowImportModal(true); }}
+        />
       )}
     </div>
   );
