@@ -128,12 +128,13 @@ const navBtn: React.CSSProperties = {
 };
 
 export default function ScheduleTab(props: {
-  userInfo: any; elevators: any[]; sites: any[];
+  userInfo: any; elevators: any[]; sites: any[]; companyTeams?: string[];
   initYear?: number; initMonth?: number;
   onCalChange?: (y: number, m: number) => void;
 }) {
-  const { userInfo, elevators, sites, initYear, initMonth, onCalChange } = props;
+  const { userInfo, elevators, sites, companyTeams, initYear, initMonth, onCalChange } = props;
   const { toast, node: toastNode } = useToast();
+  const isAdmin = userInfo?.role === 'admin' || userInfo?.superAdmin === true;
 
   const now = new Date();
   const [cal, setCal] = useState({
@@ -152,11 +153,24 @@ export default function ScheduleTab(props: {
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const teams = useMemo(
-    () => Array.from(new Set([userInfo?.team, ...sites.map((s: any) => s.teamName || s.team)].filter(Boolean))) as string[],
-    [userInfo?.team, sites]
+    () => Array.from(new Set([...(companyTeams || []), userInfo?.team, ...sites.map((s: any) => s.teamName || s.team)].filter(Boolean))) as string[],
+    [companyTeams, userInfo?.team, sites]
   );
   const teamColor = useMemo(() => makeTeamColor(teams), [teams]);
   const myTeam = userInfo?.team || '';
+  // 팀별 필터 — 관리자는 기본 '전체'(상단 칩으로 팀 선택), 팀원은 기본 자기 팀 일정만 보고 필요할 때만 '전체 보기'로 전환
+  const [teamFilter, setTeamFilter] = useState<string>(() => (isAdmin ? '전체' : (userInfo?.team || '전체')));
+  // 일정 레코드에 team 이 비어 있으면 현장(sites.team)으로 보정 — 자동으로 가져온 검사일정도 팀별로 정확히 갈린다
+  const siteTeamById = useMemo(() => {
+    const m: Record<string, string> = {};
+    sites.forEach((s: any) => { if (s?.id && (s.teamName || s.team)) m[s.id] = s.teamName || s.team; });
+    return m;
+  }, [sites]);
+  const teamOfEvent = useCallback((ev: any) => String(ev?.team || '').trim() || siteTeamById[ev?.site_id] || '', [siteTeamById]);
+  const scopedEvents = useMemo(
+    () => (teamFilter === '전체' ? events : events.filter((ev: any) => teamOfEvent(ev) === teamFilter)),
+    [events, teamFilter, teamOfEvent]
+  );
 
   // ── 일정 조회 ──
   const load = useCallback(async () => {
@@ -202,12 +216,12 @@ export default function ScheduleTab(props: {
   const gridFrom = weeks[0][0];
   const gridTo = weeks[weeks.length - 1][6];
 
-  // 반복 일정 전개
+  // 반복 일정 전개 (현재 팀 필터가 고른 일정만 — 달력·통계·오늘 일정·목록 모두 같은 결과를 쓴다)
   const occurrences = useMemo(
-    () => events
+    () => scopedEvents
       .flatMap((ev: any) => expandOccurrences(ev, gridFrom, gridTo))
       .sort((a: any, b: any) => (a.start === b.start ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start))),
-    [events, gridFrom, gridTo]
+    [scopedEvents, gridFrom, gridTo]
   );
 
   const monthOcc = occurrences.filter((o) => o.end >= mStart && o.start <= mEnd);
@@ -216,11 +230,11 @@ export default function ScheduleTab(props: {
   // 목록 보기: 이번 달 + 다음 달 전체를 따로 펼쳐서 '다음 달' 구분선으로 나눈다
   // (occurrences 는 달력 그리드 범위 안에서만 펼쳐져 있어 다음 달 앞부분만 잡히므로 여기서 다시 펼침)
   const listOcc = useMemo(
-    () => events
+    () => scopedEvents
       .flatMap((ev: any) => expandOccurrences(ev, mStart, nextRange.end))
       .filter((o: any) => o.end >= mStart && o.start <= nextRange.end)
       .sort((a: any, b: any) => (a.start === b.start ? a.end.localeCompare(b.end) : a.start.localeCompare(b.start))),
-    [events, mStart, nextRange.end]
+    [scopedEvents, mStart, nextRange.end]
   );
 
   const openNew = (dates?: string[]) => {
@@ -444,6 +458,32 @@ export default function ScheduleTab(props: {
         </div>
       </div>
 
+      {/* 팀별 필터 — 달력·목록·통계·오늘 일정·일별 목록·모바일 마커 모두 이 필터 결과로 계산한다.
+          · 관리자: 기본 '전체' + 회사 팀 칩(파주 1팀 · 파주 2팀 · 일산 1팀 …)
+          · 팀원: 기본 내 팀 일정만 표시(상단에 내 팀 배지) + 필요할 때만 '전체 보기' 토글 */}
+      <div className="insp-teamrow" role="group" aria-label="팀별 일정 필터">
+        {isAdmin ? (
+          <>
+            <span className="insp-teamlab">팀별</span>
+            <button type="button" className={`insp-tchip${teamFilter === '전체' ? ' on' : ''}`} aria-pressed={teamFilter === '전체'} onClick={() => setTeamFilter('전체')}>전체</button>
+            {teams.map((t) => (
+              <button key={t} type="button" className={`insp-tchip${teamFilter === t ? ' on' : ''}`} aria-pressed={teamFilter === t} onClick={() => setTeamFilter(t)}>
+                <i style={{ background: teamColor(t) }} />{t}
+              </button>
+            ))}
+          </>
+        ) : (
+          <>
+            <span className="insp-teambadge"><i style={{ background: teamFilter === '전체' ? NV.faint : teamColor(teamFilter) }} />{teamFilter === '전체' ? '전체 일정' : `${teamFilter} · 내 팀 일정`}</span>
+            {myTeam && (
+              <button type="button" className={`insp-tchip insp-ttoggle${teamFilter === '전체' ? ' on' : ''}`} aria-pressed={teamFilter === '전체'} onClick={() => setTeamFilter((f) => (f === '전체' ? myTeam : '전체'))}>
+                {teamFilter === '전체' ? '내 팀만 보기' : '전체 보기'}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
       {loading ? (
         <Panel><div style={{ padding: 48, textAlign: 'center', color: NV.faint, fontSize: 13 }}>일정을 불러오는 중...</div></Panel>
       ) : view === 'month' ? (
@@ -478,7 +518,7 @@ export default function ScheduleTab(props: {
           sites={sites}
           elevators={elevators}
           teams={teams}
-          myTeam={myTeam}
+          myTeam={teamFilter !== '전체' ? teamFilter : myTeam}
           onClose={() => { setSheetOpen(false); setEditing(null); }}
           onSave={save}
           onDelete={remove}
@@ -545,7 +585,7 @@ function MonthSide({ y, m, occ, onOpenEvent }: { y: number; m: number; occ: any[
         {stats.map(([k, v, c]) => (
           <div key={k} style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: NV.faint, fontWeight: 700 }}>
-              <i style={{ width: 7, height: 7, borderRadius: '50%', background: c, display: 'inline-block', flexShrink: 0 }} />{k}
+              <i className="mg-sq" style={{ background: c, flexShrink: 0 }} />{k}
             </div>
             <div style={{ fontSize: 19, fontWeight: 800, color: v ? c : NV.faint, letterSpacing: -0.4 }}>{v}</div>
           </div>

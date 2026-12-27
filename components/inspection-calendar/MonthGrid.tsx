@@ -141,7 +141,7 @@ export default function MonthGrid({
           <span style={{ fontWeight: 800, color: NV.faint }}>구분</span>
           {KIND_ORDER.map((k) => (
             <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
-              <i style={{ width: 9, height: 9, borderRadius: '50%', background: KIND[k].color, display: 'inline-block' }} />{KIND[k].label}
+              <i className="mg-sq" style={{ background: KIND[k].color }} />{KIND[k].label}
             </span>
           ))}
         </div>
@@ -167,12 +167,14 @@ export default function MonthGrid({
                 const dow = dowOf(ds);
                 const red = dow === 0 || h?.kind === 'public';
                 const dayOcc = byDay[ds] || [];
-                const dots = dayOcc.slice(0, 4);
+                // 좁은 화면(점 대신 둥근 네모 마커): 한 줄에 3개까지(344px 에서도 3×10px+간격이 셀 안에 들어감), 나머지는 +N
+                const dots = dayOcc.slice(0, wide ? 4 : 3);
                 const extra = dayOcc.length - dots.length;
 
                 return (
                   <div
                     key={ds}
+                    data-d={ds}
                     onClick={() => { onPick(ds); setSelDay(ds); }}
                     style={{
                       minHeight: wide ? 96 + rowLane * LANE_H : 60,
@@ -200,12 +202,12 @@ export default function MonthGrid({
                     </div>
 
                     {!wide && (
-                      <div style={{ display: 'flex', gap: 2.5, justifyContent: 'center', flexWrap: 'wrap', paddingTop: 4, alignItems: 'center' }}>
+                      <div className="mg-mks" title={dayOcc.length ? dayOcc.map((o: any) => `${kindStyle(o.ev.kind).label}: ${o.ev.title}`).join('\n') : undefined}>
                         {dots.map((o: any) => (
-                          <span key={o.key} style={{ width: 5, height: 5, borderRadius: 2, background: kindStyle(o.ev.kind).color }} />
+                          <span key={o.key} className="mg-sq" data-kind={o.ev.kind} style={{ background: kindStyle(o.ev.kind).color }} />
                         ))}
                         {extra > 0 && (
-                          <span style={{ fontSize: 8.5, fontWeight: 800, color: NV.muted, lineHeight: 1 }}>+{extra}</span>
+                          <span className="mg-more">+{extra}</span>
                         )}
                       </div>
                     )}

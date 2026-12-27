@@ -213,10 +213,11 @@ export default function EventSheet({
 
   const filteredSites = useMemo(() => {
     const q = siteQ.trim().toLowerCase().replace(/\s+/g, '');
+    // 회사 전체 현장(팀 제한 없음) — 팀명으로도 검색되고, 고르면 담당 팀을 그 현장의 팀으로 맞춘다
     const list = q
-      ? sites.filter((s: any) => [s.siteName, s.name, s.address].some((v) => String(v || '').toLowerCase().replace(/\s+/g, '').includes(q)))
+      ? sites.filter((s: any) => [s.siteName, s.name, s.address, s.teamName].some((v) => String(v || '').toLowerCase().replace(/\s+/g, '').includes(q)))
       : sites;
-    return list.slice(0, 60);
+    return list;
   }, [sites, siteQ]);
 
   const pickedSite = sites.find((s: any) => s.id === form.site_id);
@@ -378,14 +379,17 @@ export default function EventSheet({
                 )}
                 {filteredSites.map((s: any) => (
                   <button key={s.id} type="button" onClick={() => {
-                    set({ site_id: s.id, site_name: s.siteName || s.name || '' });
+                    set({ site_id: s.id, site_name: s.siteName || s.name || '', ...(s.teamName ? { team: s.teamName } : {}) });
                     setSiteOpen(false); setSiteQ('');
                     setPickedDongs([]); setPlans({}); setManual(false);
                   }} style={{
                     width: '100%', minHeight: 44, textAlign: 'left', padding: '10px 14px', border: 'none', background: 'none',
                     cursor: 'pointer', borderTop: `1px solid ${NV.bg}`,
                   }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: NV.ink }}>{s.siteName || s.name}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 600, color: NV.ink }}>{s.siteName || s.name}</span>
+                      {s.teamName && <span style={{ fontSize: 10.5, fontWeight: 800, color: NV.inkSoft, background: NV.surface2, border: `1px solid ${NV.line}`, borderRadius: 5, padding: '1px 5px', flex: 'none' }}>{s.teamName}</span>}
+                    </div>
                     {s.address && <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.address}</div>}
                   </button>
                 ))}

@@ -4716,11 +4716,21 @@ button.d2-kpi:active { background: #FAFBFC; }
    미처리 업무 상시 플로팅 위젯 (aw-)
    PC 우하단 18/18 · 316px · 반경 18 · z-index 60
    본문 폭 < 900 (aw-narrow): 하단 알약 바 위(right 12 · bottom 92) 배지 칩
+   폭 767 이하(하단 알약 바가 있는 모바일): '위로 올리면 전체메뉴' 힌트를 피해 bottom 132로 올림
    ───────────────────────────────────────────── */
 .aw, .aw * { box-sizing: border-box; }
 .aw { position: fixed; right: 18px; bottom: 18px; z-index: 60; font-family: var(--lf-font); }
 .aw.collapsed-chip { right: 18px; bottom: 18px; }
 .aw.aw-narrow, .aw.aw-narrow.collapsed-chip { right: 12px; bottom: 92px; }
+/* 모바일(≤767 = 하단 알약 바가 뜨는 폭): 바 12+62 · 힌트 21+27(칩 19+간격 4+핸들 4) → 힌트 꼭대기 122px + 10 여유 = 132px.
+   힌트('위로 올리면 전체메뉴')·알약 바와 위젯(칩·펼친 카드·오류 카드)의 교차 0. */
+@media (max-width: 767px) {
+  .aw.aw-narrow, .aw.aw-narrow.collapsed-chip { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+  /* /my-leave 에서 날짜를 고르면 하단에 붙는 실시간 요약 카드(.lm-sum · bottom 130)가 올라온다.
+     그동안은 위젯·알림 벨을 잠시 숨겨 요약 카드(신청 버튼)를 가리지 않게 한다 — 선택이 끝나면 다시 보인다. */
+  body:has(.lm-sum:not([data-state="empty"])) .aw.aw-narrow,
+  body:has(.lm-sum:not([data-state="empty"])) .lf-alert-sound { visibility: hidden; pointer-events: none; }
+}
 .aw-card { width: 316px; border-radius: 18px; padding: 12px; box-sizing: border-box; color: #fff; overflow: hidden; position: relative;
   background: linear-gradient(158deg, #1F3245 0%, #152536 52%, #0F1C2B 100%);
   border: 1px solid rgba(255, 255, 255, .12);
@@ -5323,3 +5333,30 @@ button.d2-kpi:active { background: #FAFBFC; }
   .lv-hmhead { padding: 8px 12px; }
   .lv-hmore { padding: 10px 12px; }
 }
+
+/* ─────────────────────────────────────────────
+   /inspection/schedule — 좁은 화면 달력 마커 (mg-)
+   기존 5px 점 → 눈에 띄는 둥근 네모(10×10 · 반경 3) · 유형 색은 KIND 그대로
+   · 한 줄에 3개까지(344px 셀 안폭 ~40px: 3×10 + 간격 2×3 = 36) · 나머지는 +N
+   · 넓은 화면(≥760)의 현장명 가로 막대는 그대로 mg- 를 쓰지 않는다
+   ───────────────────────────────────────────── */
+.mg-sq { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; box-sizing: border-box; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .10); }
+.mg-mks { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px; padding: 4px 2px 0; min-width: 0; max-width: 100%; }
+.mg-more { font-size: 9.5px; font-weight: 800; color: #64748B; line-height: 10px; }
+@media (max-width: 359px) {
+  .mg-sq { width: 9px; height: 9px; border-radius: 2.5px; }
+  .mg-mks { gap: 2.5px; }
+}
+/* 범례(구분 ■) 아이콘은 마커와 같은 둥근 네모 */
+.insp-legend .mg-sq { width: 11px; height: 11px; border-radius: 3px; }
+
+/* /inspection/schedule — 팀별 일정 필터 (관리자: 전체 + 팀 칩 · 팀원: 내 팀 배지 + 전체 보기 토글) */
+.insp-teamrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.insp-teamlab { font-size: 11px; font-weight: 800; color: #94A3B8; letter-spacing: .02em; margin-right: 2px; }
+.insp-tchip { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid #DCE4EC; background: #fff; color: #475569; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; font-family: inherit; }
+.insp-tchip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.insp-tchip.on { background: #2B4257; border-color: #2B4257; color: #fff; font-weight: 800; }
+.insp-tchip.on i { box-shadow: 0 0 0 2px rgba(255, 255, 255, .35); }
+.insp-teambadge { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 10px; background: #EEF2F6; border: 1px solid #D5DEE7; color: #1F3245; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+.insp-teambadge i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+@media (max-width: 359px) { .insp-tchip { height: 36px; padding: 0 10px; font-size: 12px; } .insp-teambadge { height: 36px; padding: 0 10px; font-size: 12px; } }

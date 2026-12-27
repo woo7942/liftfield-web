@@ -45,6 +45,7 @@ export default function InspectionSchedulePage() {
   const [loading, setLoading] = useState(true);
   const [sites, setSites] = useState<any[]>([]);
   const [elevators, setElevators] = useState<any[]>([]);
+  const [companyTeams, setCompanyTeams] = useState<string[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -69,7 +70,8 @@ export default function InspectionSchedulePage() {
       };
       setUserInfo(info);
 
-      // 현장 목록 (일정 등록 시 선택)
+      // 현장 목록 (일정 등록 시 선택) — 팀원도 회사 전체 현장에서 고를 수 있다.
+      //  (화면에 보이는 일정은 ScheduleTab 의 팀별 필터가 팀원=내 팀 기본으로 걸러 준다)
       const siteRows: any[] = [];
       for (let from = 0; ; from += 1000) {
         const { data, error: sErr } = await supabase
@@ -83,12 +85,20 @@ export default function InspectionSchedulePage() {
         if (!data || data.length < 1000) break;
       }
 
-      const isAdmin = info.role === 'admin' || info.superAdmin;
       const mappedSites = siteRows
-        .map((s) => ({ id: s.id, siteName: s.name || s.site_name, name: s.name, address: s.address || '', teamName: s.team }))
-        .filter((s) => isAdmin || !s.teamName || s.teamName === info.team);
+        .map((s) => ({ id: s.id, siteName: s.name || s.site_name, name: s.name, address: s.address || '', teamName: s.team }));
 
       setSites(mappedSites);
+
+      // 회사 팀 목록 (팀별 필터 칩) — 실패해도 현장·일정의 team 값으로 채운다
+      try {
+        const { data: teamData } = await supabase
+          .from('teams')
+          .select('name')
+          .eq('company_id', info.companyId)
+          .order('name');
+        setCompanyTeams((teamData || []).map((t: any) => String(t.name || '')).filter(Boolean));
+      } catch { setCompanyTeams([]); }
 
       // 호기 목록 (현장 선택 후 호기까지 지정할 때)
       const ids = mappedSites.map((s) => s.id);
@@ -133,6 +143,7 @@ export default function InspectionSchedulePage() {
             userInfo={userInfo}
             elevators={elevators}
             sites={sites}
+            companyTeams={companyTeams}
             initYear={initYear}
             initMonth={initMonth}
             onCalChange={(y, m) => {
