@@ -22,15 +22,23 @@ import {
   ParsedSheet,
   SiteMatchTarget,
   STATUS_LABEL,
+  applyHometaxOverwriteAll,
+  buildHometaxSheet,
   buildImportPlan,
   classifyImportRows,
   linkRowToSite,
   markRowNew,
   parseImportFile,
   planRowSave,
+  resolveMaskedId,
   rowApplyCount,
   skipRow,
+  validateMaskedId,
 } from '@/lib/client-import';
+import {
+  formatBizNo10,
+  parseHometaxIssuedFiles,
+} from '@/lib/hometax-issued-list';
 
 export interface ImportAppliedUpdate {
   siteId: string;
@@ -48,6 +56,9 @@ interface Props {
   allowed: boolean;
   companyId: string;
   userId: string;
+  /** 우리 회사 사업자번호(companies.biz_no) — 홈택스 발급목록 매출/매입 판별 기준 */
+  companyBizNo?: string;
+  companyName?: string;
   teams: string[];
   /** 현재 팀 필터(또는 기본 팀) — 신규 현장의 기본 팀으로 사용, ''=미지정 */
   defaultTeam: string;
@@ -88,6 +99,8 @@ export default function ClientImportModal({
   allowed,
   companyId,
   userId,
+  companyBizNo = '',
+  companyName = '',
   teams,
   defaultTeam,
   sites,
@@ -106,8 +119,14 @@ export default function ClientImportModal({
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [summary, setSummary] = useState<SaveSummary | null>(null);
+  // 홈택스 발급목록 모드 UI 상태
+  const [overwriteAll, setOverwriteAll] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(true);
+  const [idInputs, setIdInputs] = useState<Record<number, string>>({});
+  const [idErrors, setIdErrors] = useState<Record<number, string>>({});
 
   // Esc 닫기
   useEffect(() => {
@@ -164,6 +183,12 @@ export default function ClientImportModal({
     });
   }, [rows, filter]);
 
+  const ht = parsed?.source === 'hometax-issued' && parsed.hometax ? parsed.hometax : null;
+  const heldCount = useMemo(
+    () => rows.filter((r) => r.hometax?.idMasked && !r.hometax.idResolved).length,
+    [rows],
+  );
+
   if (!allowed) return null;
 
   const patchRow = (rowNo: number, updater: (r: ImportRow) => ImportRow) => {
@@ -172,27 +197,48 @@ export default function ClientImportModal({
     setSummary(null);
   };
 
-  const handleFile = async (file: File | null | undefined) => {
-    if (!file) return;
+  const applySheet = (sheet: ParsedSheet, name: string) => {
+    setFileName(name);
+    setParsed(sheet);
+    setMapping(sheet.mapping);
+    setRows(classifyImportRows(sheet, sites));
+    setFilter('all');
+    setVisible(PAGE_SIZE);
+    setConfirmOpen(false);
+    setOverwriteAll(false);
+    setMergeOpen(true);
+    setIdInputs({});
+    setIdErrors({});
+  };
+
+  /** 다중 파일: 홈택스 발급목록이면 합쳐서 통합, 아니면 첫 파일을 기존 일반 엑셀 모드로 */
+  const handleFiles = async (fileList: FileList | File[] | null | undefined) => {
+    const files = fileList ? Array.from(fileList) : [];
+    if (files.length === 0) return;
     setError(null);
+    setInfoMsg(null);
     setSummary(null);
     setReading(true);
     try {
-      const sheet = await parseImportFile(file);
+      const htRes = await parseHometaxIssuedFiles(files, companyBizNo || '', companyName || '');
+      if (htRes && htRes.isHometax) {
+        const displayName = files.length > 1 ? `${files[0].name} 외 ${files.length - 1}개` : files[0].name;
+        applySheet(buildHometaxSheet(htRes, displayName), displayName);
+        return;
+      }
+      // 홈택스 발급목록이 아님 — 기존 일반 엑셀·CSV 모드 (한 번에 1개 파일)
+      if (files.length > 1) {
+        setInfoMsg(`홈택스 발급목록이 아닌 파일 ${files.length}개 중 첫 번째 파일만 일반 엑셀로 읽었어요 — 일반 엑셀은 한 번에 1개 파일만 올려 주세요.`);
+      }
+      const sheet = await parseImportFile(files[0]);
       if (sheet.rawRowCount === 0) {
         setError('파일에 데이터 행이 없어요. 헤더 아래에 거래처 행이 있는지 확인해 주세요.');
         setParsed(null);
         setRows([]);
-        setFileName(file.name);
+        setFileName(files[0].name);
         return;
       }
-      setFileName(file.name);
-      setParsed(sheet);
-      setMapping(sheet.mapping);
-      setRows(classifyImportRows(sheet, sites));
-      setFilter('all');
-      setVisible(PAGE_SIZE);
-      setConfirmOpen(false);
+      applySheet(sheet, files[0].name);
     } catch (e: any) {
       setError('파일을 읽지 못했어요: ' + (e?.message || e));
       setParsed(null);
@@ -222,9 +268,44 @@ export default function ClientImportModal({
     setRows([]);
     setFilter('all');
     setError(null);
+    setInfoMsg(null);
     setSummary(null);
     setConfirmOpen(false);
+    setOverwriteAll(false);
+    setMergeOpen(true);
+    setIdInputs({});
+    setIdErrors({});
     if (inputRef.current) inputRef.current.value = '';
+  };
+
+  /** 전역 덮어쓰기 세그먼트 — 빈칸만 채우기(기본) ↔ 최신 정보로 덮어쓰기 */
+  const setOverwriteMode = (on: boolean) => {
+    setOverwriteAll(on);
+    setRows((prev) => applyHometaxOverwriteAll(prev, on));
+    setConfirmOpen(false);
+    setSummary(null);
+  };
+
+  /** 가림 주민번호 행에 13자리를 입력하면 보류 해제 (검증 실패 시 경고만) */
+  const onIdInput = (row: ImportRow, raw: string) => {
+    const rowNo = row.rowNo;
+    setIdInputs((prev) => ({ ...prev, [rowNo]: raw }));
+    if (!raw.replace(/\D/g, '')) {
+      setIdErrors((prev) => { const n = { ...prev }; delete n[rowNo]; return n; });
+      return;
+    }
+    const v = validateMaskedId(row, raw);
+    if (v.ok) {
+      setIdErrors((prev) => { const n = { ...prev }; delete n[rowNo]; return n; });
+      const site = row.linkSiteId ? siteById.get(row.linkSiteId) : undefined;
+      patchRow(rowNo, (r) => {
+        const resolved = resolveMaskedId(r, raw, site);
+        return overwriteAll && resolved.diffs.length > 0 ? { ...resolved, overwrite: true } : resolved;
+      });
+      setIdInputs((prev) => { const n = { ...prev }; delete n[rowNo]; return n; });
+    } else {
+      setIdErrors((prev) => ({ ...prev, [rowNo]: v.error }));
+    }
   };
 
   const executeSave = async () => {
@@ -348,10 +429,41 @@ export default function ClientImportModal({
 
   const mapHits = Object.keys(mapping).length;
 
-  const renderValueCell = (r: ImportRow) => {
-    if (r.status === 'duplicate') {
-      return <span className="imp-diff">같은 파일 {r.duplicateOfRowNo}행과 동일 — 첫 행만 반영돼요</span>;
-    }
+  const renderMaskedBlock = (r: ImportRow) => {
+    const h = r.hometax;
+    if (!h || !h.idMasked || h.idResolved) return null;
+    const val = idInputs[r.rowNo] || '';
+    const err = idErrors[r.rowNo] || '';
+    return (
+      <div className="imp-ht-warn" data-testid={`imp-ht-masked-${r.rowNo}`}>
+        <div>
+          ⚠ <b>주민번호 뒷자리 가림</b> — 재발급용 엑셀에 그대로 쓰면 반려돼요. biz_no에는 저장하지 않고{' '}
+          <b>13자리 입력 전까지 이 행은 저장 보류</b>
+        </div>
+        <div className="imp-ht-idrow">
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            className={`imp-ht-idinput${err ? ' bad' : ''}`}
+            placeholder="주민번호 13자리 (예: 7208281234567)"
+            aria-label={`${r.values.name || `${r.rowNo}행`} 주민번호 13자리`}
+            data-testid={`imp-ht-idinput-${r.rowNo}`}
+            value={val}
+            maxLength={14}
+            disabled={busy}
+            onChange={(e) => onIdInput(r, e.target.value)}
+          />
+          <span className="imp-ht-idhint">
+            엑셀 가림번호 {h.idDisplay}{h.idVisible ? ` · 앞자리 ${h.idVisible}` : ''}
+          </span>
+        </div>
+        {err && <div className="imp-ht-iderr" data-testid={`imp-ht-iderr-${r.rowNo}`}>{err}</div>}
+      </div>
+    );
+  };
+
+  const renderValueBody = (r: ImportRow) => {
     const linked = r.status === 'check' || r.status === 'unmatched';
     if (linked && r.choice === 'skip') {
       return (
@@ -363,8 +475,9 @@ export default function ClientImportModal({
       );
     }
     if (linked && r.choice === 'new') {
+      const bizText = r.hometax ? (r.values.bizNo ? formatBizNo10(r.values.bizNo) : r.hometax.idDisplay) : r.values.bizNo;
       const bits = [
-        r.values.bizNo && `사업자번호 ${r.values.bizNo}`,
+        bizText && `사업자번호 ${bizText}`,
         r.values.ceo && `대표자 ${r.values.ceo}`,
         r.values.email && `이메일 ${r.values.email}`,
         r.values.address && `주소 ${r.values.address}`,
@@ -416,6 +529,15 @@ export default function ClientImportModal({
     );
   };
 
+  const renderValueCell = (r: ImportRow) => {
+    if (r.status === 'duplicate') {
+      return <span className="imp-diff">같은 파일 {r.duplicateOfRowNo}행과 동일 — 첫 행만 반영돼요</span>;
+    }
+    const masked = renderMaskedBlock(r);
+    if (!masked) return renderValueBody(r);
+    return (<>{masked}{renderValueBody(r)}</>);
+  };
+
   const renderLinkCell = (r: ImportRow) => {
     if (r.status === 'duplicate') return <span className="imp-diff imp-dim">—</span>;
     if (r.status === 'matched' || r.status === 'diff') {
@@ -427,9 +549,11 @@ export default function ClientImportModal({
         </div>
       );
     }
+    const lockNew = !!(r.hometax?.idMasked && !r.hometax.idResolved);
     return (
       <RowLinkPicker
         row={r}
+        lockNew={lockNew}
         sites={sortedSites}
         siteById={siteById}
         onPick={(siteId) => patchRow(r.rowNo, (row) => {
@@ -437,7 +561,8 @@ export default function ClientImportModal({
           if (siteId === '__new__') return markRowNew(row);
           const target = siteById.get(siteId);
           if (!target) return row;
-          return linkRowToSite(row, target);
+          const linked = linkRowToSite(row, target);
+          return overwriteAll && linked.diffs.length > 0 ? { ...linked, overwrite: true } : linked;
         })}
       />
     );
@@ -451,12 +576,19 @@ export default function ClientImportModal({
     return (
       <div className="imp-stwrap">
         <span className={`imp-st ${map[r.status]}`}>{label}</span>
-        {r.status === 'check' && <span className="imp-stsub">비슷한 현장 있음</span>}
+        {r.status === 'check' && (
+          <span className="imp-stsub">
+            {r.hometax?.sameSiteConflict ? '같은 현장 다른 거래처' : '비슷한 현장 있음'}
+          </span>
+        )}
       </div>
     );
   };
 
   const renderSaveState = (r: ImportRow) => {
+    if (r.hometax?.idMasked && !r.hometax.idResolved) {
+      return <span className="imp-save hold">보류 · 주민번호 입력</span>;
+    }
     const p = planRowSave(r);
     const n = rowApplyCount(r);
     if (p) {
@@ -471,6 +603,38 @@ export default function ClientImportModal({
       return <span className="imp-save off">변경 없음</span>;
     }
     return <span className="imp-save off">제외</span>;
+  };
+
+  const renderRowEx = (r: ImportRow) => {
+    const h = r.hometax;
+    if (!h) {
+      return (
+        <div className="imp-ex">
+          <b>{r.values.name || '(상호 없음)'}</b>
+          <span>{[r.values.bizNo, r.values.ceo, r.values.email].filter(Boolean).join(' · ') || '사업자 정보 없음'}</span>
+          <span>{r.values.elevatorNo ? `승강기 ${r.values.elevatorNo} · ` : ''}{r.values.address || '주소 없음'}</span>
+        </div>
+      );
+    }
+    const idText = r.values.bizNo ? formatBizNo10(r.values.bizNo) : h.idDisplay;
+    const itemText = h.items.length
+      ? ` · 품목 ${h.items.slice(0, 2).join(', ')}${h.items.length > 2 ? ` 외 ${h.items.length - 2}` : ''}`
+      : '';
+    return (
+      <div className="imp-ex ht">
+        <b>
+          {r.values.name || '(상호 없음)'}{' '}
+          <span className={`imp-ht-dir ${h.direction}`}>{h.direction === 'sales' ? '매출' : '매입'}</span>
+        </b>
+        <span>{[idText, r.values.ceo, r.values.email].filter(Boolean).join(' · ') || '사업자 정보 없음'}</span>
+        <span className="imp-ht-agg">
+          통합 {h.invoiceCount}건{h.sourceRowCount > h.invoiceCount ? `(원본 ${h.sourceRowCount}행)` : ''} · 최근 {h.lastDate} · 공급가액 {h.supplyTotal.toLocaleString('ko-KR')}원{itemText}
+        </span>
+        <span>
+          {h.branchNo ? `종사업장 ${h.branchNo} · ` : '종사업장 없음(본점) · '}{r.values.address || '주소 없음'}
+        </span>
+      </div>
+    );
   };
 
   return (
@@ -500,10 +664,11 @@ export default function ClientImportModal({
             id="imp-file-input"
             data-testid="imp-file-input"
             type="file"
+            multiple
             accept=".xlsx,.xls,.csv,text/csv"
             className="imp-fileinp"
-            aria-label="거래처 엑셀·CSV 파일 선택"
-            onChange={(e) => { const f = e.target.files?.[0]; void handleFile(f); }}
+            aria-label="거래처 엑셀·CSV 파일 선택 (여러 파일 가능)"
+            onChange={(e) => { const fl = e.target.files; void handleFiles(fl); e.target.value = ''; }}
           />
 
           {!bizColumnsReady && (
@@ -518,7 +683,7 @@ export default function ClientImportModal({
               <div className="imp-drop-ic" aria-hidden="true">📄</div>
               <div className="imp-drop-t">거래처 엑셀 파일을 고르세요</div>
               <div className="imp-drop-s">
-                .xlsx · .xls · .csv · 첫 시트를 읽고 헤더 행은 상위 10행에서 자동으로 찾아요 · 파일 내용은 서버로 보내지 않아요
+                홈택스 <b>발급목록 엑셀(.xls / .xlsx, 분할 파일 여러 개 동시 선택)</b> 또는 사무실 관리 엑셀·CSV · 파일은 브라우저에서만 읽고 서버로 보내지 않아요
               </div>
               <label className="lf-mo-btn pri imp-drop-btn" htmlFor="imp-file-input">
                 {reading ? '파일 읽는 중...' : '엑셀·CSV 파일 선택'}
@@ -526,61 +691,221 @@ export default function ClientImportModal({
             </div>
           )}
 
+          {infoMsg && <div className="imp-banner amber" data-testid="imp-info">ℹ {infoMsg}</div>}
           {error && <div className="imp-banner bad" role="alert" data-testid="imp-error">{error}</div>}
 
           {parsed && (
             <>
-              <div className="imp-file">
-                <span className="imp-file-ic">XLSX</span>
-                <div className="imp-file-t">
-                  <b>{fileName}</b>
-                  <span>
-                    시트 「{parsed.sheetName}」 · {parsed.headerRowNumber}행을 헤더로 인식 · <b>{parsed.rawRowCount}행</b> · 열 <b>{mapHits} / {CLIENT_FIELDS.length}</b> 자동 인식
-                  </span>
-                </div>
-                <label className="imp-file-btn" htmlFor="imp-file-input">{reading ? '읽는 중...' : '다른 파일'}</label>
-                <button type="button" className="imp-file-btn" onClick={resetFile} disabled={busy}>파일 빼기</button>
-              </div>
-
-              <div className="imp-sec">
-                <b>열 매핑</b>
-                <span>헤더 이름으로 자동 인식 · 잘못 잡힌 열은 드롭다운으로 바꿀 수 있어요</span>
-                <em className="imp-auto">자동 인식 {mapHits} / {CLIENT_FIELDS.length}</em>
-              </div>
-              <div className="imp-map">
-                {CLIENT_FIELDS.map((f) => (
-                  <div className="imp-f" key={f.key}>
-                    <label htmlFor={`imp-map-${f.key}`}>
-                      {f.label}{' '}
-                      <em className={f.required === '필수' ? '' : 'opt'}>{f.required}</em>
-                      <span className="ln">{f.hint}</span>
-                    </label>
-                    <select
-                      id={`imp-map-${f.key}`}
-                      className="imp-sel2"
-                      data-testid={`imp-map-${f.key}`}
-                      aria-label={`${f.label} 열 매핑`}
-                      value={mapping[f.key] == null ? '' : String(mapping[f.key])}
-                      onChange={(e) => changeMapping(f.key, e.target.value)}
-                      disabled={busy}
-                    >
-                      <option value="">— 사용 안 함 —</option>
-                      {parsed.columns.map((c) => (
-                        <option key={c.index} value={String(c.index)}>
-                          {c.letter} · {c.header}{c.sample ? ` (예: ${c.sample})` : ''}
-                        </option>
-                      ))}
-                    </select>
+              {ht ? (
+                <>
+                  {ht.stats.clients > 0 && (
+                  <div className="imp-ht-banner" data-testid="imp-ht-banner">
+                    <div className="t">
+                      ✅ 홈택스 발급목록 원본 감지됨 (
+                      {[
+                        ht.stats.salesInvoices > 0 ? `매출 ${ht.stats.salesInvoices}건` : '',
+                        ht.stats.purchaseInvoices > 0 ? `매입 ${ht.stats.purchaseInvoices}건` : '',
+                      ].filter(Boolean).join(' · ') || '0건'}
+                      {' '}→ 중복 통합 거래처 {ht.stats.clients}곳)
+                    </div>
+                    <div className="sub">
+                      {[
+                        `원본 ${ht.stats.rawRows}행`,
+                        ht.files.length > 1 ? `파일 ${ht.files.length}개` : '',
+                        ht.stats.dupItemRows > 0 ? `품목 여러 줄 ${ht.stats.dupItemRows}행 합침` : '',
+                        ht.stats.biz > 0 ? `사업자 ${ht.stats.biz}곳` : '',
+                        ht.stats.masked > 0 ? `개인 ${ht.stats.masked}곳(주민번호 가림)` : (ht.stats.person > 0 ? `개인 ${ht.stats.person}곳` : ''),
+                        `총 공급가액 ${ht.stats.supplyTotal.toLocaleString('ko-KR')}원`,
+                      ].filter(Boolean).join(' · ')}
+                    </div>
+                    {ht.stats.masked > 0 && (
+                      <div className="warn">⚠ 개인 {ht.stats.masked}곳은 주민번호 뒷자리가 가려져 있어요 — 재발급 전 주민번호 확인 필요</div>
+                    )}
                   </div>
-                ))}
-              </div>
+                  )}
 
+                  {ht.warnings.map((w, i) => (
+                    w.type === 'companyMismatch' || w.type === 'unknownDirection' ? (
+                      <div className="imp-banner bad" role="alert" key={`${w.type}-${i}`} data-testid={`imp-ht-blocked-${i}`}>
+                        ⛔ {w.file ? <b>{w.file}</b> : null}{w.file ? ' — ' : ''}{w.message} · 처리하지 않았어요
+                      </div>
+                    ) : (
+                      <div className="imp-banner amber" key={`${w.type}-${i}`} data-testid={`imp-ht-warn-${i}`}>
+                        ⚠ {w.message}
+                      </div>
+                    )
+                  ))}
+
+                  <div className="imp-ht-files">
+                    {ht.files.map((f, i) => (
+                      <div className={`imp-ht-file${f.blocked ? ' bad' : ''}`} key={`${f.fileName}-${i}`} data-testid={`imp-ht-file-${i}`}>
+                        <span className="imp-file-ic">{/\.xlsx$/i.test(f.fileName) ? 'XLSX' : 'XLS'}</span>
+                        <div className="imp-ht-file-t">
+                          <b>{f.fileName}</b>
+                          <span>
+                            {f.blocked
+                              ? `⛔ 차단됨 — ${f.blockReason}`
+                              : `${f.rowCount}행 · ${f.direction === 'sales' ? '매출' : '매입'} · 시트 「${f.sheetName}」 · 헤더 ${f.headerRowNumber}행 · ${f.columnCount}열`}
+                          </span>
+                        </div>
+                        {!f.blocked && f.direction && (
+                          <em className={`imp-ht-dir ${f.direction}`}>{f.direction === 'sales' ? '매출' : '매입'}</em>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="imp-ht-fileacts">
+                    {ht.files.length > 1 && (
+                      <span className="imp-ht-split">파일 {ht.files.length}개 동시 선택 — 한 목록으로 합쳐 통합했어요</span>
+                    )}
+                    <label className="imp-file-btn" htmlFor="imp-file-input">{reading ? '읽는 중...' : '다른 파일'}</label>
+                    <button type="button" className="imp-file-btn" onClick={resetFile} disabled={busy}>파일 빼기</button>
+                  </div>
+                  <div className="imp-ht-dirnote">
+                    방향 판별: 공급자사업자등록번호(E) == {companyName || '우리 회사'}{' '}
+                    {companyBizNo ? formatBizNo10(companyBizNo) : '(사업자번호 미설정)'} → 매출(거래처=공급받는자) · 공급받는자(J) == 회사 → 매입(거래처=공급자) · 제목·파일명은 보조
+                  </div>
+
+                  {(() => {
+                    const firstGood = ht.files.find((f) => !f.blocked && f.traderCols);
+                    const tc = firstGood?.traderCols;
+                    if (!tc) return null;
+                    const dirLabel = firstGood?.direction === 'purchase' ? '매입 파일 기준(공급자)' : '매출 파일 기준(공급받는자)';
+                    const maps = [
+                      { label: '상호(현장명)', req: '필수', val: tc.name, missing: false },
+                      { label: '사업자등록번호', req: '필수', val: tc.bizNo, missing: false },
+                      { label: '대표자(성명)', req: '필수', val: tc.ceo, missing: false },
+                      { label: '이메일', req: '권장', val: tc.email || '— 없음', missing: !tc.email },
+                      { label: '주소', req: '선택', val: tc.address || '— 없음', missing: !tc.address },
+                      { label: '종사업장번호', req: '선택', val: tc.branchNo || '— 없음', missing: !tc.branchNo },
+                      { label: '업태', req: '선택', val: '— 원본 없음 · 기존 값 유지', missing: true },
+                      { label: '종목', req: '선택', val: '— 원본 없음 · 기존 값 유지', missing: true },
+                      { label: '승강기번호', req: '선택', val: '— 원본 없음 · 이름·주소·번호로 매칭', missing: true },
+                    ];
+                    return (
+                      <>
+                        <div className="imp-sec">
+                          <b>홈택스 발급목록 자동 매핑</b>
+                          <span>{firstGood?.columnCount}열 머리글 이름·블록 순서로 인식 · {dirLabel}</span>
+                          <em className="imp-auto">자동 인식 9 / 9</em>
+                        </div>
+                        <div className="imp-ht-summary" data-testid="imp-ht-mapping">
+                          {maps.map((m) => (
+                            <div className={`imp-ht-map${m.missing ? ' missing' : ''}`} key={m.label}>
+                              <div className="lb">
+                                {m.label} <em className={m.req === '필수' ? '' : 'opt'}>{m.req}</em>
+                              </div>
+                              <div className="val">{m.missing ? m.val : `✓ ${m.val}`}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {ht.clients.length > 0 && (
+                    <div className="imp-ht-merge" data-testid="imp-ht-merge">
+                      <button type="button" onClick={() => setMergeOpen((v) => !v)} aria-expanded={mergeOpen}>
+                        <b>{mergeOpen ? '▼' : '▶'} 중복 통합 내역 — 원본 {ht.stats.rawRows}행 → {ht.stats.clients}곳</b>
+                        <span>승인번호 중복 {ht.stats.dupItemRows}행 합침 · 최신 작성일자/전송일자 행 우선 · 빈칸은 이전 행 값으로 보충</span>
+                        <em>{mergeOpen ? '접기 ▲' : '자세히 ▼'}</em>
+                      </button>
+                      {mergeOpen && (
+                        <div className="imp-ht-merge-b">
+                          {ht.clients.map((c) => {
+                            const bits = [`원본 ${c.sourceRowCount}건 → 1곳`];
+                            if (c.invoices < c.sourceRowCount) bits.push(`같은 승인번호 ${c.sourceRowCount - c.invoices}행 합침(품목 여러 줄)`);
+                            if (c.sourceRowCount > 1) {
+                              bits.push(c.firstDate && c.firstDate !== c.lastDate
+                                ? `최신 ${c.lastDate} (기간 ${c.firstDate} ~ ${c.lastDate})`
+                                : `최신 ${c.lastDate}`);
+                            }
+                            if (c.emailFilledFrom) bits.push(`최신 행 이메일 빈칸 → 이전 행 ${c.email} 보충`);
+                            if (c.taxKind === 'personMasked') bits.push('주민번호 가림 · 13자리 입력 전 저장 보류');
+                            if (c.branchNo) bits.push(`종사업장 ${c.branchNo}`);
+                            return (
+                              <div className="imp-ht-merge-i" key={c.key}>
+                                <b>
+                                  {c.name || '(상호 없음)'}{c.taxKind === 'personMasked' ? ' · 개인' : ''}{' '}
+                                  <small>{c.idDisplay}</small>
+                                </b>
+                                <span>{bits.join(' · ')}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {ht.clients.length === 0 && ht.blockedFiles.length > 0 && (
+                    <div className="imp-banner bad" data-testid="imp-ht-allblocked">
+                      ⛔ 처리할 수 있는 홈택스 발급목록 파일이 없어요 — 우리 회사({companyName || '회사'}
+                      {companyBizNo ? ` ${formatBizNo10(companyBizNo)}` : ''}) 사업자등록번호로 발급된 발급목록 파일을 올려 주세요.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="imp-file">
+                    <span className="imp-file-ic">XLSX</span>
+                    <div className="imp-file-t">
+                      <b>{fileName}</b>
+                      <span>
+                        시트 「{parsed.sheetName}」 · {parsed.headerRowNumber}행을 헤더로 인식 · <b>{parsed.rawRowCount}행</b> · 열 <b>{mapHits} / {CLIENT_FIELDS.length}</b> 자동 인식
+                      </span>
+                    </div>
+                    <label className="imp-file-btn" htmlFor="imp-file-input">{reading ? '읽는 중...' : '다른 파일'}</label>
+                    <button type="button" className="imp-file-btn" onClick={resetFile} disabled={busy}>파일 빼기</button>
+                  </div>
+
+                  <div className="imp-sec">
+                    <b>열 매핑</b>
+                    <span>헤더 이름으로 자동 인식 · 잘못 잡힌 열은 드롭다운으로 바꿀 수 있어요</span>
+                    <em className="imp-auto">자동 인식 {mapHits} / {CLIENT_FIELDS.length}</em>
+                  </div>
+                  <div className="imp-map">
+                    {CLIENT_FIELDS.map((f) => (
+                      <div className="imp-f" key={f.key}>
+                        <label htmlFor={`imp-map-${f.key}`}>
+                          {f.label}{' '}
+                          <em className={f.required === '필수' ? '' : 'opt'}>{f.required}</em>
+                          <span className="ln">{f.hint}</span>
+                        </label>
+                        <select
+                          id={`imp-map-${f.key}`}
+                          className="imp-sel2"
+                          data-testid={`imp-map-${f.key}`}
+                          aria-label={`${f.label} 열 매핑`}
+                          value={mapping[f.key] == null ? '' : String(mapping[f.key])}
+                          onChange={(e) => changeMapping(f.key, e.target.value)}
+                          disabled={busy}
+                        >
+                          <option value="">— 사용 안 함 —</option>
+                          {parsed.columns.map((c) => (
+                            <option key={c.index} value={String(c.index)}>
+                              {c.letter} · {c.header}{c.sample ? ` (예: ${c.sample})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {rows.length > 0 && (
+                <>
               <div className="imp-sec">
                 <b>매칭 결과</b>
-                <span>승강기번호 → 현장명 정규화 → 주소 → 사업자번호 → 유사 후보 · 확인 필요·못 찾음은 기본 건너뛰기(보류)</span>
+                <span>
+                  {ht
+                    ? '현장명 정규화 → 주소 → 사업자번호 → 유사 후보 · 홈택스 발급목록에는 승강기번호가 없어 ① 단계를 건너뜁니다 · 확인 필요·못 찾음은 기본 건너뛰기(보류)'
+                    : '승강기번호 → 현장명 정규화 → 주소 → 사업자번호 → 유사 후보 · 확인 필요·못 찾음은 기본 건너뛰기(보류)'}
+                </span>
               </div>
               <div className="imp-chips" role="group" aria-label="매칭 결과 분류 필터">
-                {filterChips.map((c) => (
+                {filterChips.filter((c) => !(ht && c.key === 'duplicate')).map((c) => (
                   <button
                     key={c.key}
                     type="button"
@@ -592,6 +917,9 @@ export default function ClientImportModal({
                     ● {c.label} <b>{c.n}</b>
                   </button>
                 ))}
+                {ht && (
+                  <span className="imp-ht-count" data-testid="imp-ht-count">통합 거래처 {counts.all}곳 · 중복 0</span>
+                )}
               </div>
 
               {/* 데스크톱·태블릿 표 */}
@@ -608,7 +936,7 @@ export default function ClientImportModal({
                     <thead>
                       <tr>
                         <th>상태</th>
-                        <th>엑셀 행 (상호 · 사업자번호 · 대표자 · 이메일 · 주소)</th>
+                        <th>{ht ? '홈택스 통합 거래처 (상호 · 등록번호 · 대표자 · 이메일 · 통합 건수)' : '엑셀 행 (상호 · 사업자번호 · 대표자 · 이메일 · 주소)'}</th>
                         <th>연결 현장 / 선택</th>
                         <th>반영될 값</th>
                         <th>저장</th>
@@ -618,13 +946,7 @@ export default function ClientImportModal({
                       {filteredRows.slice(0, visible).map((r) => (
                         <tr key={r.rowNo} data-rowno={r.rowNo} data-status={r.status} className={`imp-tr ${r.status === 'diff' ? 'rw' : r.status === 'check' ? 'rw' : r.status === 'unmatched' ? 'rb' : ''}`}>
                           <td>{renderStatusBadge(r)}</td>
-                          <td>
-                            <div className="imp-ex">
-                              <b>{r.values.name || '(상호 없음)'}</b>
-                              <span>{[r.values.bizNo, r.values.ceo, r.values.email].filter(Boolean).join(' · ') || '사업자 정보 없음'}</span>
-                              <span>{r.values.elevatorNo ? `승강기 ${r.values.elevatorNo} · ` : ''}{r.values.address || '주소 없음'}</span>
-                            </div>
-                          </td>
+                          <td>{renderRowEx(r)}</td>
                           <td>{renderLinkCell(r)}</td>
                           <td className="imp-td-val">{renderValueCell(r)}</td>
                           <td>{renderSaveState(r)}</td>
@@ -644,14 +966,10 @@ export default function ClientImportModal({
                   <div key={r.rowNo} data-rowno={r.rowNo} data-status={r.status} className={`imp-card ${r.status === 'unmatched' ? 'rb' : r.status === 'diff' || r.status === 'check' ? 'rw' : ''}`}>
                     <div className="imp-card-top">
                       {renderStatusBadge(r)}
-                      <span className="imp-card-no">{r.rowNo}행</span>
+                      <span className="imp-card-no">{r.rowNo}{ht ? '번' : '행'}</span>
                       {renderSaveState(r)}
                     </div>
-                    <div className="imp-ex">
-                      <b>{r.values.name || '(상호 없음)'}</b>
-                      <span>{[r.values.bizNo, r.values.ceo, r.values.email].filter(Boolean).join(' · ') || '사업자 정보 없음'}</span>
-                      <span>{r.values.elevatorNo ? `승강기 ${r.values.elevatorNo} · ` : ''}{r.values.address || '주소 없음'}</span>
-                    </div>
+                    {renderRowEx(r)}
                     <div className="imp-card-blk">{renderLinkCell(r)}</div>
                     <div className="imp-card-blk">{renderValueCell(r)}</div>
                   </div>
@@ -667,8 +985,36 @@ export default function ClientImportModal({
                 </div>
               )}
               <div className="imp-tablefoot">
-                <span>표시 {Math.min(visible, filteredRows.length)} / {filteredRows.length}행 (전체 {rows.length}행)</span>
-                <span>수정 <b>{updateCount}곳</b> · 신규 <b>{insertCount}곳</b> · 건너뛰기 <b>{plan.skipped}행</b></span>
+                <span>표시 {Math.min(visible, filteredRows.length)} / {filteredRows.length}{ht ? '곳' : '행'} (전체 {rows.length}{ht ? '곳' : '행'})</span>
+                <span>수정 <b>{updateCount}곳</b> · 신규 <b>{insertCount}곳</b> · 건너뛰기 <b>{plan.skipped}{ht ? '곳' : '행'}</b></span>
+              </div>
+
+              {/* 전역 덮어쓰기 세그먼트 — 기본: 빈칸만 채우기 */}
+              <div className="imp-ht-owrow" data-testid="imp-ht-owrow">
+                <div className="lb">
+                  <b>기존 값이 있는 현장</b>
+                  <span>기본: 빈칸만 채우기 — 기존 값 다름 {counts.diff}곳은 체크해야 반영</span>
+                </div>
+                <div className="imp-ht-seg" role="group" aria-label="기존 값 덮어쓰기 모드">
+                  <button
+                    type="button"
+                    className={!overwriteAll ? 'on' : ''}
+                    aria-pressed={!overwriteAll}
+                    data-testid="imp-ht-seg-fill"
+                    onClick={() => setOverwriteMode(false)}
+                  >
+                    빈칸만 채우기 (기본)
+                  </button>
+                  <button
+                    type="button"
+                    className={overwriteAll ? 'on' : ''}
+                    aria-pressed={overwriteAll}
+                    data-testid="imp-ht-seg-over"
+                    onClick={() => setOverwriteMode(true)}
+                  >
+                    최신 정보로 덮어쓰기
+                  </button>
+                </div>
               </div>
 
               {/* 신규 현장 기본 팀 */}
@@ -687,6 +1033,8 @@ export default function ClientImportModal({
                 </select>
                 <span className="imp-teamhint">'신규 현장으로 등록'을 고른 행에만 적용돼요 · 담당 팀은 나중에 현장 수정에서 바꿀 수 있어요</span>
               </div>
+                </>
+              )}
 
               {summary && (
                 <div
@@ -740,7 +1088,10 @@ export default function ClientImportModal({
                     ? <b>저장 완료 — 목록에 반영됐어요. 닫아도 됩니다.</b>
                     : (
                       <>
-                        <b>저장 시 기존 현장 수정 {updateCount}곳 · 신규 {insertCount}곳</b> · 건너뛰기 {plan.skipped}행 · 빈칸은 덮어쓰지 않아요 · 신규는 선택한 행만 추가돼요
+                        <b>저장 시 기존 현장 수정 {updateCount}곳 · 신규 {insertCount}곳</b> · 건너뛰기 {plan.skipped}{ht ? '곳' : '행'} · 빈칸은 덮어쓰지 않아요 · 신규는 선택한 행만 추가돼요
+                        {heldCount > 0 && (
+                          <span className="imp-ht-heldnote"> · ⚠ 가림 주민번호 {heldCount}곳은 13자리 입력 전까지 보류</span>
+                        )}
                       </>
                     )
                 ) : (
@@ -778,11 +1129,14 @@ function RowLinkPicker({
   sites,
   siteById,
   onPick,
+  lockNew = false,
 }: {
   row: ImportRow;
   sites: SiteMatchTarget[];
   siteById: Map<string, SiteMatchTarget>;
   onPick: (siteId: string) => void;
+  /** 가림 주민번호 13자리 입력 전에는 신규 현장 등록 잠금 */
+  lockNew?: boolean;
 }) {
   const [query, setQuery] = useState('');
 
@@ -843,7 +1197,9 @@ function RowLinkPicker({
         onChange={(e) => onPick(e.target.value)}
       >
         <option value="">건너뛰기 (보류)</option>
-        <option value="__new__" disabled={!row.values.name.trim()}>＋ 신규 현장으로 등록</option>
+        <option value="__new__" disabled={!row.values.name.trim() || lockNew}>
+          ＋ 신규 현장으로 등록{lockNew ? ' (주민번호 13자리 입력 후 가능)' : ''}
+        </option>
         {hasLinked && linked && <option value={`site:${linked.id}`}>{linked.name} (연결됨)</option>}
         {options.map((s) => (
           <option key={s.id} value={`site:${s.id}`}>

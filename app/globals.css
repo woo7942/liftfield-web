@@ -4012,6 +4012,64 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .imp-confirm{font-size:12.5px;color:#78350F;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:9px 12px}
 .imp-confirm b{color:#78350F}
 
+/* ── 홈택스 발급목록 원본 모드 (.imp-ht-*) ── */
+.imp-ht-banner{border-radius:12px;padding:12px 14px;margin:0 0 10px;background:#ECFDF5;border:1.5px solid #A7F3D0;color:#065F46}
+.imp-ht-banner .t{font-size:13.5px;font-weight:800;line-height:1.45;overflow-wrap:anywhere}
+.imp-ht-banner .sub{font-size:12px;font-weight:600;color:#047857;line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.imp-ht-banner .warn{font-size:12px;font-weight:700;color:#92400E;line-height:1.45;margin-top:5px;overflow-wrap:anywhere}
+.imp-ht-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.imp-ht-file{display:flex;align-items:center;gap:10px;border:1px solid #DCE4EC;background:#F8FAFC;border-radius:11px;padding:8px 10px;min-width:0}
+.imp-ht-file.bad{border-color:#FECDD3;background:#FFF1F2}
+.imp-ht-file .imp-file-ic{width:34px;height:34px;font-size:9px}
+.imp-ht-file-t{flex:1;min-width:0}
+.imp-ht-file-t b{display:block;font-size:12.5px;font-weight:800;color:#16232F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-ht-file-t span{display:block;font-size:11px;font-weight:600;color:#64748B;margin-top:2px;line-height:1.35;overflow-wrap:anywhere}
+.imp-ht-dir{display:inline-flex;align-items:center;min-height:20px;padding:0 6px;border-radius:5px;font-style:normal;font-size:10.5px;font-weight:800;white-space:nowrap;flex:0 0 auto}
+.imp-ht-dir.sales{background:#DBEAFE;color:#1E40AF}
+.imp-ht-dir.purchase{background:#FCE7F3;color:#9D174D}
+.imp-ht-fileacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.imp-ht-split{font-size:11.5px;font-weight:700;color:#2B4257;line-height:1.4;flex:1 1 200px;min-width:0}
+.imp-ht-fileacts .imp-file-btn{margin-left:auto}
+.imp-ht-fileacts .imp-ht-split + .imp-file-btn{margin-left:0}
+.imp-ht-dirnote{font-size:11.5px;font-weight:600;color:#64748B;line-height:1.45;margin:0 0 12px;overflow-wrap:anywhere}
+.imp-ht-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;margin-bottom:12px}
+.imp-ht-map{min-width:0}
+.imp-ht-map .lb{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:#334155;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-ht-map .lb em{font-style:normal;font-size:9.5px;font-weight:800;color:#fff;background:#2B4257;border-radius:4px;padding:1px 4px}
+.imp-ht-map .lb em.opt{background:#E2E8F0;color:#64748B}
+.imp-ht-map .val{min-height:44px;display:flex;align-items:center;border:1px solid #D5E0EA;background:#F0F5F9;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:800;color:#1E3A52;line-height:1.35;overflow-wrap:anywhere}
+.imp-ht-map.missing .val{border-color:#CBD5E1;background:#F8FAFC;font-weight:700;color:#94A3B8;font-size:11.5px}
+.imp-ht-merge{border:1px solid #D5E0EA;background:#F4F8FB;border-radius:11px;margin-bottom:12px;overflow:hidden}
+.imp-ht-merge>button{width:100%;min-height:44px;display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;border:0;background:transparent;padding:8px 12px;text-align:left;cursor:pointer;font-family:inherit}
+.imp-ht-merge>button b{font-size:12.5px;font-weight:800;color:#1E3A52}
+.imp-ht-merge>button span{font-size:11px;font-weight:600;color:#64748B;flex:1 1 200px;min-width:0;line-height:1.4}
+.imp-ht-merge>button em{margin-left:auto;font-style:normal;font-size:11.5px;font-weight:800;color:#2B4257;white-space:nowrap}
+.imp-ht-merge-b{padding:2px 12px 10px;border-top:1px dashed #D5E0EA;display:flex;flex-direction:column;gap:8px}
+.imp-ht-merge-i b{display:block;font-size:12px;font-weight:800;color:#16232F;line-height:1.4}
+.imp-ht-merge-i b small{font-size:11px;font-weight:700;color:#64748B;margin-left:4px}
+.imp-ht-merge-i span{display:block;font-size:11px;font-weight:600;color:#475569;line-height:1.45;margin-top:1px;overflow-wrap:anywhere}
+.imp-ht-count{align-self:center;display:inline-flex;align-items:center;min-height:32px;padding:0 10px;border-radius:8px;background:#E7EEF4;border:1px solid #CBD5E1;font-size:11.5px;font-weight:800;color:#2B4257;white-space:nowrap}
+.imp-ht-owrow{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin:10px 0 4px;padding:9px 12px;border:1px solid #DCE4EC;border-radius:12px;background:#FAFBFD}
+.imp-ht-owrow .lb{flex:1 1 220px;min-width:0}
+.imp-ht-owrow .lb b{display:block;font-size:11.5px;font-weight:800;color:#334155}
+.imp-ht-owrow .lb span{display:block;font-size:11px;font-weight:600;color:#64748B;margin-top:2px;line-height:1.4}
+.imp-ht-seg{display:flex;height:44px;border-radius:10px;border:1px solid #CBD5E1;background:#E7EEF4;padding:0;gap:0;flex:0 0 auto;max-width:100%;overflow:hidden}
+.imp-ht-seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border:0;border-radius:0;background:transparent;font-size:12px;font-weight:800;color:#475569;white-space:nowrap;cursor:pointer;font-family:inherit}
+.imp-ht-seg button.on{background:#2B4257;color:#fff;box-shadow:0 1px 3px rgba(15,23,42,.2)}
+.imp-ht-warn{border:1px solid #FDE68A;background:#FFFBEB;border-radius:9px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;font-weight:600;color:#78350F;line-height:1.5;overflow-wrap:anywhere}
+.imp-ht-warn b{font-weight:800;color:#78350F}
+.imp-ht-idrow{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-top:6px}
+.imp-ht-idinput{height:44px;flex:1 1 180px;min-width:0;border-radius:9px;border:1.5px solid #D9A441;background:#fff;padding:0 10px;font-size:13px;font-weight:800;color:#0F172A;font-family:inherit;font-variant-numeric:tabular-nums}
+.imp-ht-idinput.bad{border-color:#E11D48}
+.imp-ht-idhint{font-size:10.5px;font-weight:700;color:#92400E;white-space:nowrap}
+.imp-ht-iderr{flex:1 0 100%;font-size:11px;font-weight:700;color:#9F1239;margin-top:2px}
+.imp-ht-heldnote{color:#92400E;font-weight:700}
+.imp-ex.ht b{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.imp-ex.ht span{white-space:normal;overflow-wrap:anywhere;line-height:1.45;margin-top:2px}
+.imp-ex.ht .imp-ht-agg{color:#334155;font-weight:700}
+.imp-ex.ht .imp-ht-dir{display:inline-flex;vertical-align:middle;margin-left:2px}
+.imp-save.hold{background:#FEF3C7;color:#92400E}
+
 /* ── ② 월보수료 홈택스 일괄 작성 (.mf-*) ── */
 .mf-ctl{display:grid;grid-template-columns:1.1fr 1.25fr 1.05fr 0.9fr;gap:8px 10px;margin-bottom:10px}
 .mf-f{min-width:0}
@@ -4083,6 +4141,7 @@ tr.lf-sel td{background:#F1F5F9 !important}
   .lf-adm-t2{white-space:normal}
   .lf-mo-sheet{max-width:620px}
   .imp-map{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .imp-ht-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mf-ctl{grid-template-columns:1fr 1fr}
   .mf-opts{grid-template-columns:1fr}
   .mf-col-period,.mf-col-vat{display:none}
@@ -4108,6 +4167,13 @@ tr.lf-sel td{background:#F1F5F9 !important}
   .lf-mo-btn{width:100%}
   .lf-mo-note{flex:1 1 100%}
   .imp-map{grid-template-columns:1fr}
+  .imp-ht-files{grid-template-columns:1fr}
+  .imp-ht-summary{grid-template-columns:1fr}
+  .imp-ht-seg{width:100%}
+  .imp-ht-seg button{flex:1;min-height:44px;padding:0 8px}
+  .imp-ht-fileacts .imp-ht-split{flex:1 1 100%}
+  .imp-ht-fileacts .imp-file-btn{flex:1 1 0;margin-left:0;min-width:44px}
+  .imp-ht-fileacts .imp-file-btn{margin-left:0;flex:1 1 0}
   .imp-file-btn{flex:1 1 100%}
   .imp-tblwrap{display:none}
   .imp-cards{display:block}

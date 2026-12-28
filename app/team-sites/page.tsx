@@ -2388,6 +2388,8 @@ export default function TeamSitesPage() {
           allowed={isAdminUser}
           companyId={userInfo.companyId}
           userId={userInfo.uid}
+          companyBizNo={company?.biz_no || ''}
+          companyName={company?.company_name || ''}
           teams={teams}
           defaultTeam={selectedTeam === '전체' ? '' : selectedTeam}
           sites={sites}

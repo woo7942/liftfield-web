@@ -14,6 +14,13 @@
 //      사용자가 명시적으로 '기존 현장 연결' 또는 '신규 현장으로 등록'을 고른 행만 저장한다
 // ─────────────────────────────────────────────────────────────────────────
 import * as XLSX from 'xlsx';
+import {
+  ConsolidatedClient,
+  HometaxDirection,
+  HometaxParseResult,
+  TaxIdKind,
+  consolidatedToRawRow,
+} from './hometax-issued-list';
 
 export type ClientFieldKey =
   | 'name'
@@ -232,6 +239,37 @@ export interface ParsedSheet {
   /** 헤더 아래 데이터 행 (원본 문자열) */
   dataRows: string[][];
   rawRowCount: number;
+  /** 'hometax-issued' = 홈택스 발급목록 원본 모드 (중복 통합·가림 주민번호 규칙 적용) */
+  source?: 'generic' | 'hometax-issued';
+  hometax?: HometaxParseResult;
+}
+
+/** 홈택스 발급목록 모드 — 통합 거래처 1곳에 대한 부가 정보 */
+export interface HometaxRowMeta {
+  direction: HometaxDirection;
+  /** 세금계산서 장 수(고유 승인번호 수) */
+  invoiceCount: number;
+  /** 원본 행 수(품목 여러 줄 포함) */
+  sourceRowCount: number;
+  firstDate: string;
+  lastDate: string;
+  supplyTotal: number;
+  vatTotal: number;
+  totalAmount: number;
+  items: string[];
+  idKind: TaxIdKind;
+  idDisplay: string;
+  idVisible: string;
+  idMasked: boolean;
+  /** true면 biz_no 저장 가능 (가림 번호 입력 완료 또는 기존 13자리와 앞자리 일치) */
+  idResolved: boolean;
+  /** 기존 현장에 13자리 전체 번호가 이미 있고 앞자리가 같아 그대로 둔 경우 */
+  idMatchedExisting: boolean;
+  branchNo: string;
+  emailFilledFrom: string | null;
+  sourceRows: string[];
+  /** 같은 현장에 이미 다른 거래처가 매칭돼 '확인 필요'가 된 행 */
+  sameSiteConflict?: boolean;
 }
 
 /** 파일(ArrayBuffer)에서 첫 시트를 읽는다. 브라우저 안에서만 처리. */
@@ -377,13 +415,14 @@ export interface SiteMatchTarget {
   elevatorNos?: string[] | null;
 }
 
-export type MatchBy = 'elevator' | 'name' | 'address' | 'bizNo';
+export type MatchBy = 'elevator' | 'name' | 'address' | 'bizNo' | 'maskedBizNo';
 
 export const MATCH_BY_LABEL: Record<MatchBy, string> = {
   elevator: '승강기번호 일치',
   name: '현장명 일치',
   address: '주소 일치',
   bizNo: '사업자번호 일치',
+  maskedBizNo: '사업자번호 일치(가림 앞자리+대표자)',
 };
 
 export interface SiteCandidate {
@@ -565,6 +604,8 @@ export interface ImportRow {
   overwrite: boolean;
   /** 기존 현장 연결 시 대상 id (자동 매칭이면 siteId) */
   linkSiteId: string | null;
+  /** 홈택스 발급목록 원본 모드에서만 — 통합 건수·최근일·가림 주민번호 등 */
+  hometax?: HometaxRowMeta;
 }
 
 export const STATUS_LABEL: Record<ImportStatus, string> = {
@@ -581,8 +622,134 @@ function siteSubOf(site: SiteMatchTarget | undefined): string {
   return bits.join(' · ');
 }
 
+/** 홈택스 발급목록 결과 → ParsedSheet 호환 래퍼 */
+export function buildHometaxSheet(result: HometaxParseResult, fileName: string): ParsedSheet {
+  return {
+    fileName,
+    sheetName: '세금계산서',
+    headerRow: 0,
+    headerRowNumber: 0,
+    columns: [],
+    mapping: {},
+    dataRows: [],
+    rawRowCount: result.stats.rawRows,
+    source: 'hometax-issued',
+    hometax: result,
+  };
+}
+
+function hometaxMetaOf(
+  c: ConsolidatedClient,
+  o: { idResolved: boolean; idMatchedExisting: boolean; sameSiteConflict?: boolean },
+): HometaxRowMeta {
+  return {
+    direction: c.direction,
+    invoiceCount: c.invoices,
+    sourceRowCount: c.sourceRowCount,
+    firstDate: c.firstDate,
+    lastDate: c.lastDate,
+    supplyTotal: c.supplyTotal,
+    vatTotal: c.vatTotal,
+    totalAmount: c.totalAmount,
+    items: c.items,
+    idKind: c.taxKind,
+    idDisplay: c.idDisplay,
+    idVisible: c.idVisible,
+    idMasked: c.idMasked,
+    idResolved: o.idResolved,
+    idMatchedExisting: o.idMatchedExisting,
+    branchNo: c.branchNo,
+    emailFilledFrom: c.emailFilledFrom,
+    sourceRows: c.sourceRows,
+    sameSiteConflict: !!o.sameSiteConflict,
+  };
+}
+
+/** 기존 현장 biz_no(13자리)가 가림 번호의 보이는 앞자리와 같은지 */
+function existingResidentMatches(site: SiteMatchTarget, visible: string): boolean {
+  const d = normalizeBizNoDigits(site.bizNo);
+  return d.length === 13 && !!visible && d.startsWith(visible);
+}
+
+/** 가림 주민번호 거래처 — 앞 7자리 + 대표자명으로 기존 13자리 현장을 찾는다 */
+function matchMaskedResident(c: ConsolidatedClient, sites: SiteMatchTarget[]): SiteMatchTarget | null {
+  if (!c.idMasked || !c.idVisible || !c.ceo) return null;
+  const ceoNorm = cmpNorm(c.ceo);
+  const hits = sites.filter((s) => {
+    const d = normalizeBizNoDigits(s.bizNo);
+    return d.length === 13 && d.startsWith(c.idVisible) && cmpNorm(s.bizCeo) === ceoNorm;
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** 홈택스 발급목록 모드 행 분류 — 중복 패스 없음(이미 통합) + 같은 현장 충돌·가림 주민번호 규칙 */
+function classifyHometaxRows(result: HometaxParseResult, sites: SiteMatchTarget[]): ImportRow[] {
+  const out: ImportRow[] = [];
+  const usedSiteIds = new Map<string, string>();
+  result.clients.forEach((c, i) => {
+    const rowNo = i + 1;
+    const values: ClientRawRow = { ...consolidatedToRawRow(c) };
+    const idMasked = c.taxKind === 'personMasked';
+
+    let hit = matchRowToSites(values, sites);
+    if ((!hit.site || !hit.matchBy) && idMasked) {
+      const ms = matchMaskedResident(c, sites);
+      if (ms) hit = { matchBy: 'maskedBizNo', site: ms, candidates: [] };
+    }
+
+    if (hit.site && hit.matchBy) {
+      const site = hit.site;
+      const prefixMatch = idMasked && existingResidentMatches(site, c.idVisible);
+      const prior = usedSiteIds.get(site.id);
+      if (prior) {
+        // 규칙 A — 같은 현장에 이미 다른 거래처가 매칭됨 → 확인 필요 (후보 1순위 ★)
+        const cand = toCandidate(site, 1, '같은 현장에 이미 다른 거래처가 매칭됨');
+        const extra = findSimilarSites(values, sites).filter((x) => x.siteId !== site.id);
+        out.push({
+          rowNo, values, status: 'check', siteId: null, siteName: '', siteSub: '',
+          fills: [], diffs: [], sameCount: 0, candidates: [cand, ...extra].slice(0, 3),
+          choice: 'skip', overwrite: false, linkSiteId: null,
+          hometax: hometaxMetaOf(c, {
+            idResolved: !idMasked || prefixMatch,
+            idMatchedExisting: prefixMatch,
+            sameSiteConflict: true,
+          }),
+        });
+        return;
+      }
+
+      // 가림 주민번호: 기존 13자리 번호가 이미 있고 앞자리가 같으면 그대로 두고(same) 입력 불필요
+      const idResolved = !idMasked || prefixMatch;
+      const { fills, diffs, sameCount } = diffAgainstSite(values, site);
+      const status: ImportStatus = diffs.length > 0 ? 'diff' : 'matched';
+      out.push({
+        rowNo, values, status, matchBy: hit.matchBy,
+        siteId: site.id, siteName: site.name, siteSub: siteSubOf(site),
+        fills, diffs, sameCount: sameCount + (prefixMatch ? 1 : 0), candidates: [],
+        choice: 'link', overwrite: false, linkSiteId: site.id,
+        hometax: hometaxMetaOf(c, { idResolved, idMatchedExisting: prefixMatch }),
+      });
+      usedSiteIds.set(site.id, c.name);
+      return;
+    }
+
+    const candidates = hit.candidates || [];
+    out.push({
+      rowNo, values, status: candidates.length > 0 ? 'check' : 'unmatched',
+      siteId: null, siteName: '', siteSub: '',
+      fills: [], diffs: [], sameCount: 0, candidates,
+      choice: 'skip', overwrite: false, linkSiteId: null,
+      hometax: hometaxMetaOf(c, { idResolved: !idMasked, idMatchedExisting: false }),
+    });
+  });
+  return out;
+}
+
 /** 파싱한 시트 → 행 분류 (파일 내 중복 → 매칭 → 4분류) */
 export function classifyImportRows(sheet: ParsedSheet, sites: SiteMatchTarget[]): ImportRow[] {
+  if (sheet.source === 'hometax-issued' && sheet.hometax) {
+    return classifyHometaxRows(sheet.hometax, sites);
+  }
   const seenName = new Map<string, number>();
   const seenBiz = new Map<string, number>();
   const seenElev = new Map<string, number>();
@@ -651,6 +818,9 @@ export interface RowSavePlan {
 
 export function planRowSave(row: ImportRow): RowSavePlan | null {
   if (row.status === 'duplicate' || row.choice === 'duplicate') return null;
+  // 가림 주민번호 거래처는 13자리 전체 번호를 입력(또는 기존 번호 앞자리 일치)하기 전까지 저장 보류
+  //  — 7자리 번호(7208281)가 biz_no에 저장되는 사고를 막는다 · 신규 등록 포함 잠금
+  if (row.hometax?.idMasked && !row.hometax.idResolved) return null;
   if (row.status === 'check' || row.status === 'unmatched') {
     if (row.choice === 'skip') return null;
     if (row.choice === 'new') {
@@ -717,6 +887,23 @@ export function buildImportPlan(rows: ImportRow[]): ImportPlan {
 /** 연결 현장을 바꿨을 때 행의 fills/diffs 를 다시 계산한 사본 — 원래 분류(확인 필요/못 찾음)는 유지 */
 export function linkRowToSite(row: ImportRow, site: SiteMatchTarget): ImportRow {
   const { fills, diffs, sameCount } = diffAgainstSite(row.values, site);
+  let hometax = row.hometax;
+  let sameAdj = sameCount;
+  if (hometax) {
+    if (hometax.idMasked) {
+      const matched = existingResidentMatches(site, hometax.idVisible);
+      const wasResolved = hometax.idResolved;
+      hometax = {
+        ...hometax,
+        idResolved: wasResolved || matched,
+        idMatchedExisting: matched,
+        sameSiteConflict: false,
+      };
+      if (matched && !wasResolved) sameAdj += 1;
+    } else {
+      hometax = { ...hometax, sameSiteConflict: false };
+    }
+  }
   return {
     ...row,
     matchBy: undefined, // 수동 연결
@@ -725,10 +912,11 @@ export function linkRowToSite(row: ImportRow, site: SiteMatchTarget): ImportRow 
     siteSub: siteSubOf(site),
     fills,
     diffs,
-    sameCount,
+    sameCount: sameAdj,
     choice: 'link',
     overwrite: false,
     linkSiteId: site.id,
+    hometax,
   };
 }
 
@@ -751,6 +939,8 @@ export function skipRow(row: ImportRow): ImportRow {
 
 /** 확인 필요/못 찾음 행을 '신규 현장으로 등록'으로 표시한 사본 */
 export function markRowNew(row: ImportRow): ImportRow {
+  // 가림 주민번호는 13자리를 입력하기 전까지 신규 현장 등록 불가
+  if (row.hometax?.idMasked && !row.hometax.idResolved) return row;
   return {
     ...row,
     choice: 'new',
@@ -763,6 +953,59 @@ export function markRowNew(row: ImportRow): ImportRow {
     diffs: [],
     sameCount: 0,
   };
+}
+
+/** 가림 주민번호 13자리 입력 검증 */
+export function validateMaskedId(row: ImportRow, input: string): { ok: boolean; digits: string; error: string } {
+  const d = normalizeBizNoDigits(input);
+  if (!d) return { ok: false, digits: '', error: '' };
+  if (d.length !== 13) return { ok: false, digits: d, error: `13자리 중 ${d.length}자리 입력됨` };
+  const vis = row.hometax?.idVisible || '';
+  if (vis && !d.startsWith(vis)) {
+    return { ok: false, digits: d, error: `앞자리가 엑셀의 가림 번호(${vis}…)와 달라요` };
+  }
+  return { ok: true, digits: d, error: '' };
+}
+
+/**
+ * 가림 주민번호 행에 13자리를 입력했을 때 — values.bizNo 반영 + 연결 현장이 있으면 fills/diffs 재계산.
+ * 13자리가 아니거나 앞자리가 다르면 원본 행을 그대로 돌려준다.
+ */
+export function resolveMaskedId(row: ImportRow, digits: string, site?: SiteMatchTarget): ImportRow {
+  if (!row.hometax) return row;
+  const v = validateMaskedId(row, digits);
+  if (!v.ok) return row;
+  const values: ClientRawRow = { ...row.values, bizNo: v.digits };
+  let fills = row.fills;
+  let diffs = row.diffs;
+  let sameCount = row.sameCount;
+  let status = row.status;
+  if (site && (row.status === 'matched' || row.status === 'diff' || row.choice === 'link')) {
+    const res = diffAgainstSite(values, site);
+    fills = res.fills;
+    diffs = res.diffs;
+    sameCount = res.sameCount;
+    status = diffs.length > 0 ? 'diff' : 'matched';
+  }
+  return {
+    ...row,
+    values,
+    fills,
+    diffs,
+    sameCount,
+    status,
+    hometax: { ...row.hometax, idResolved: true, idMatchedExisting: false },
+  };
+}
+
+/** 전역 '최신 정보로 덮어쓰기' 세그먼트 — 기존 값 다름이 있는 행의 overwrite 를 일괄 ON/OFF */
+export function applyHometaxOverwriteAll(rows: ImportRow[], on: boolean): ImportRow[] {
+  return rows.map((r) => {
+    if ((r.status === 'matched' || r.status === 'diff') && r.diffs.length > 0) {
+      return { ...r, overwrite: on };
+    }
+    return r;
+  });
 }
 
 /** 행에 반영될 필드 수 (화면 표시용) */
