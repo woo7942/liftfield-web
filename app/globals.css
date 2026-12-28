@@ -4027,10 +4027,8 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .imp-ht-dir{display:inline-flex;align-items:center;min-height:20px;padding:0 6px;border-radius:5px;font-style:normal;font-size:10.5px;font-weight:800;white-space:nowrap;flex:0 0 auto}
 .imp-ht-dir.sales{background:#DBEAFE;color:#1E40AF}
 .imp-ht-dir.purchase{background:#FCE7F3;color:#9D174D}
-.imp-ht-fileacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.imp-ht-split{font-size:11.5px;font-weight:700;color:#2B4257;line-height:1.4;flex:1 1 200px;min-width:0}
-.imp-ht-fileacts .imp-file-btn{margin-left:auto}
-.imp-ht-fileacts .imp-ht-split + .imp-file-btn{margin-left:0}
+.imp-ht-fileacts{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.imp-ht-split{font-size:11.5px;font-weight:700;color:#2B4257;line-height:1.4;flex:1 1 200px;min-width:0;margin-right:auto}
 .imp-ht-dirnote{font-size:11.5px;font-weight:600;color:#64748B;line-height:1.45;margin:0 0 12px;overflow-wrap:anywhere}
 .imp-ht-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;margin-bottom:12px}
 .imp-ht-map{min-width:0}
@@ -4068,7 +4066,7 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .imp-ex.ht span{white-space:normal;overflow-wrap:anywhere;line-height:1.45;margin-top:2px}
 .imp-ex.ht .imp-ht-agg{color:#334155;font-weight:700}
 .imp-ex.ht .imp-ht-dir{display:inline-flex;vertical-align:middle;margin-left:2px}
-.imp-save.hold{background:#FEF3C7;color:#92400E}
+.imp-save.hold{background:#FEF3C7;color:#92400E;white-space:normal;line-height:1.3;padding:4px 8px;text-align:left}
 
 /* ── ② 월보수료 홈택스 일괄 작성 (.mf-*) ── */
 .mf-ctl{display:grid;grid-template-columns:1.1fr 1.25fr 1.05fr 0.9fr;gap:8px 10px;margin-bottom:10px}
