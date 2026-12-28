@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useRef, useMemo } from 'react';
 
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiClient';
 import { C, Icon, pick } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
@@ -321,7 +322,8 @@ export default function FaultPage() {
     const userIds = recipients.map((u) => u.id).filter(Boolean);
     if (userIds.length === 0) return;
     try {
-      await fetch('/api/push/send', {
+      // apiFetch: 현재 로그인 세션의 access_token 을 Authorization: Bearer 로 실어 보낸다.
+      await apiFetch('/api/push/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

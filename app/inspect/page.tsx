@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiClient';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import SearchBar from '@/components/ui/SearchBar';
@@ -582,7 +583,8 @@ export default function InspectPage() {
       }
 
       // ── 서버 API 라우트 경유 호출 (기존 직접 fetch → /api/inspect) ──
-      const histRes = await fetch(`/api/inspect?type=history&elevator_no=${elev.elevatorNo}`);
+      // apiFetch 가 로그인 세션의 access_token 을 Authorization: Bearer 로 실어 보낸다.
+      const histRes = await apiFetch(`/api/inspect?type=history&elevator_no=${elev.elevatorNo}`);
       const histText = await histRes.text();
       const histErr = readApiError(histRes, histText);
       if (histErr) throw new Error(histErr);
@@ -602,7 +604,7 @@ export default function InspectPage() {
 
       const allFails: any[] = [];
       for (const h of histData.filter((h) => h.failCd)) {
-        const failRes = await fetch(`/api/inspect?type=fail&fail_cd=${h.failCd}`);
+        const failRes = await apiFetch(`/api/inspect?type=fail&fail_cd=${h.failCd}`);
         const failText = await failRes.text();
         // 지적사항 조회가 HTTP/XML 오류면 빈 목록으로 덮어쓰지 않고 오류로 처리
         const failErr = readApiError(failRes, failText);
@@ -727,7 +729,7 @@ export default function InspectPage() {
     if (!elev.elevatorNo) return null;
     try {
       // ── 서버 API 라우트 경유 호출 ──
-      const histRes = await fetch(`/api/inspect?type=history&elevator_no=${elev.elevatorNo}`);
+      const histRes = await apiFetch(`/api/inspect?type=history&elevator_no=${elev.elevatorNo}`);
       const histText = await histRes.text();
       // HTTP/JSON/XML 오류 응답을 XML로 파싱해 '이력 없음'으로 오인하지 않도록 먼저 확인
       const histErr = readApiError(histRes, histText);
@@ -753,7 +755,7 @@ export default function InspectPage() {
 
       const allFails: any[] = [];
       for (const h of histData.filter((h) => h.failCd)) {
-        const failRes = await fetch(`/api/inspect?type=fail&fail_cd=${h.failCd}`);
+        const failRes = await apiFetch(`/api/inspect?type=fail&fail_cd=${h.failCd}`);
         const failText = await failRes.text();
         const failErr = readApiError(failRes, failText);
         if (failErr) {

@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/api-auth';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
 
 const BASE_URL = 'https://apis.data.go.kr/B553664/ElevatorInspectsafeService';
 
 export async function GET(req: NextRequest) {
+  // 로그인 세션 검증 — 무토큰·만료 토큰은 401 (ELEVATOR_API_KEY 사용 방식은 그대로)
+  const auth = await requireApiUser(req);
+  if (!auth.ok) return auth.response;
+
   const SERVICE_KEY = process.env.ELEVATOR_API_KEY;
 
   if (!SERVICE_KEY) {

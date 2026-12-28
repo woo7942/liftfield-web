@@ -28,6 +28,7 @@ export default function MembersPage() {
   const [editTeam, setEditTeam] = useState('');
   const [editAnnualLeave, setEditAnnualLeave] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const canEdit = userInfo?.role === 'admin' || userInfo?.super_admin === true;
 
@@ -99,6 +100,7 @@ export default function MembersPage() {
   async function handleSaveMember() {
     if (!selectedMember) return;
     setSaving(true);
+    setSaveError('');
     try {
       const { error } = await supabase
         .from('users')
@@ -113,8 +115,19 @@ export default function MembersPage() {
           : m
       ));
       setShowMemberModal(false);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      // 저장 실패를 조용히 삼키지 않고 실제 오류를 사용자에게 보여 준다.
+      console.error('직원 정보 저장 실패:', e);
+      const msg = String(e?.message || e || '알 수 없는 오류');
+      const code = String(e?.code || '');
+      const missingAnnualColumn =
+        code === '42703' ||
+        (/annual_leave/i.test(msg) && /(does not exist|존재하지|없는 컬럼|column)/i.test(msg));
+      setSaveError(
+        missingAnnualColumn
+          ? `연차 일수 저장에 실패했어요.\nusers 테이블에 annual_leave 컬럼이 아직 없습니다.\n관리자가 Supabase SQL Editor에서 supabase/migration_annual_leave.sql 을 실행한 뒤 다시 저장해 주세요.\n(상세 오류: ${msg})`
+          : `저장에 실패했어요: ${msg}`
+      );
     } finally {
       setSaving(false);
     }
@@ -202,6 +215,7 @@ export default function MembersPage() {
                           setEditRole(member.role);
                           setEditTeam(member.team);
                           setEditAnnualLeave(member.annual_leave ?? 15);
+                          setSaveError('');
                           setShowMemberModal(true);
                         }} className="text-xs bg-blue-50 text-blue-600 px-3 py-1 rounded-lg hover:bg-blue-100">
                           수정
@@ -222,7 +236,7 @@ export default function MembersPage() {
           <div className="bg-white rounded-2xl w-full max-w-sm p-5">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-bold text-lg">{selectedMember.name}</h2>
-              <button onClick={() => setShowMemberModal(false)} className="text-gray-400 text-xl">✕</button>
+              <button onClick={() => { setShowMemberModal(false); setSaveError(''); }} className="text-gray-400 text-xl">✕</button>
             </div>
             <div className="space-y-3">
               <div>
@@ -247,6 +261,11 @@ export default function MembersPage() {
                   className="w-full border rounded-xl px-3 py-2 text-sm" />
               </div>
             </div>
+            {saveError && (
+              <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 whitespace-pre-line">
+                {saveError}
+              </div>
+            )}
             <div className="flex gap-2 mt-4">
               <button onClick={() => handleDeleteMember(selectedMember.id)}
                 className="flex-1 py-2 border border-red-300 text-red-500 rounded-xl text-sm">삭제</button>
