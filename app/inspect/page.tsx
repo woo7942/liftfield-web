@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiClient';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageTitleLogo from '@/components/PageTitleLogo';
 import SearchBar from '@/components/ui/SearchBar';
 import { LF } from '@/lib/ui-tokens';
 import { loadPendingDefects } from '@/lib/pendingDefects';
@@ -1435,8 +1436,11 @@ function InspectPageInner() {
               <div style={{ fontSize: 11.5, color: LF.muted, fontWeight: 600 }}>
                 {selectedSite ? '검사 지적사항' : '안전검사 · 지적사항'}
               </div>
-              <div style={{ fontSize: 17, fontWeight: 800, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {selectedSite ? siteName : '검사 관리'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
+              <div className="lf-ptl-row" style={{ gap: 7 }}>
+                <PageTitleLogo size={22} />
+                <div style={{ fontSize: 17, fontWeight: 800, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
+                  {selectedSite ? siteName : '검사 관리'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
+                </div>
               </div>
             </div>
             {!selectedSite && (

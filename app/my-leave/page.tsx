@@ -17,6 +17,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
+import PageTitleLogo from '@/components/PageTitleLogo';
 import {
   calcLeaveDays,
   excludedLabel,
@@ -486,7 +487,10 @@ export default function MyLeavePage() {
         <div className="lm-headin">
           <div style={{ minWidth: 0 }}>
             <div className="lm-eyebrow">{me?.name || ''}{me?.team ? ` · ${me.team}` : ''}</div>
-            <div className="lm-h1">휴가 신청</div>
+            <div className="lm-h1row">
+              <PageTitleLogo size={22} />
+              <div className="lm-h1">휴가 신청</div>
+            </div>
           </div>
         </div>
       </header>

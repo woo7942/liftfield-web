@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 interface UserDoc {
   id: string;
@@ -221,7 +222,7 @@ export default function AdminCompaniesPage() {
           <div className="flex items-center gap-3">
             <button onClick={() => router.push('/admin')} className="text-gray-400 hover:text-gray-600 text-sm">← 관리자 홈</button>
             <span className="text-gray-300">|</span>
-            <h1 className="text-lg font-black text-gray-800">🏢 회사 관리 대시보드</h1>
+            <h1 className="text-lg font-black text-gray-800 flex items-center gap-2"><PageTitleLogo size={22} />회사 관리 대시보드</h1>
           </div>
           <button onClick={() => supabase.auth.signOut().then(() => router.push('/login'))} className="text-sm text-gray-400 hover:text-gray-600">로그아웃</button>
         </div>

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
+import PageTitleLogo from '@/components/PageTitleLogo';
 import { accountTypeOf } from '@/lib/account';
 
 interface Member {
@@ -158,7 +159,7 @@ export default function MembersPage() {
       <header className="bg-white border-b px-4 py-3 flex items-center justify-between sticky top-0 z-10">
         <div className="flex items-center gap-2">
           <button onClick={() => router.push('/dashboard')} className="text-gray-500 hover:text-gray-700 text-lg">←</button>
-          <h1 className="font-bold text-lg">👥 직원 관리</h1>
+          <h1 className="font-bold text-lg flex items-center gap-2"><PageTitleLogo size={22} />직원 관리</h1>
         </div>
       </header>
 

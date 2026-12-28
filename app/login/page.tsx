@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { completeOnboarding } from '@/lib/onboarding';
 import { checkTenantGate } from '@/lib/tenantGate';
 import { accountTypeOf } from '@/lib/account';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 function LoginContent() {
   const router = useRouter();
@@ -126,8 +127,10 @@ function LoginContent() {
       <div className="lf-su-card">
 
         <div className="lf-su-head">
-          <div className="lf-su-logo" aria-hidden>🛗</div>
-          <h1 className="lf-su-title lf-su-title--brand">LiftField</h1>
+          <div className="lf-su-titlerow">
+            <PageTitleLogo size={30} />
+            <h1 className="lf-su-title lf-su-title--brand">LiftField</h1>
+          </div>
           <p className="lf-su-sub">엘리베이터 관리 시스템</p>
         </div>
 

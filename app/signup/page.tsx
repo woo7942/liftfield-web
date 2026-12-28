@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { completeOnboarding } from '@/lib/onboarding';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 interface InvitePreview {
   companyDisplayName: string;
@@ -180,8 +181,10 @@ function SignupContent() {
       <div className="lf-su-card">
 
         <div className="lf-su-head">
-          <div className="lf-su-logo" aria-hidden>🛗</div>
-          <h1 className="lf-su-title">LiftField 회원가입</h1>
+          <div className="lf-su-titlerow">
+            <PageTitleLogo size={30} />
+            <h1 className="lf-su-title">LiftField 회원가입</h1>
+          </div>
           <p className="lf-su-sub">
             {isInvite
               ? '초대받은 팀에 합류해요'

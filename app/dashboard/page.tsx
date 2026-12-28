@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import ExamAlertBanner from '@/components/ExamAlertBanner';
+import PageTitleLogo from '@/components/PageTitleLogo';
 import { fetchUserProfile } from '@/lib/account';
 import { loadPendingDefects, type PendingDefect } from '@/lib/pendingDefects';
 
@@ -298,9 +299,12 @@ export default function OpsHomePage() {
         <div className="d2-body">
           {/* 상단 헤더 + 팀 전환 */}
           <header className="d2-top">
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div className="d2-co">{me.companyName || '운영'}</div>
-              <div className="d2-page">홈</div>
+              <div className="d2-titlerow">
+                <PageTitleLogo size={22} />
+                <div className="d2-page">홈</div>
+              </div>
             </div>
             <div className="d2-switch" role="tablist" aria-label="팀 전환">
               {['전체', ...teamList].map(t => {

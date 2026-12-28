@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 export default function SetupPage() {
   const router = useRouter();
@@ -122,8 +123,10 @@ export default function SetupPage() {
 
         {/* 헤더 */}
         <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-8 text-white text-center">
-          <div className="text-5xl mb-3">🏢</div>
-          <h1 className="text-2xl font-black mb-1">회사 설정</h1>
+          <div className="lf-setup-title" style={{ marginBottom: 4 }}>
+            <PageTitleLogo size={32} />
+            <h1 className="text-2xl font-black">회사 설정</h1>
+          </div>
           <p className="text-blue-100 text-sm">
             {userName}님, 환영해요!<br />
             회사명을 입력하면 바로 시작할 수 있어요.

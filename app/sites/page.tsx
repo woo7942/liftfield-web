@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import * as XLSX from 'xlsx';
 import { invalidateSitesCache } from '@/lib/sitesCache';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -537,7 +538,7 @@ export default function SitesPage() {
       <header className="bg-white border-b px-4 py-3 flex items-center justify-between sticky top-0 z-10">
         <div className="flex items-center gap-2">
           <button onClick={() => router.push('/')} className="text-gray-500 hover:text-gray-700 text-lg">←</button>
-          <h1 className="font-bold text-lg">📋 계약 현장</h1>
+          <h1 className="font-bold text-lg flex items-center gap-2"><PageTitleLogo size={22} />계약 현장</h1>
           <span className="text-sm text-gray-400">({filteredSites.length}개)</span>
         </div>
         {canEdit && (

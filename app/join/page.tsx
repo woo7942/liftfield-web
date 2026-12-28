@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { fetchUserProfile, type AccountType } from '@/lib/account';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 interface UserInfo {
   uid: string;
@@ -313,8 +314,10 @@ function JoinContent() {
 
         {/* 로고 */}
         <div className="lf-su-head">
-          <div className="lf-su-logo" aria-hidden>🛗</div>
-          <h1 className="lf-su-title">회사 초대코드 합류</h1>
+          <div className="lf-su-titlerow">
+            <PageTitleLogo size={30} />
+            <h1 className="lf-su-title">회사 초대코드 합류</h1>
+          </div>
           <p className="lf-su-sub">관리자에게 받은 초대코드를 입력하세요</p>
         </div>
 

@@ -4,6 +4,7 @@ import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -39,8 +40,10 @@ export default function ForgotPasswordPage() {
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-lg w-full max-w-md p-8">
         <div className="text-center mb-6">
-          <div className="text-4xl mb-3">🔑</div>
-          <h1 className="text-2xl font-bold text-gray-900">비밀번호 찾기</h1>
+          <div className="lf-auth-title">
+            <PageTitleLogo size={26} />
+            <h1 className="text-2xl font-bold text-gray-900">비밀번호 찾기</h1>
+          </div>
           <p className="text-gray-500 text-sm mt-1">가입하신 이메일로 재설정 링크를 보내드려요</p>
         </div>
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { fetchUserProfile } from '@/lib/account';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 interface UserInfo {
   uid: string;
@@ -503,7 +504,7 @@ export default function TeamPage() {
               ← 홈
             </button>
             <span className="text-gray-300">|</span>
-            <h1 className="text-lg font-bold text-gray-800">👥 팀 관리</h1>
+            <h1 className="text-lg font-bold text-gray-800 flex items-center gap-2"><PageTitleLogo size={22} />팀 관리</h1>
             {userInfo?.companyDisplayName && (
               <span className="bg-purple-100 text-purple-700 text-xs px-2 py-1 rounded-full font-semibold">
                 🏢 {userInfo.companyDisplayName}

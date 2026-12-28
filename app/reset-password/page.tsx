@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -59,8 +60,10 @@ export default function ResetPasswordPage() {
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-lg w-full max-w-md p-8">
         <div className="text-center mb-6">
-          <div className="text-4xl mb-3">🔒</div>
-          <h1 className="text-2xl font-bold text-gray-900">새 비밀번호 설정</h1>
+          <div className="lf-auth-title">
+            <PageTitleLogo size={26} />
+            <h1 className="text-2xl font-bold text-gray-900">새 비밀번호 설정</h1>
+          </div>
         </div>
 
         {done ? (

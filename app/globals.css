@@ -5695,3 +5695,28 @@ button.d2-kpi:active { background: #FAFBFC; }
 @media (prefers-reduced-motion: reduce) {
   .lf-tl-sk { animation: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   페이지 제목 앞 LiftField 로고 마크 (components/PageTitleLogo.tsx)
+   — 기존 사이드바 .lf-as-logot / 랜딩 .logo 와 같은 LF 마크
+   ══════════════════════════════════════════════════════════════ */
+.lf-ptl {
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
+  font-family: var(--lf-font); font-weight: 800; letter-spacing: -.02em; line-height: 1;
+  color: #fff; background: linear-gradient(140deg, #5B86A8 0%, #2B4257 70%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); user-select: none; vertical-align: middle;
+}
+/* 커스텀 헤더 제목 행 — 로고 + 제목(말줄임 유지) */
+.lf-ptl-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lf-ptl-row > :not(.lf-ptl) { min-width: 0; }
+.w2-h1row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.w2-h1row .w2-h1 { flex: 1; min-width: 0; }
+.d2-titlerow { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lm-h1row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lv-htitle h1.lv-h1row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lv-htitle h1.lv-h1row > span:not(.lf-ptl) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-su-titlerow { display: flex; align-items: center; justify-content: center; gap: 9px; flex-wrap: wrap; min-width: 0; }
+.lf-su-titlerow .lf-su-title { min-width: 0; }
+.lf-auth-title { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.lf-auth-title > h1 { min-width: 0; overflow-wrap: anywhere; }
+.lf-setup-title { display: flex; align-items: center; justify-content: center; gap: 9px; min-width: 0; }

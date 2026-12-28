@@ -7,6 +7,7 @@ import { Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
 import { accountTypeOf } from "@/lib/account";
 import TabBar from "@/components/TabBar";
 import ExamAlertBanner from "@/components/ExamAlertBanner";
+import PageTitleLogo from "@/components/PageTitleLogo";
 
 // ── 작업 홈 전용 아이콘 (lib/theme 에 없는 것만) ─────
 const LIcon = {
@@ -438,7 +439,10 @@ export default function WorkPage() {
           <div className="w2-headin">
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="w2-eyebrow">{headerEyebrow}</div>
-              <div className="w2-h1">{headerTitle}</div>
+              <div className="w2-h1row">
+                <PageTitleLogo size={22} />
+                <div className="w2-h1">{headerTitle}</div>
+              </div>
             </div>
             <div className="w2-hbtns">
               <button type="button" className="w2-hbtn" aria-label="설정" title="설정" onClick={() => router.push("/settings")}>

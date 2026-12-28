@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import PageTitleLogo from '@/components/PageTitleLogo';
 
 // ── 타입 ─────────────────────────────────────
 interface Me { uid: string; name: string; companyId: string; companyName: string; }
@@ -247,7 +248,10 @@ export default function OpsHomePage() {
       }}>
         <div>
           <div style={sub}>{me.companyName || '운영'}</div>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>홈</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <PageTitleLogo size={22} />
+            <div style={{ fontSize: 18, fontWeight: 800 }}>홈</div>
+          </div>
         </div>
         {/* 팀 전환 */}
         <div style={{ display: 'flex', background: C.line, borderRadius: 10, padding: 3, gap: 2, marginLeft: 8, overflowX: 'auto' }}>

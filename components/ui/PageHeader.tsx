@@ -7,6 +7,7 @@
 import { useRouter } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
 import { LF } from "@/lib/ui-tokens";
+import PageTitleLogo from "@/components/PageTitleLogo";
 
 export type PageHeaderProps = {
   /** 제목 위 작은 회색 줄 (예: 날짜 · 팀, 회사명, 결과 수) */
@@ -62,6 +63,8 @@ export default function PageHeader({
           minHeight: 56,
           display: "flex",
           alignItems: "center",
+          flexWrap: "wrap",
+          rowGap: 6,
           gap: 10,
           padding: "8px 16px",
           boxSizing: "border-box",
@@ -99,7 +102,7 @@ export default function PageHeader({
           </button>
         )}
 
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ minWidth: 120, flex: 1 }}>
           {eyebrow !== undefined && eyebrow !== null && eyebrow !== "" && (
             <div
               style={{
@@ -116,23 +119,30 @@ export default function PageHeader({
             </div>
           )}
           <div
-            style={{
-              fontSize: 17,
-              fontWeight: 800,
-              color: LF.text,
-              lineHeight: 1.3,
-              letterSpacing: "-0.2px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
+            className="lf-ptl-row"
+            style={{ gap: 7 }}
           >
-            {title}
+            <PageTitleLogo size={22} />
+            <div
+              style={{
+                fontSize: 17,
+                fontWeight: 800,
+                color: LF.text,
+                lineHeight: 1.3,
+                letterSpacing: "-0.2px",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                flex: 1,
+              }}
+            >
+              {title}
+            </div>
           </div>
         </div>
 
         {right && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginLeft: "auto" }}>
             {right}
           </div>
         )}
