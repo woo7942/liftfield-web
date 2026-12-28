@@ -16,6 +16,7 @@ import { HometaxToolbar, HometaxExportDialog } from './HometaxExportPanel';
 import { isMissingColumnError } from '@/lib/hometax-excel';
 import { buildQuoteFileName } from '@/lib/quote-filename';
 import { useBackClose } from '@/lib/useBackClose';
+import { notifyStatusChange } from '@/lib/statusPush';
 
 
 interface MaterialItem {
@@ -588,19 +589,38 @@ ${docHTML}
       rejected_reason: null,
     }).eq('id', q.id);
     if (error) { alert(error.message); return; }
+    // 승인 알림 — 견적 작성자(본인이면 제외). 실패해도 승인 저장은 그대로 완료.
+    void notifyStatusChange({
+      recipientIds: [q.created_by],
+      title: '[견적] 승인됨',
+      body: String(q.title || '').trim(),
+      url: '/quote',
+      tag: `quote-${q.id}`,
+      currentUserId: userInfo?.uid,
+    });
     setSelectedQuote(null);
     loadQuotes();
   };
 
   const handleReject = async (q: any) => {
     if (!rejectReasonInput.trim()) { alert('반려 사유를 입력해주세요.'); return; }
+    const reason = rejectReasonInput.trim();
     const { error } = await supabase.from('quotes').update({
       status: '반려',
       approved_by: userInfo.name,
       approved_at: new Date().toISOString(),
-      rejected_reason: rejectReasonInput.trim(),
+      rejected_reason: reason,
     }).eq('id', q.id);
     if (error) { alert(error.message); return; }
+    // 반려 알림 — 견적 작성자(본인이면 제외). 실패해도 반려 저장은 그대로 완료.
+    void notifyStatusChange({
+      recipientIds: [q.created_by],
+      title: '[견적] 반려됨',
+      body: `${String(q.title || '').trim()}${reason ? ` · ${reason}` : ''}`.trim(),
+      url: '/quote',
+      tag: `quote-${q.id}`,
+      currentUserId: userInfo?.uid,
+    });
     setSelectedQuote(null);
     setShowRejectInput(false);
     setRejectReasonInput('');

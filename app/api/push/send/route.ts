@@ -16,11 +16,12 @@ export async function POST(req: NextRequest) {
     if (!body) {
       return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });
     }
-    const { userIds, title, body: message, url } = body as {
+    const { userIds, title, body: message, url, tag } = body as {
       userIds: string[];
       title: string;
       body: string;
       url: string;
+      tag?: string;
     };
 
     if (!Array.isArray(userIds) || userIds.length === 0 || !title || !message || !url) {
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
       title,
       body: message,
       url,
+      ...(typeof tag === "string" && tag.trim() ? { tag: tag.trim() } : {}),
     });
 
     return NextResponse.json({ ok: true, ...result, blocked: blockedCount });

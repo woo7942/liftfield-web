@@ -16,6 +16,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import { accountTypeOf } from '@/lib/account';
+import { notifyStatusChange } from '@/lib/statusPush';
 import {
   calcLeaveDays,
   excludedLabel,
@@ -126,13 +127,23 @@ export default function LeavePage() {
     } catch (e) { console.error(e); } finally { setLoading(false); }
   };
 
-  // ─── 승인/거절 (기존 로직) ───
-  async function handleLeaveStatus(leaveId: string, status: 'approved' | 'rejected') {
+  // ─── 승인/거절 (기존 로직 + 신청자 푸시 알림) ─
+  async function handleLeaveStatus(leave: LeaveRequest, status: 'approved' | 'rejected') {
+    const leaveId = leave.id;
     setBusy(leaveId);
     try {
       const { error } = await supabase.from('leave_requests').update({ status }).eq('id', leaveId);
       if (error) throw error;
       setLeaves(prev => prev.map(l => l.id === leaveId ? { ...l, status } : l));
+      // 승인/거절 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 상태 저장은 그대로 완료.
+      void notifyStatusChange({
+        recipientIds: [leave.user_id],
+        title: status === 'approved' ? '[휴가] 승인됨' : '[휴가] 거절됨',
+        body: `${leave.type} ${fmtRange(leave)}`,
+        url: '/my-leave',
+        tag: `leave-${leave.id}`,
+        currentUserId: userInfo?.uid,
+      });
     } catch (e) { console.error(e); alert('처리 실패: ' + e); } finally { setBusy(null); }
   }
   // ─── 삭제 (기존 로직) ───
@@ -307,8 +318,8 @@ export default function LeavePage() {
         ))}
         {canEdit && (
           <div className="lv-acts">
-            <button type="button" className="lv-act-no" disabled={busy === l.id} onClick={() => handleLeaveStatus(l.id, 'rejected')}>거절</button>
-            <button type="button" className="lv-act-yes" disabled={busy === l.id} onClick={() => handleLeaveStatus(l.id, 'approved')}>
+            <button type="button" className="lv-act-no" disabled={busy === l.id} onClick={() => handleLeaveStatus(l, 'rejected')}>거절</button>
+            <button type="button" className="lv-act-yes" disabled={busy === l.id} onClick={() => handleLeaveStatus(l, 'approved')}>
               {busy === l.id ? '처리 중...' : '승인'}
             </button>
           </div>

@@ -10,6 +10,7 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { useBackClose } from '@/lib/useBackClose';
+import { notifyStatusChange } from '@/lib/statusPush';
 
 const KST_TZ = 'Asia/Seoul';
 
@@ -366,6 +367,15 @@ export default function MaterialPage() {
           .update({ status: '수령', replaced_at: null, updated_at: new Date().toISOString() })
           .eq('id', pa.item.id);
         if (error) throw error;
+        // 상태 변경 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 저장은 그대로 완료.
+        void notifyStatusChange({
+          recipientIds: [pa.item.requester_uid],
+          title: '[자재] 수령으로 되돌림',
+          body: `${pa.item.site_name} ${pa.item.material_name}`.trim(),
+          url: '/material',
+          tag: `material-${pa.item.id}`,
+          currentUserId: userInfo?.id,
+        });
         setPendingAction(null);
         await loadAll(undefined, undefined, { silent: true });
         showToast('교체완료를 수령 상태로 되돌렸습니다.');
@@ -381,6 +391,15 @@ export default function MaterialPage() {
           .update(updateData)
           .eq('id', pa.item.id);
         if (error) throw error;
+        // 상태 변경 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 저장은 그대로 완료.
+        void notifyStatusChange({
+          recipientIds: [pa.item.requester_uid],
+          title: `[자재] ${STATUS_LABEL[pa.nextStatus] || pa.nextStatus}`,
+          body: `${pa.item.site_name} ${pa.item.material_name}${pa.nextStatus === '반려' && rejectNote.trim() ? ` · ${rejectNote.trim()}` : ''}`.trim(),
+          url: '/material',
+          tag: `material-${pa.item.id}`,
+          currentUserId: userInfo?.id,
+        });
         setPendingAction(null);
         await loadAll(undefined, undefined, { silent: true });
         showToast(`${STATUS_LABEL[pa.nextStatus]} 상태로 변경했습니다.`);
