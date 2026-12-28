@@ -741,3 +741,158 @@
 .opv2 .v2-list {line-height: 1.6;}
 .opv2 .v2-note {max-height: none; overflow: visible; line-height: 1.7;}
 .opv2 .v2-meta td {line-height: 1.5; overflow: visible;}
+
+/* ============================================================================
+   [lf-opinion-install] 현장명으로 찾은 최초설치일 — 선택 칩 (화면 작성용)
+   ============================================================================ */
+.partsRoot .op5-inst {display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 9px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--lf-surface);}
+.partsRoot .op5-inst .lb {flex: none; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; color: var(--ink3);}
+.partsRoot .op5-inst .msg {font-size: 11.5px; color: var(--ink3); line-height: 1.45;}
+.partsRoot .op5-inst .src {margin-left: auto; font-size: 10.5px; color: var(--ink3);}
+.partsRoot .op5-inst .chips {display: flex; gap: 5px; flex-wrap: wrap;}
+.partsRoot .op5-inst .chip {display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--lf-surface);
+  font: inherit; font-size: 11.5px; font-weight: 700; color: var(--ink2); cursor: pointer;}
+.partsRoot .op5-inst .chip:hover {border-color: var(--lf-accent-line);}
+.partsRoot .op5-inst .chip em {font-style: normal; font-weight: 600; font-size: 10.5px; color: var(--ink3);}
+.partsRoot .op5-inst .chip i {font-style: normal; font-weight: 600; font-size: 10px; color: var(--ink3);}
+.partsRoot .op5-inst .chip.on {border-color: var(--lf-accent-line); background: var(--lf-accent-soft); color: var(--lf-tonal-text);}
+.partsRoot .op5-inst .chip.on em, .partsRoot .op5-inst .chip.on i {color: var(--lf-tonal-text);}
+/* 사용 연수 칸 — 좁은 폭에서 '사용 연/수'처럼 글자 중간 줄바꿈이 생기지 않게 */
+.partsRoot .op5-life-t {flex-wrap: wrap; row-gap: 2px;}
+.partsRoot .op5-life-t span, .partsRoot .op5-life-t em {white-space: nowrap;}
+
+@media (max-width: 860px) {
+  .partsRoot .op5-inst .src {margin-left: 0; flex-basis: 100%;}
+  .partsRoot .op5-inst .chip {height: 32px; padding: 0 12px;}
+}
+
+/* ============================================================================
+   [lf-opinion-a4fix] A4 소견서 인쇄(html2canvas → PDF) 잘림·겹침 수정
+   - 서명란: 글자와 밑줄을 분리(글자는 위, 밑줄은 아래) — 밑줄이 이름을 관통하지 않게
+   - 사진 번호 배지: inline-flex 고정 높이 — 숫자 1·2 하단 잘림 방지
+   - 섹션 제목 세로 바: 글자와 수직 중앙 정렬
+   ============================================================================ */
+.op5p .p-sign .boxes div {align-items: flex-end; min-height: 24px;}
+.op5p .p-sign .boxes span,
+.op5p .p-sign .boxes em {line-height: 15px; padding-bottom: 8px;}
+.op5p .p-sign .boxes b {
+  display: inline-block; box-sizing: border-box; min-width: 86px; height: 24px;
+  padding: 0 6px 6px; border-bottom: 1px solid #17181b;
+  font-size: 11.5px; font-weight: 700; color: #16191f; text-align: center;
+  line-height: 17px; white-space: nowrap; vertical-align: bottom;
+}
+.opv2 .p-shots figcaption b,
+.op5p .p-shots figcaption b {
+  display: inline-block; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 2px; background: #17181b; color: #fff; text-align: center;
+  font-size: 9px; font-weight: 700; line-height: 16px; letter-spacing: 0; white-space: nowrap;
+}
+.opv2 .v2-blk h3 {align-items: center; padding: 0 0 4px 7px; line-height: 1.2;}
+
+/* 줄바꿈 — 한글 단어 중간에서 끊기지 않게(넘치는 경우에만 anywhere) */
+.opv2 .v2-func, .opv2 .v2-note, .opv2 .v2-law, .opv2 .v2-meas {word-break: keep-all; overflow-wrap: anywhere;}
+.opv2 .v2-list li {align-items: flex-start; word-break: keep-all; overflow-wrap: anywhere;}
+.opv2 .v2-list li i {text-align: center;}
+.opv2 .v2-chk td {word-break: keep-all; overflow-wrap: anywhere;}
+
+/* 인쇄/캡처는 다크모드에서도 항상 흰 종이 · 검정 글자 */
+@media print {
+  #opinion-printroot, #opinion-printroot .doc-page {background: #fff !important; color: #16191f !important;}
+}
+
+/* ============================================================================
+   [lf-opinion-dark] /docs/opinion 작성 화면 다크모드 보정 (A4 인쇄 요소 제외)
+   - 8단계 앱 전체 다크모드 이후 소견서 작성 화면의 흰 카드·연한 글자 대비 문제 수정
+   - A4 (.op5p/.opv2/#opinion-printroot)는 항상 흰 종이 그대로
+   ============================================================================ */
+@media screen {
+:root[data-theme="dark"] .partsRoot {--op-ok:#34D399; --op-ok-bg:#123A2A; --op-watch:#FBBF24; --op-watch-bg:#3D2D0C; --op-rec:#FB923C; --op-rec-bg:#42230F; --op-now:#F87171; --op-now-bg:#431818; --op-navy:#93C5FD;}
+:root[data-theme="dark"] .partsRoot .opbar {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .opbar input {background: var(--lf-surface-2); border-color: var(--lf-border-strong); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .opbar input:focus {background: var(--lf-surface); border-color: var(--lf-accent);}
+:root[data-theme="dark"] .partsRoot .pKind button:hover,
+:root[data-theme="dark"] .partsRoot .pSec button:hover {background: var(--lf-surface-2);}
+:root[data-theme="dark"] .partsRoot .pKind button.on {background: var(--lf-surface); border-color: var(--lf-accent-line); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .pSec button.on {background: var(--lf-accent-soft); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .sortbtn {background: var(--lf-surface); border-color: var(--lf-border); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .pRows {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .pRow {border-top-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .pRow:hover {background: var(--lf-surface-2);}
+:root[data-theme="dark"] .partsRoot .pRow.on {background: var(--lf-accent-soft); box-shadow: inset 3px 0 0 var(--lf-accent);}
+:root[data-theme="dark"] .partsRoot .cyc {background: var(--lf-accent-soft); color: var(--lf-tonal-text);}
+:root[data-theme="dark"] .partsRoot .pRows::-webkit-scrollbar-thumb {background: var(--lf-border-strong); border: 2px solid var(--lf-surface);}
+:root[data-theme="dark"] .partsRoot .pDetail::-webkit-scrollbar-thumb {background: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .sheet {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .sheet.op5 {border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-h {background: linear-gradient(var(--lf-surface), var(--lf-surface-2)); border-bottom-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-tags .t {background: var(--lf-surface-2); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-tags .t.cyc {background: var(--lf-accent-soft); color: var(--lf-tonal-text);}
+:root[data-theme="dark"] .partsRoot .op5-tags .t.risk {background: var(--op-rec-bg); color: var(--op-rec);}
+:root[data-theme="dark"] .partsRoot .op5-prog .bar i {background: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-prog .bar i.on {background: var(--lf-accent);}
+:root[data-theme="dark"] .partsRoot .op5-sec {border-bottom-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-sh em {background: var(--lf-accent-soft); color: var(--lf-tonal-text);}
+:root[data-theme="dark"] .partsRoot .op5-link {color: var(--lf-tonal-text); text-decoration-color: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .op5-link:hover {text-decoration-color: var(--lf-accent);}
+:root[data-theme="dark"] .partsRoot .op5-info input,
+:root[data-theme="dark"] .partsRoot .op5-meas input {background: var(--lf-surface-2); border-color: var(--lf-border-strong); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .op5-life {background: var(--lf-surface-2); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-life-bar {background: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-life-s {color: var(--lf-muted);}
+:root[data-theme="dark"] .partsRoot .op5-chk {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-chk .row {border-top-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-chk .row.b {background: #3B1D1D;}
+:root[data-theme="dark"] .partsRoot .op5-chk .row.c {background: #3A2F16;}
+:root[data-theme="dark"] .partsRoot .op5-chk .n {color: var(--lf-muted);}
+:root[data-theme="dark"] .partsRoot .op5-chk .seg {background: var(--lf-surface-2); border-color: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .op5-chk .seg button {background: var(--lf-surface-2); border-left-color: var(--lf-border); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-chk .seg button.g.on {background: #1E6B4F; color: #fff;}
+:root[data-theme="dark"] .partsRoot .op5-chk .seg button.c.on {background: #8A5A12; color: #fff;}
+:root[data-theme="dark"] .partsRoot .op5-chk .seg button.b.on {background: #9B2C2C; color: #fff;}
+:root[data-theme="dark"] .partsRoot .op5-repl button {background: var(--lf-surface); border-color: var(--lf-border); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-repl button i {border-color: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .op5-repl button.on {background: var(--op-rec-bg); border-color: var(--op-rec); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .op5-shot {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-thumb {background: var(--lf-surface-2); border-color: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .op5-thumb span {color: var(--lf-muted);}
+:root[data-theme="dark"] .partsRoot .op5-shot-m b {color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .op5-shot-m b em {background: var(--lf-accent-bg); color: #fff;}
+:root[data-theme="dark"] .partsRoot .op5-shot-b button {background: var(--lf-surface-2); border-color: var(--lf-border-strong); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-shot-b button.pri {background: var(--lf-accent-bg); border-color: var(--lf-accent-bg); color: #fff;}
+:root[data-theme="dark"] .partsRoot .op5-verd button {background: var(--lf-surface); border-color: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .op5-verd button span {color: var(--lf-muted);}
+:root[data-theme="dark"] .partsRoot .op5-verd .ok.on {background: var(--op-ok-bg); border-color: var(--op-ok);}
+:root[data-theme="dark"] .partsRoot .op5-verd .watch.on {background: var(--op-watch-bg); border-color: var(--op-watch);}
+:root[data-theme="dark"] .partsRoot .op5-verd .rec.on {background: var(--op-rec-bg); border-color: var(--op-rec);}
+:root[data-theme="dark"] .partsRoot .op5-verd .now.on {background: var(--op-now-bg); border-color: var(--op-now);}
+:root[data-theme="dark"] .partsRoot .op5-when button {background: var(--lf-surface); border-color: var(--lf-border-strong); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-when button.on {background: var(--lf-accent-bg); border-color: var(--lf-accent-bg); color: #fff;}
+:root[data-theme="dark"] .partsRoot .op5-note {background: var(--lf-surface-2); border-color: var(--lf-border-strong); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .op5-note::placeholder {color: var(--lf-muted);}
+:root[data-theme="dark"] .partsRoot .op5-ref {background: var(--lf-surface-2);}
+:root[data-theme="dark"] .partsRoot .op5-ref .blk p.law {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-ref .pns button {background: var(--lf-surface); border-color: var(--lf-border-strong); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-pick-in,
+:root[data-theme="dark"] .partsRoot .ph3-sheet-in {background: var(--lf-surface);}
+:root[data-theme="dark"] .partsRoot .op5-pick-in button,
+:root[data-theme="dark"] .partsRoot .ph3-sheet-in button {background: var(--lf-surface-2); color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .op5-pick-in button.cancel {background: transparent; color: var(--lf-muted);}
+:root[data-theme="dark"] .partsRoot .savedbox {border-top-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .sb-open {background: var(--lf-surface-2);}
+:root[data-theme="dark"] .partsRoot .sb-open:hover {background: var(--lf-surface); border-color: var(--lf-border-strong);}
+:root[data-theme="dark"] .partsRoot .sb-btns button {background: var(--lf-surface); border-color: var(--lf-border-strong); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .mobbar button {background: var(--lf-surface); border-color: var(--lf-border); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .optoast {background: #0B1220; color: var(--lf-text);}
+:root[data-theme="dark"] .partsRoot .pRow.on .pRowT > span,
+:root[data-theme="dark"] .partsRoot .pSec button.on span,
+:root[data-theme="dark"] .partsRoot .pKind button.on em {color: var(--lf-text-soft);}
+}
+@media screen and (max-width: 860px) {
+:root[data-theme="dark"] .partsRoot .pKind button,
+:root[data-theme="dark"] .partsRoot .pSec button {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .pKind button.on,
+:root[data-theme="dark"] .partsRoot .pSec button.on {background: var(--lf-accent-soft); border-color: var(--lf-accent-line); color: var(--lf-text);}
+}

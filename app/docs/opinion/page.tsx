@@ -17,6 +17,7 @@ import { LFH } from '@/lib/ui-tokens';
 import { PARTS as PARTS_DATA } from './opinion-data';
 import { loadDocs, saveDoc, removeDoc, readImage, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
 import { exportOpinionPDF } from '@/lib/opinion-pdf';
+import { lookupInstallDate, type InstallCandidate } from '@/lib/opinion-install-date';
 
 /* ───────── 타입 ───────── */
 type Part = {
@@ -91,11 +92,11 @@ function shrink(file: File): Promise<string> {
 /* ───────── [lf-opinion-pro] 소견서 작성 데이터 — 판정 · 점검 결과 · 교체 기준 · 부품 정보 ─────────
    부품별로 이 브라우저(localStorage)에 저장하고, 소견서 저장 시 evalData 로 함께 저장한다. */
 type Eval = {
-  verdict: string; when: string; year: string; model: string; measure: string;
+  verdict: string; when: string; year: string; installDate: string; model: string; measure: string;
   checks: Record<string, string>; repl: Record<string, boolean>;
 };
 const EVAL_KEY = 'lf.parts.eval.v1';
-const EMPTY_EVAL: Eval = { verdict: '', when: '', year: '', model: '', measure: '', checks: {}, repl: {} };
+const EMPTY_EVAL: Eval = { verdict: '', when: '', year: '', installDate: '', model: '', measure: '', checks: {}, repl: {} };
 const VERDICTS = [
   { k: 'ok', t: '정상 사용', d: '현 상태로 사용 가능' },
   { k: 'watch', t: '관찰 필요', d: '다음 점검 때 재확인' },
@@ -239,7 +240,16 @@ function Shot({ id, label, hint, src, onChange, onZoom }: any) {
 }
 
 /* ───────── [lf-opinion-pro] 상세 — 점검 결과 · 교체 기준 · 사진 · 판정 · 소견 ───────── */
-function PartSheet({ p, photos, setPhoto, note, setNote, onZoom }: any) {
+type InstallInfo = {
+  state: 'idle' | 'loading' | 'found';
+  candidates: InstallCandidate[];
+  source: 'none' | 'company' | 'cache';
+  activeDate: string;
+  activeYear: string;
+  searched: boolean;
+};
+
+function PartSheet({ p, photos, setPhoto, note, setNote, onZoom, install, onPickInstall, onYearManual }: any) {
   const [shown, setShown] = useState(12);
   const [ev, setEv] = useState<Eval>(EMPTY_EVAL);
   const pid = p ? p.id : '';
@@ -311,7 +321,7 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom }: any) {
         <div className="op5-info">
           <label><span>설치 연도</span>
             <input value={ev.year} inputMode="numeric" maxLength={4} placeholder="예: 2014"
-              onChange={(e) => put({ year: e.target.value.replace(/[^0-9]/g, '') })} />
+              onChange={(e) => { const y = e.target.value.replace(/[^0-9]/g, ''); put({ year: y, installDate: '' }); onYearManual && onYearManual(pid, y); }} />
           </label>
           <label><span>모델 · 품번</span>
             <input value={ev.model} placeholder={(p.pn && p.pn[0]) || '명판 기준'} list={'pn-' + pid}
@@ -335,6 +345,34 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom }: any) {
               <span>{p.cycle ? '권고 ' + p.cycle : '권고 주기 없음'}</span>
             </div>
           </div>
+        </div>
+        {/* [lf-opinion-install] 현장명으로 찾은 전국 승강기 최초설치일 — 한 탭으로 적용 */}
+        <div className="op5-inst" data-state={install ? install.state : 'idle'} data-testid="opinion-install">
+          <span className="lb">최초설치일</span>
+          {install && install.state === 'loading' ? (
+            <span className="msg">전국 승강기 데이터에서 찾는 중…</span>
+          ) : install && install.candidates && install.candidates.length > 0 ? (
+            <>
+              <div className="chips">
+                {install.candidates.map((c: InstallCandidate) => {
+                  const on = install.activeDate ? install.activeDate === c.date : install.activeYear === c.year;
+                  return (
+                    <button type="button" key={c.date} className={'chip' + (on ? ' on' : '')}
+                      onClick={() => onPickInstall && onPickInstall(c)} aria-pressed={on}>
+                      {c.date}<em>({c.yearsUsed}년째)</em>{c.count > 1 ? <i>· {c.count}대</i> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="src">{install.source === 'company' ? '우리 회사 등록 호기 기준' : '전국 승강기 데이터'}</span>
+            </>
+          ) : (
+            <span className="msg">
+              {install && install.state === 'idle' && p && install.searched
+                ? '이 현장의 최초설치일을 찾지 못했어요 · 설치 연도는 직접 넣을 수 있어요'
+                : '현장명을 넣으면 전국 승강기 데이터에서 최초설치일을 찾아요'}
+            </span>
+          )}
         </div>
       </section>
 
@@ -514,7 +552,7 @@ function OpinionSheet({ p, photos, note, head }: any) {
                 </tr>
                 <tr>
                   <th>모델 · 품번</th><td>{ev.model || '—'}</td>
-                  <th>설치 / 사용</th><td>{ev.year ? ev.year + '년' : '—'}{life ? ' / ' + life.used + '년째' : ''}</td>
+                  <th>설치 / 사용</th><td>{ev.installDate ? ev.installDate : ev.year ? ev.year + '년' : '—'}{life ? ' / ' + life.used + '년째' : ''}</td>
                   <th>교체 권고</th><td>{p.cycle || '—'}</td>
                 </tr>
               </tbody>
@@ -641,6 +679,12 @@ export default function OpinionPage() {
   const [busy, setBusy] = useState('');
   const [toast, setToast] = useState('');
   const searchWrapRef = useRef<HTMLDivElement>(null);
+  /* [lf-opinion-install] 현장명 → 최초설치일 자동 조회 상태 */
+  const [install, setInstall] = useState<{ state: 'idle' | 'loading' | 'found'; candidates: InstallCandidate[]; source: 'none' | 'company' | 'cache'; searched: boolean }>({ state: 'idle', candidates: [], source: 'none', searched: false });
+  const [evalTick, setEvalTick] = useState(0);
+  const installReq = useRef(0);
+  const autoApplied = useRef<Record<string, string>>({});
+  const manualYear = useRef<Record<string, boolean>>({});
 
   useEffect(() => {
     setPhotos(loadMap(PH_KEY));
@@ -705,6 +749,76 @@ export default function OpinionPage() {
 
   const current = sel || list[0] || null;
   const note = current ? (notes[current.id] || '') : '';
+
+  /* [lf-opinion-install] 현장명(·동·호기) 변경 시 400ms 디바운스로 최초설치일 조회 — 실패해도 조용히 폴백 */
+  useEffect(() => {
+    const site = String(head.site || '').trim();
+    if (site.length < 2) {
+      installReq.current += 1;
+      setInstall({ state: 'idle', candidates: [], source: 'none', searched: false });
+      return;
+    }
+    setInstall({ state: 'loading', candidates: [], source: 'none', searched: false });
+    const reqId = ++installReq.current;
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await lookupInstallDate({ site, dong: head.dong, ho: head.ho });
+        if (reqId !== installReq.current) return;
+        setInstall({
+          state: res.candidates.length ? 'found' : 'idle',
+          candidates: res.candidates,
+          source: res.source,
+          searched: true,
+        });
+      } catch (e) {
+        if (reqId !== installReq.current) return;
+        setInstall({ state: 'idle', candidates: [], source: 'none', searched: true });
+      }
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [head.site, head.dong, head.ho]);
+
+  /* 최초설치일 자동 적용 — 비어 있거나 앞서 자동으로 넣은 값만 갱신, 사용자가 직접 고친 연도는 유지 */
+  useEffect(() => {
+    const partId = current ? current.id : '';
+    if (!partId || install.candidates.length === 0) return;
+    if (manualYear.current[partId]) return;
+    const rep = install.candidates[0];
+    const cur = loadEval(partId);
+    const autoDate = autoApplied.current[partId];
+    if (cur.year && !autoDate) return; // 저장된 소견서·직접 입력한 연도는 그대로 둔다
+    if (autoDate && cur.year && cur.installDate !== autoDate) { manualYear.current[partId] = true; return; }
+    if (cur.installDate === rep.date && cur.year === rep.year) return;
+    storeEval(partId, { ...cur, year: rep.year, installDate: rep.date }, true);
+    autoApplied.current[partId] = rep.date;
+    setEvalTick((t) => t + 1);
+  }, [current ? current.id : '', install, evalTick]);
+
+  const pickInstall = (c: InstallCandidate) => {
+    if (!current || !c) return;
+    manualYear.current[current.id] = true;
+    const cur = loadEval(current.id);
+    storeEval(current.id, { ...cur, year: c.year, installDate: c.date }, true);
+    setEvalTick((t) => t + 1);
+    notify('최초설치일 ' + c.date + ' 적용');
+  };
+
+  const onYearManual = (partId: string, year: string) => {
+    if (!partId) return;
+    if (!year) { manualYear.current[partId] = false; delete autoApplied.current[partId]; return; }
+    manualYear.current[partId] = true;
+  };
+
+  const curEvalForInstall = current ? loadEval(current.id) : null;
+  const installInfo: InstallInfo = {
+    state: install.state,
+    candidates: install.candidates,
+    source: install.source,
+    activeDate: curEvalForInstall ? curEvalForInstall.installDate || '' : '',
+    activeYear: curEvalForInstall ? curEvalForInstall.year || '' : '',
+    searched: install.searched,
+  };
+
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -942,7 +1056,7 @@ export default function OpinionPage() {
             <div className="mobbar"><button onClick={() => setOpen(false)}>‹ 목록</button></div>
             <PartSheet p={current} photos={photos} setPhoto={setPhoto}
               note={note} setNote={(v: string) => current && setNote(current.id, v)}
-              onZoom={setZoom} />
+              onZoom={setZoom} install={{ ...installInfo }} onPickInstall={pickInstall} onYearManual={onYearManual} />
           </div>
         </div>
       </main>

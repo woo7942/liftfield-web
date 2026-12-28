@@ -38,16 +38,29 @@ export async function exportOpinionPDF(doc: any, key?: string, rootId = 'opinion
   const page = root.querySelector('.doc-page') as HTMLElement | null;
   if (!page) throw new Error('no-page');
 
-  const canvas = await html2canvas(page, {
-    scale: 2,
-    backgroundColor: '#ffffff',
-    useCORS: true,
-    logging: false,
-    width: 794,
-    height: 1123,
-    windowWidth: 794,
-    windowHeight: 1123,
-  });
+  /* [lf-opinion-a4fix] html2canvas 는 글자 기준선을 잴 때 원본 문서에 숨은 1×1 이미지를 잠깐 만들는데,
+     Tailwind preflight(img{display:block}) 때문에 기준선이 밑줄 높이만큼 밀려
+     서명 글자가 밑줄을 관통하고 사진 번호 배지가 잘렸다.
+     캡처하는 동안만 그 측정용 이미지를 인라인 baseline 으로 되돌린다. */
+  const metricFix = document.createElement('style');
+  metricFix.id = 'lf-opinion-metric-fix';
+  metricFix.textContent = 'body > div > img[width="1"][height="1"]{display:inline !important;vertical-align:baseline !important;max-width:none !important;width:1px !important;height:1px !important;}';
+  document.head.appendChild(metricFix);
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = await html2canvas(page, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+      width: 794,
+      height: 1123,
+      windowWidth: 794,
+      windowHeight: 1123,
+    });
+  } finally {
+    metricFix.remove();
+  }
   const img = canvas.toDataURL('image/jpeg', 0.94);
 
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
