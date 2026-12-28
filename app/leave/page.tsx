@@ -378,7 +378,7 @@ export default function LeavePage() {
       <header className="lv-head">
         {/* 헤더 안쪽도 본문(.lv-main)과 같은 max-width: 1400px 정렬 컨테이너 — 넓은 PC에서 [신청|달력|연차 현황] 탭이 히어로 오른쪽 위에 붙는다 */}
         <div className="lv-headin">
-          <div className="lv-htitle"><div className="eb">팀 관리</div><h1 className="lv-h1row"><PageTitleLogo size={22} /><span>연차/휴가</span></h1></div>
+          <div className="lv-htitle"><div className="eb">팀 관리</div><h1 className="lv-h1row"><PageTitleLogo size={26} /><span>연차/휴가</span></h1></div>
           <div className="lv-teams" role="tablist" aria-label="팀 필터">
             {['전체', ...teams].map(t => {
               const on = t === team;

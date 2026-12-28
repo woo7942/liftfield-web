@@ -115,7 +115,7 @@ export default function HomePage() {
       <header className="nav">
         <div className="wrap nav-in">
           <Link className="brand" href="/" aria-label="LiftField 홈">
-            <span className="logo" aria-hidden="true">LF</span>
+            <img src="/lf-logo.png" alt="" width={32} height={32} className="logo" aria-hidden="true" draggable={false} />
             <span className="brand-name">LiftField</span>
           </Link>
           <nav className="nav-links" aria-label="주요 메뉴">
@@ -430,7 +430,7 @@ export default function HomePage() {
           <div className="foot-top">
             <div className="foot-brand">
               <Link className="brand" href="/" aria-label="LiftField 홈">
-                <span className="logo" aria-hidden="true">LF</span>
+                <img src="/lf-logo.png" alt="" width={32} height={32} className="logo" aria-hidden="true" draggable={false} />
                 <span className="brand-name">LiftField</span>
               </Link>
               <p>현장 20년차가 만든 승강기 업무 자동화 플랫폼.<br />고장접수·점검·검사·자재·견적을 하나의 화면에.</p>

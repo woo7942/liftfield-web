@@ -387,7 +387,7 @@ export default function QnaPage() {
               onClick={() => selected ? setSelected(null) : router.push('/')}
               className="text-gray-400 hover:text-gray-700 transition-colors text-xl leading-none"
             >←</button>
-            <span className="font-black text-gray-900 text-sm flex items-center gap-2"><PageTitleLogo size={20} />승강기 기술 Q&A</span>
+            <span className="font-black text-gray-900 text-sm flex items-center gap-2"><PageTitleLogo size={24} />승강기 기술 Q&A</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-400 hidden sm:block">

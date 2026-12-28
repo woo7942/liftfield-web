@@ -182,7 +182,7 @@ function SignupContent() {
 
         <div className="lf-su-head">
           <div className="lf-su-titlerow">
-            <PageTitleLogo size={30} />
+            <PageTitleLogo size={38} />
             <h1 className="lf-su-title">LiftField 회원가입</h1>
           </div>
           <p className="lf-su-sub">

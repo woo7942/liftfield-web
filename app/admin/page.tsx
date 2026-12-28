@@ -494,7 +494,7 @@ export default function AdminPage() {
             <button onClick={() => router.push('/dashboard')}
               className="text-gray-400 hover:text-gray-600 transition text-sm">← 홈</button>
             <span className="text-gray-300">|</span>
-            <h1 className="text-lg font-black text-gray-800 flex items-center gap-2"><PageTitleLogo size={22} />개발자 관리</h1>
+            <h1 className="text-lg font-black text-gray-800 flex items-center gap-2"><PageTitleLogo size={26} />개발자 관리</h1>
             <span className="bg-red-100 text-red-600 text-xs px-2 py-0.5 rounded-full font-bold">ADMIN ONLY</span>
           </div>
           <button onClick={() => router.push('/admin/companies')}

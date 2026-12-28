@@ -124,7 +124,7 @@ export default function SetupPage() {
         {/* 헤더 */}
         <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-8 text-white text-center">
           <div className="lf-setup-title" style={{ marginBottom: 4 }}>
-            <PageTitleLogo size={32} />
+            <PageTitleLogo size={40} />
             <h1 className="text-2xl font-black">회사 설정</h1>
           </div>
           <p className="text-blue-100 text-sm">

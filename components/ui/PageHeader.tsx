@@ -122,7 +122,7 @@ export default function PageHeader({
             className="lf-ptl-row"
             style={{ gap: 7 }}
           >
-            <PageTitleLogo size={22} />
+            <PageTitleLogo size={26} />
             <div
               style={{
                 fontSize: 17,

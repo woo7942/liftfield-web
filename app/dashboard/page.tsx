@@ -302,7 +302,7 @@ export default function OpsHomePage() {
             <div style={{ minWidth: 0 }}>
               <div className="d2-co">{me.companyName || '운영'}</div>
               <div className="d2-titlerow">
-                <PageTitleLogo size={22} />
+                <PageTitleLogo size={26} />
                 <div className="d2-page">홈</div>
               </div>
             </div>

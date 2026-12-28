@@ -61,7 +61,7 @@ export default function ResetPasswordPage() {
       <div className="bg-white rounded-2xl shadow-lg w-full max-w-md p-8">
         <div className="text-center mb-6">
           <div className="lf-auth-title">
-            <PageTitleLogo size={26} />
+            <PageTitleLogo size={36} />
             <h1 className="text-2xl font-bold text-gray-900">새 비밀번호 설정</h1>
           </div>
         </div>

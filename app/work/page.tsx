@@ -440,7 +440,7 @@ export default function WorkPage() {
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="w2-eyebrow">{headerEyebrow}</div>
               <div className="w2-h1row">
-                <PageTitleLogo size={22} />
+                <PageTitleLogo size={26} />
                 <div className="w2-h1">{headerTitle}</div>
               </div>
             </div>

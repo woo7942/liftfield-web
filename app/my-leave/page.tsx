@@ -488,7 +488,7 @@ export default function MyLeavePage() {
           <div style={{ minWidth: 0 }}>
             <div className="lm-eyebrow">{me?.name || ''}{me?.team ? ` · ${me.team}` : ''}</div>
             <div className="lm-h1row">
-              <PageTitleLogo size={22} />
+              <PageTitleLogo size={26} />
               <div className="lm-h1">휴가 신청</div>
             </div>
           </div>

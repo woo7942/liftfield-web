@@ -249,7 +249,7 @@ export default function OpsHomePage() {
         <div>
           <div style={sub}>{me.companyName || '운영'}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <PageTitleLogo size={22} />
+            <PageTitleLogo size={26} />
             <div style={{ fontSize: 18, fontWeight: 800 }}>홈</div>
           </div>
         </div>

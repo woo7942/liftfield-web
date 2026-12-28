@@ -194,7 +194,7 @@ export default function StatsPage() {
       {/* 헤더 */}
       <header className="bg-white border-b px-4 py-3 flex items-center gap-2 sticky top-0 z-10">
         <button onClick={() => router.push('/')} className="text-gray-500 hover:text-gray-700 text-lg">←</button>
-        <h1 className="font-bold text-lg flex items-center gap-2"><PageTitleLogo size={22} />통계</h1>
+        <h1 className="font-bold text-lg flex items-center gap-2"><PageTitleLogo size={26} />통계</h1>
       </header>
 
       <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">

@@ -1437,7 +1437,7 @@ function InspectPageInner() {
                 {selectedSite ? '검사 지적사항' : '안전검사 · 지적사항'}
               </div>
               <div className="lf-ptl-row" style={{ gap: 7 }}>
-                <PageTitleLogo size={22} />
+                <PageTitleLogo size={26} />
                 <div style={{ fontSize: 17, fontWeight: 800, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
                   {selectedSite ? siteName : '검사 관리'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
                 </div>

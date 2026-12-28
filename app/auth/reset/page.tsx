@@ -199,7 +199,7 @@ export default function ResetPasswordPage() {
 
           {phase === 'invalid' && (
             <div className="py-2">
-              <p className="text-base font-bold text-gray-900 flex items-center gap-2"><PageTitleLogo size={20} />링크를 사용할 수 없어요</p>
+              <p className="text-base font-bold text-gray-900 flex items-center gap-2"><PageTitleLogo size={24} />링크를 사용할 수 없어요</p>
               <p className="mt-2 text-sm leading-relaxed text-gray-500">{note}</p>
 
               {pkceIssue && (
@@ -241,7 +241,7 @@ export default function ResetPasswordPage() {
 
           {phase === 'ready' && (
             <form onSubmit={submit}>
-              <p className="text-base font-bold text-gray-900 flex items-center gap-2"><PageTitleLogo size={20} />새 비밀번호 설정</p>
+              <p className="text-base font-bold text-gray-900 flex items-center gap-2"><PageTitleLogo size={24} />새 비밀번호 설정</p>
               <p className="mt-1 text-xs text-gray-400">{MIN_LEN}자 이상, 영문·숫자를 섞어 주세요.</p>
 
               <div className="mt-4 space-y-3">
@@ -298,7 +298,7 @@ export default function ResetPasswordPage() {
               <div className="w-12 h-12 mx-auto rounded-full bg-green-50 text-green-600 flex items-center justify-center text-xl font-black">
                 ✓
               </div>
-              <p className="mt-4 text-base font-bold text-gray-900 flex items-center justify-center gap-2"><PageTitleLogo size={20} />비밀번호를 바꿨어요</p>
+              <p className="mt-4 text-base font-bold text-gray-900 flex items-center justify-center gap-2"><PageTitleLogo size={24} />비밀번호를 바꿨어요</p>
               <p className="mt-2 text-sm text-gray-500">새 비밀번호로 다시 로그인해 주세요.</p>
               <button
                 onClick={goLogin}

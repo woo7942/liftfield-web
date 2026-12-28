@@ -251,7 +251,7 @@ function AdminSidebar({ active }: { active: string }) {
     <aside className={`lf-as${mini ? " is-mini" : ""}`} style={{ width }}>
       {/* 로고 */}
       <div className="lf-as-logo" onClick={() => router.push(ADMIN_PATH_OVERRIDE.home)}>
-        <span className="lf-as-logot">LF</span>
+        <img src="/lf-logo.png" alt="" width={34} height={34} className="lf-as-logot" aria-hidden="true" draggable={false} />
         {!mini && (
           <>
             <span className="lf-as-logon">LiftField</span>

@@ -128,7 +128,7 @@ function LoginContent() {
 
         <div className="lf-su-head">
           <div className="lf-su-titlerow">
-            <PageTitleLogo size={30} />
+            <PageTitleLogo size={40} />
             <h1 className="lf-su-title lf-su-title--brand">LiftField</h1>
           </div>
           <p className="lf-su-sub">엘리베이터 관리 시스템</p>

@@ -315,7 +315,7 @@ function JoinContent() {
         {/* 로고 */}
         <div className="lf-su-head">
           <div className="lf-su-titlerow">
-            <PageTitleLogo size={30} />
+            <PageTitleLogo size={38} />
             <h1 className="lf-su-title">회사 초대코드 합류</h1>
           </div>
           <p className="lf-su-sub">관리자에게 받은 초대코드를 입력하세요</p>
