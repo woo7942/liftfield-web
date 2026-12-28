@@ -27,6 +27,9 @@ import {
 
 type KindFilter = 'all' | TimelineKind;
 
+// 호기 칩은 처음 6개만 — 호기가 많은 현장(예: 45대)에서 필터가 타임라인을 가리지 않게 「더 보기」로 펼침
+const HOGI_VISIBLE = 6;
+
 export default function SiteTimeline({
   companyId,
   siteId,
@@ -41,6 +44,7 @@ export default function SiteTimeline({
   const [failed, setFailed] = useState<TimelineFailure[]>([]);
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [hogiFilter, setHogiFilter] = useState<string>('all');
+  const [hogiOpen, setHogiOpen] = useState(false);
   const [limit, setLimit] = useState(TIMELINE_PAGE_SIZE);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -54,6 +58,7 @@ export default function SiteTimeline({
   useEffect(() => {
     setKindFilter('all');
     setHogiFilter('all');
+    setHogiOpen(false);
     setLimit(TIMELINE_PAGE_SIZE);
   }, [siteId]);
 
@@ -124,6 +129,17 @@ export default function SiteTimeline({
     () => (kindFilter === 'all' ? hogiFiltered : hogiFiltered.filter(it => it.kind === kindFilter)),
     [hogiFiltered, kindFilter],
   );
+
+  // 접힘 상태에서는 앞 6개 + (선택된 호기가 뒤에 있으면 그 칩도)
+  const visibleHogiOptions = useMemo(() => {
+    if (hogiOpen || hogiOptions.length <= HOGI_VISIBLE) return hogiOptions;
+    const head = hogiOptions.slice(0, HOGI_VISIBLE);
+    if (hogiFilter !== 'all' && !head.some(o => o.key === hogiFilter)) {
+      const sel = hogiOptions.find(o => o.key === hogiFilter);
+      if (sel) return [...head, sel];
+    }
+    return head;
+  }, [hogiOptions, hogiOpen, hogiFilter]);
 
   const visible = filtered.slice(0, limit);
   const remaining = filtered.length - visible.length;
@@ -205,7 +221,7 @@ export default function SiteTimeline({
                   >
                     <span className="lf-tl-chipl">전체 호기</span>
                   </button>
-                  {hogiOptions.map(o => (
+                  {visibleHogiOptions.map(o => (
                     <button
                       key={o.key}
                       type="button"
@@ -217,6 +233,17 @@ export default function SiteTimeline({
                       <span className="lf-tl-chipl">{o.label}</span>
                     </button>
                   ))}
+                  {hogiOptions.length > HOGI_VISIBLE && (
+                    <button
+                      type="button"
+                      className="lf-tl-chip lf-tl-chip--more-hogi"
+                      data-hogi-toggle="1"
+                      aria-expanded={hogiOpen}
+                      onClick={() => setHogiOpen(v => !v)}
+                    >
+                      <span className="lf-tl-chipl">{hogiOpen ? '호기 접기' : `호기 더 보기 +${hogiOptions.length - HOGI_VISIBLE}`}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

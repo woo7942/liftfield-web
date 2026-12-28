@@ -5574,6 +5574,8 @@ button.d2-kpi:active { background: #FAFBFC; }
 .lf-tl-chip:focus-visible { outline: 3px solid #EEF2F6; outline-offset: 1px; border-color: #2B4257; }
 .lf-tl-chip--hogi { padding: 0 12px; background: #F8FAFC; }
 .lf-tl-chip--hogi.on { background: #2B4257; }
+.lf-tl-chip--more-hogi { border-style: dashed; border-color: #99A4AE; color: #2B4257; background: #fff; }
+.lf-tl-chip--more-hogi:hover { background: #EEF2F6; }
 
 /* 부분 실패 안내 */
 .lf-tl-warn {
