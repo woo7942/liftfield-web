@@ -19,6 +19,13 @@ import { createClient } from "@supabase/supabase-js";
 import { sendPushToUsers } from "@/lib/sendPush";
 import { addDays } from "@/components/inspection-calendar/util";
 import {
+  buildWeeklySummaryPush,
+  collectWeeklySummary,
+  isWeeklySummaryDay,
+  weeklySummaryEventId,
+  WEEKLY_SUMMARY_LOG_MILESTONE,
+} from "@/lib/weeklySummary";
+import {
   EXAM_LOOKAHEAD_DAYS,
   buildExamPushForUser,
   buildSiteTeamMap,
@@ -272,6 +279,145 @@ async function handle(req: NextRequest) {
 
   const teamless = allOccs.filter((o) => !o.team).length;
 
+  // ── 7) 월요일 주간 경영 요약 (관리자 · 기존 검사 알림과 격리) ─────
+  //   · KST 월요일이면 발송, weeklyDryRun=1 이면 요일과 무관하게 읽기 전용 시뮬레이션.
+  //   · dryRun=1 또는 weeklyDryRun=1 이면 절대 발송하지 않는다.
+  //   · 이 블록의 어떤 오류도 위의 검사일정 알림 결과(sent/failed/…)를 바꾸지 않는다.
+  const weeklyParam = (url.searchParams.get("weeklyDryRun") || "").toLowerCase();
+  const weeklyDryRun = weeklyParam === "1" || weeklyParam === "true";
+  const weeklyIsMonday = isWeeklySummaryDay(today);
+  const weeklyDue = weeklyIsMonday || weeklyDryRun;
+  const weeklyReadOnly = dryRun || weeklyDryRun;
+  const weeklyEventId = weeklySummaryEventId(today);
+  const weekly: any = {
+    isMonday: weeklyIsMonday,
+    due: weeklyDue,
+    dryRun: weeklyReadOnly,
+    admins: 0,
+    sent: 0,
+    failed: 0,
+    skipped: 0,
+    wouldSend: 0,
+    alreadySent: 0,
+    noSubscription: 0,
+    warnings: [],
+    plans: weeklyReadOnly && weeklyDue ? [] : undefined,
+  };
+
+  if (weeklyDue) {
+    try {
+      const weeklyAdmins = allUsers.filter(
+        (u) => isExamAlertEligibleUser(u) && isAdminUserRow(u) && !disabledIds.has(String(u.id))
+      );
+      weekly.admins = weeklyAdmins.length;
+      const byCompany: Record<string, UserRow[]> = {};
+      for (const u of weeklyAdmins) {
+        const cid = String(u.company_id || "");
+        if (!cid) continue;
+        (byCompany[cid] = byCompany[cid] || []).push(u);
+      }
+
+      /** 주간 요약 로그 — 기존 inspection_alert_logs 에 같은 event_id 행으로 남겨 중복 발송 방지 (새 테이블 없음) */
+      const saveWeeklyLog = async (user: UserRow, patch: { push_sent_at: string | null; error: string | null }) => {
+        if (!logsAvailable) return;
+        const row: any = {
+          company_id: String(user.company_id || ""),
+          user_id: String(user.id),
+          event_id: weeklyEventId,
+          occurrence_date: today,
+          milestone: WEEKLY_SUMMARY_LOG_MILESTONE,
+          push_sent_at: patch.push_sent_at,
+          error: patch.error,
+          updated_at: nowIso,
+        };
+        let res = await sb
+          .from("inspection_alert_logs")
+          .upsert(row, { onConflict: "user_id,event_id,occurrence_date,milestone" });
+        if (res.error && isMissingColumnError(res.error)) {
+          const { error: _e, updated_at: _u, ...rest } = row;
+          res = await sb
+            .from("inspection_alert_logs")
+            .upsert(rest, { onConflict: "user_id,event_id,occurrence_date,milestone" });
+        }
+        if (res.error) {
+          if (isMissingTableError(res.error)) {
+            logsAvailable = false;
+            weekly.warnings.push("inspection_alert_logs 테이블 미적용 — 주간 요약 로그 저장 생략");
+          } else {
+            weekly.warnings.push(`주간 요약 로그 저장 실패: ${res.error.message || res.error}`);
+          }
+        }
+      };
+
+      for (const [cid, list] of Object.entries(byCompany)) {
+        try {
+          const companyName = String(
+            list.find((u) => u.company_display_name)?.company_display_name ||
+              list[0].company_display_name ||
+              list[0].company_name ||
+              ""
+          );
+          const metrics = await collectWeeklySummary(sb as any, cid, today);
+          const payload = buildWeeklySummaryPush(metrics, companyName, today);
+
+          for (const user of list) {
+            const delivered =
+              logsAvailable &&
+              logs.some(
+                (l) =>
+                  String(l.user_id) === String(user.id) &&
+                  String(l.event_id) === weeklyEventId &&
+                  (!!l.push_sent_at || !!l.read_at)
+              );
+            if (delivered) {
+              weekly.alreadySent++;
+              weekly.skipped++;
+              continue;
+            }
+
+            if (weeklyReadOnly) {
+              weekly.wouldSend++;
+              weekly.plans.push({
+                user_id: user.id,
+                name: user.name || "",
+                company_id: cid,
+                company_name: companyName,
+                ...payload,
+                metrics,
+              });
+              continue;
+            }
+
+            const wres = await sendPushToUsers([String(user.id)], payload);
+            if (wres.error) {
+              weekly.failed++;
+              await saveWeeklyLog(user, {
+                push_sent_at: null,
+                error: `push_subscriptions 조회 실패: ${wres.error.message || wres.error}`,
+              });
+            } else if (wres.sent > 0) {
+              weekly.sent++;
+              await saveWeeklyLog(user, { push_sent_at: nowIso, error: null });
+            } else if (wres.failed > 0) {
+              weekly.failed++;
+              await saveWeeklyLog(user, {
+                push_sent_at: null,
+                error: "웹 푸시 발송 실패 (구독 응답 오류)",
+              });
+            } else {
+              weekly.skipped++;
+              weekly.noSubscription++;
+            }
+          }
+        } catch (e: any) {
+          weekly.warnings.push(`주간 요약 생성 실패(${cid}): ${e?.message || e}`);
+        }
+      }
+    } catch (e: any) {
+      weekly.warnings.push(`주간 요약 예외: ${e?.message || e}`);
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     dryRun,
@@ -291,6 +437,7 @@ async function handle(req: NextRequest) {
     settingsAvailable,
     warnings,
     plans: dryRun ? dryPlans : undefined,
+    weekly,
   });
 }
 
