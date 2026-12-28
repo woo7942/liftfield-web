@@ -27,6 +27,7 @@ import ClientImportModal, { ImportAppliedResult } from './ClientImportModal';
 import MonthlyFeeExportModal from './MonthlyFeeExportModal';
 import { isMissingColumnError } from '@/lib/hometax-excel';
 import { splitPhoneList, phoneTel } from '@/lib/phone';
+import SiteTimeline from '@/components/SiteTimeline';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -375,6 +376,8 @@ export default function TeamSitesPage() {
     return confirm(`이미 다른 현장에 등록된 승강기번호가 ${dups.length}대 있어요.\n같은 승강기가 두 현장에 중복 등록될 수 있어요.\n\n${lines.join('\n')}${more}\n\n그래도 저장할까요?`);
   }
   const [selectedSite, setSelectedSite] = useState<SiteItem | null>(null);
+  // 현장 상세 모달 탭 — info(기존 정보·연락처·호기·계약) / timeline(이력 — 누를 때만 lazy 조회)
+  const [detailTab, setDetailTab] = useState<'info' | 'timeline'>('info');
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState<Partial<SiteItem>>({});
   const [expandedElevatorId, setExpandedElevatorId] = useState<string | null>(null);
@@ -445,6 +448,7 @@ export default function TeamSitesPage() {
         setSelectedSite(null);
         setExpandedElevatorId(null);
         setInfoUserState('auto');
+        setDetailTab('info');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -453,7 +457,7 @@ export default function TeamSitesPage() {
   }, [showAddModal, selectedSite, addLoading, qrOpen, showImportModal, showMonthlyModal]);
 
   // ─── 모바일 뒤로가기: 맨 위 모달 1개씩 닫기 (QR·거래처·월보수료 모달은 각 컴포넌트가 직접 등록) ───
-  useBackClose(!!selectedSite, () => { setSelectedSite(null); setExpandedElevatorId(null); setInfoUserState('auto'); });
+  useBackClose(!!selectedSite, () => { setSelectedSite(null); setExpandedElevatorId(null); setInfoUserState('auto'); setDetailTab('info'); });
   useBackClose(showAddModal, () => { if (!addLoading) closeAddModal(); });
 
   // ─── 모달·오버레이가 떠 있는 동안 뒤 배경(현장 카드 목록) 스크롤 잠금 ───
@@ -682,6 +686,7 @@ export default function TeamSitesPage() {
     setShowSitePassword(false);
     setExpandedElevatorId(null);
     setInfoUserState('auto');
+    setDetailTab('info');
     setSiteElevators([]);
     setElevatorsLoading(true);
 
@@ -1302,6 +1307,7 @@ export default function TeamSitesPage() {
     setSelectedSite(null);
     setExpandedElevatorId(null);
     setInfoUserState('auto');
+    setDetailTab('info');
     setShowAddModal(true);
     const { data } = await supabase.from('elevators').select('elevator_no, dong, hogi_no').eq('site_id', site.id);
     setExistingElevs(data || []);
@@ -1497,6 +1503,7 @@ export default function TeamSitesPage() {
       if (error) throw error;
 
       setSelectedSite(null);
+      setDetailTab('info');
       setSites(prev => prev.filter(s => s.id !== siteId));
     } catch (e) {
       console.error(e);
@@ -2129,7 +2136,7 @@ export default function TeamSitesPage() {
         const emergencyNums = splitPhoneList(selectedSite.emergencyPhones);
         const canCall = phoneNums.length > 0;
         const canMap = !!(selectedSite.address || (selectedSite.lat && selectedSite.lng));
-        const closeDetail = () => { setSelectedSite(null); setExpandedElevatorId(null); setInfoUserState('auto'); };
+        const closeDetail = () => { setSelectedSite(null); setExpandedElevatorId(null); setInfoUserState('auto'); setDetailTab('info'); };
         return (
         <div
           className="lf-tsm-ov"
@@ -2156,7 +2163,45 @@ export default function TeamSitesPage() {
               <h2 className="lf-tsm-headname" id="lf-tsm-detail-title">{selectedSite.name}</h2>
             </header>
 
-            <div className="lf-tsm-body">
+            {/* 탭: 현장 정보(기존 100% 유지) · 이력(누를 때만 lazy 조회) */}
+            <div className="lf-tsm-tabs" role="tablist" aria-label="현장 상세 탭">
+              <button
+                type="button"
+                role="tab"
+                id="lf-tsm-tab-info"
+                aria-selected={detailTab === 'info'}
+                aria-controls="lf-tsm-panel-info"
+                className={`lf-tsm-tab${detailTab === 'info' ? ' on' : ''}`}
+                onClick={() => setDetailTab('info')}
+              >
+                현장 정보
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="lf-tsm-tab-timeline"
+                aria-selected={detailTab === 'timeline'}
+                aria-controls="lf-tsm-panel-timeline"
+                className={`lf-tsm-tab${detailTab === 'timeline' ? ' on' : ''}`}
+                onClick={() => setDetailTab('timeline')}
+              >
+                이력
+              </button>
+            </div>
+
+            <div
+              className="lf-tsm-body"
+              id={detailTab === 'timeline' ? 'lf-tsm-panel-timeline' : 'lf-tsm-panel-info'}
+              role="tabpanel"
+              aria-labelledby={detailTab === 'timeline' ? 'lf-tsm-tab-timeline' : 'lf-tsm-tab-info'}
+            >
+              {detailTab === 'timeline' ? (
+                <SiteTimeline
+                  companyId={userInfo?.companyId || ''}
+                  siteId={selectedSite.id}
+                  elevators={siteElevators}
+                />
+              ) : (
               <div className="lf-tsm-grid">
                 <div className="lf-tsm-col">
 
@@ -2343,6 +2388,7 @@ export default function TeamSitesPage() {
                   />
                 </div>
               </div>
+              )}
             </div>
 
             {/* sticky 하단 액션바: 전화 · 지도 · (관리자) 삭제 · 수정 — 모두 44px */}
