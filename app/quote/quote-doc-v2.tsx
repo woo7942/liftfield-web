@@ -350,7 +350,7 @@ export default function QuoteDocV2({
           </tr>
           <tr className="qv2-total-row">
             <td colSpan={4} style={{ textAlign: 'right', paddingRight: '3mm' }}>
-              합 계 (백단위 절사)
+              합 계 (천단위 절사)
               <span className="qv2-caption">단위: 원</span>
             </td>
             <td className="qv2-num">{won(totalAmount)}</td>

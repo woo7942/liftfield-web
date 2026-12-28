@@ -27,8 +27,8 @@ interface MaterialItem {
 
 type LaborType = '공' | '식';
 
-// 합계금액 백원 미만 절사 (10원·1원 자리 버림 — 라벨 '합 계 (백단위 절사)'와 일치)
-const truncateThousand = (n: number) => Math.floor(n / 100) * 100;
+// 합계금액 천원 미만 절사 (100원·10원·1원 자리 버림 — 라벨 '합 계 (천단위 절사)'와 일치)
+const truncateThousand = (n: number) => Math.floor(n / 1000) * 1000;
 
 // 홈택스 엑셀 발급 대상 = 승인 완료 & 계산서 미발행
 const isUnissuedEligible = (q: any) => q?.status === '승인' && !q?.invoice_issued;
@@ -309,7 +309,7 @@ function QuotePageInner() {
 
     const vat = supplyAmount * rates.vat;
 
-    // 자동 계산된 합계금액 (백단위 절사)
+    // 자동 계산된 합계금액 (천단위 절사)
     const autoTotal = truncateThousand(supplyAmount + vat);
     // 직접입력 체크 시 수동 입력값 사용, 아니면 자동 계산값 사용
     const total = totalManual ? (Number(totalManualValue) || 0) : autoTotal;

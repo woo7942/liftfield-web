@@ -739,7 +739,7 @@ export function HometaxExportDialog({
               <div>
                 {options.amountBasis === 'total' ? (
                   <>
-                    <b>합계금액 기준으로 변환했어요.</b> 견적 합계 {won(exMeta.total)}원(100원 미만 절사) → 공급가액 {won(exMeta.supply)} + 세액 {won(exMeta.vat)} = {won(exMeta.supply + exMeta.vat)}원.
+                    <b>합계금액 기준으로 변환했어요.</b> 견적 합계 {won(exMeta.total)}원(1,000원 미만 절사) → 공급가액 {won(exMeta.supply)} + 세액 {won(exMeta.vat)} = {won(exMeta.supply + exMeta.vat)}원.
                     공급가액+세액이 견적 합계와 항상 일치해요.
                   </>
                 ) : (
