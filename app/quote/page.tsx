@@ -119,7 +119,8 @@ function QuotePageInner() {
 
   const [selectedQuote, setSelectedQuote] = useState<any>(null);
   // 홈택스 엑셀 일괄발급: 미발행만 필터 · 체크 선택 · 다이얼로그 대상
-  const [hxUnissuedOnly, setHxUnissuedOnly] = useState(true);
+  // 기본 OFF — 승인대기 견적이 홈택스용 '미발행만' 필터에 가려지지 않게 (관리자 기본 목록 = 전체 상태)
+  const [hxUnissuedOnly, setHxUnissuedOnly] = useState(false);
   const [hxSelectedIds, setHxSelectedIds] = useState<Set<string>>(new Set());
   const [hxDialogIds, setHxDialogIds] = useState<string[] | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState('');
@@ -193,7 +194,8 @@ function QuotePageInner() {
     const { data } = await q;
     let list = data || [];
     if (filterMonth) {
-      list = list.filter((x: any) => (x.created_at || '').slice(0, 7) === filterMonth);
+      // 관리자: 승인대기 건은 달이 바뀌어도 항상 목록에 남긴다 (승인 요청이 월 필터에 가려지지 않게)
+      list = list.filter((x: any) => (x.created_at || '').slice(0, 7) === filterMonth || (isAdmin && x.status === '승인대기'));
     }
     setQuotes(list);
     // [관리자 전용] 미발행(승인 & !invoice_issued) 견적은 기본으로 모두 선택해 둔다
@@ -695,6 +697,8 @@ ${docHTML}
   const inclIndirect = selectedQuote?.items?.includeIndirectLabor !== false;
   const inclOverhead = selectedQuote?.items?.includeOverhead !== false;
   const inclProfit = selectedQuote?.items?.includeProfit !== false;
+  // 상세 모달 상단 '특이사항' — 문서 하단(스크롤 밖)에만 있던 비고를 스크롤 없이 바로 보이게
+  const detailRemarks = String(selectedQuote?.items?.remarks ?? selectedQuote?.remarks ?? '').trim();
   const closeDetailModal = () => { setSelectedQuote(null); setShowRejectInput(false); };
 
     return (
@@ -732,7 +736,8 @@ ${docHTML}
           const baseShown = quotes.filter((q: any) =>
             (qStatus === '전체' || (qStatus === '미결제' ? q.status === '승인' && !q.payment_confirmed : q.status === qStatus)) &&
             (!kw || (q.title || '').includes(kw) || (q.team_id || '').includes(kw)));
-          const shown = (isAdmin && hxUnissuedOnly) ? baseShown.filter(isUnissuedEligible) : baseShown;
+          // '미발행만'은 홈택스 발급 대상(승인 & 계산서 미발행)만 남기되, 승인대기·반려처럼 승인 전 건은 절대 숨기지 않는다
+          const shown = (isAdmin && hxUnissuedOnly) ? baseShown.filter((q: any) => q.status !== '승인' || isUnissuedEligible(q)) : baseShown;
           const eligibleAll = isAdmin ? quotes.filter(isUnissuedEligible) : [];
           const selectedQuotes = eligibleAll.filter((q: any) => hxSelectedIds.has(q.id));
           const visibleEligible = shown.filter(isUnissuedEligible);
@@ -1211,7 +1216,7 @@ ${docHTML}
                   </table>
 
                   <div className="form-item">
-                    <label className="form-label">특기사항</label>
+                    <label className="form-label">특이사항</label>
                     <textarea className="form-textarea" rows={2} value={remarks} onChange={e => setRemarks(e.target.value)} />
                   </div>
 
@@ -1366,6 +1371,13 @@ ${docHTML}
             {selectedQuote.status === '반려' && selectedQuote.rejected_reason && (
               <div className="qv2-modal-reject">
                 반려 사유: {selectedQuote.rejected_reason}
+              </div>
+            )}
+
+            {detailRemarks && (
+              <div className="qv2-modal-note" role="note" aria-label="특이사항">
+                <span className="qv2-modal-note-lbl">특이사항</span>
+                <span className="qv2-modal-note-val">{detailRemarks}</span>
               </div>
             )}
 

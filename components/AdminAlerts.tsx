@@ -150,17 +150,26 @@ export default function AdminAlerts() {
 
       // 같은 topic 채널이 정리 중이면 재구독된 채널이 돌아와 on() 이 throw 하므로 마운트마다 새 topic 으로 구독한다
       channel = supabase.channel(`admin-alerts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
+      const handleChange = (w: (typeof WATCH)[number], payload: any, isUpdate = false) => {
+        const r: any = payload.new || {};
+        // 우리 회사 것만 (company_id 가 있으면 그걸로, 없으면 신청자가 우리 회사 사람인지로 판단)
+        const uid = r.user_id || r.created_by || r.requester_id || r.uid;
+        const mine = r.company_id ? r.company_id === companyId.current : (uid && memberIds.current.has(uid));
+        if (!mine) return;
+        if (uid && uid === myId.current) return; // 내가 올린 건 알리지 않음
+        if (w.table === 'quotes') {
+          if (r.status !== '승인대기') return;
+          // 수정 저장(재승인 요청)은 UPDATE 로 들어온다 — 승인대기로 새로 바뀐 경우만 알린다
+          if (isUpdate && (payload.old || {}).status === '승인대기') return;
+        }
+        notify(w, r);
+      };
       WATCH.forEach((w) => {
-        channel!.on('postgres_changes', { event: 'INSERT', schema: 'public', table: w.table }, (payload) => {
-          const r: any = payload.new || {};
-          // 우리 회사 것만 (company_id 가 있으면 그걸로, 없으면 신청자가 우리 회사 사람인지로 판단)
-          const uid = r.user_id || r.created_by || r.requester_id || r.uid;
-          const mine = r.company_id ? r.company_id === companyId.current : (uid && memberIds.current.has(uid));
-          if (!mine) return;
-          if (uid && uid === myId.current) return; // 내가 올린 건 알리지 않음
-          if (w.table === 'quotes' && r.status && r.status !== '승인대기') return;
-          notify(w, r);
-        });
+        channel!.on('postgres_changes', { event: 'INSERT', schema: 'public', table: w.table }, (payload) => handleChange(w, payload, false));
+        // 견적서는 수정 저장 시 UPDATE(status: 승인대기) 로 승인 요청이 다시 올라온다
+        if (w.table === 'quotes') {
+          channel!.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: w.table }, (payload) => handleChange(w, payload, true));
+        }
       });
       channel.subscribe();
     })();

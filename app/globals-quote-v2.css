@@ -447,6 +447,31 @@
     border-radius: 10px;
   }
 
+  /* 상세 모달 상단 '특이사항' 배너 (스크롤 없이 바로 보임 · 인쇄 문서에는 미포함) */
+  .theme-e .qv2-modal .qv2-modal-note {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 12px 28px 0;
+    padding: 10px 14px;
+    background: #EEF2F6;
+    border-left: 3px solid #2B4257;
+    border-radius: 8px;
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    color: #1E293B;
+    white-space: pre-line;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .theme-e .qv2-modal .qv2-modal-note-lbl {
+    flex-shrink: 0;
+    font-weight: 800;
+    color: #2B4257;
+  }
+  .theme-e .qv2-modal .qv2-modal-note-val { min-width: 0; flex: 1; }
+
   /* 문서 미리보기: 화면 전용 축소 래퍼 */
   .theme-e .qv2-modal .qv2-modal-body { padding: 0 28px; }
   .qv2-viewport {
@@ -465,10 +490,13 @@
     width: 794px;
     transform-origin: top left;
   }
-  /* 화면에서만: 문서 자체 여백·그림자 제거(인쇄 문서 CSS에는 영향 없음) */
+  /* 화면에서만: 문서 자체 여백·그림자 제거 + 내용이 길면 A4 고정높이에 잘리지 않게 펼침(인쇄 CSS에는 영향 없음) */
   .qv2-viewport .qv2-doc {
     margin: 0 !important;
     box-shadow: none !important;
+    height: auto !important;
+    min-height: 297mm;
+    overflow: visible !important;
   }
 
   /* 하단 액션 패널: sticky bottom */
@@ -543,6 +571,7 @@
       min-height: 44px;
     }
     .theme-e .qv2-modal .qv2-modal-reject { margin: 10px 12px 0; }
+    .theme-e .qv2-modal .qv2-modal-note { margin: 10px 12px 0; padding: 9px 12px; font-size: 12.5px; }
     .theme-e .qv2-modal .qv2-modal-body { padding: 0 12px; }
     .theme-e .qv2-modal .action-panel.qv2-modal-actions-panel { padding: 10px 12px; }
     .theme-e .qv2-modal .qv2-modal-rejectform { padding: 10px 12px 14px; }
