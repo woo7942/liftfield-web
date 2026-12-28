@@ -14,6 +14,7 @@ import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import QuoteDocV2 from './quote-doc-v2';
 import { HometaxToolbar, HometaxExportDialog } from './HometaxExportPanel';
 import { isMissingColumnError } from '@/lib/hometax-excel';
+import { buildQuoteFileName } from '@/lib/quote-filename';
 import { useBackClose } from '@/lib/useBackClose';
 
 
@@ -382,11 +383,9 @@ const handlePrint = async () => {
     // 2) 견적서 HTML만 추출
     const docHTML = el.outerHTML;
 
-    // 3) 오늘 회사명 (인쇄 창 title — 파일명은 doc_no 우선, 없으면 created_at 날짜, 그것도 없으면 오늘)
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
-    const createdStr = (selectedQuote?.created_at || '').slice(0, 10).replaceAll('-', '');
-    const title = `견적서_${selectedQuote?.doc_no || createdStr || todayStr}`;
+    // 3) 저장 파일명: 현장명_호기_견적서이름 (인쇄 창·브라우저 'PDF로 저장' 기본 파일명)
+    const fileName = buildQuoteFileName(selectedQuote);
+    const titleHtml = fileName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
     // 4) 인쇄 전용 iframe 생성
     const iframe = document.createElement('iframe');
@@ -407,7 +406,7 @@ const handlePrint = async () => {
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>${title}</title>
+<title>${titleHtml}</title>
 ${styleNodes.join('\n')}
 <style>
   html, body {
@@ -469,12 +468,32 @@ ${docHTML}
     await new Promise((r) => setTimeout(r, 250));
 
     // 7) 인쇄 다이얼로그 열기 (사용자가 "PDF로 저장" 선택)
+    //    브라우저·앱 웹뷰가 인쇄 파일명으로 문서 제목을 쓰는 경우가 있어, 인쇄 중에만
+    //    이 페이지의 document.title도 저장 파일명으로 바꿨다가 afterprint·포커스 복귀·안전 타이머 후 복원한다.
+    const prevTitle = document.title;
+    let titleRestored = false;
+    const restoreTitle = () => {
+      if (titleRestored) return;
+      titleRestored = true;
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+      window.removeEventListener('focus', onFocus);
+      try { win.removeEventListener('afterprint', restoreTitle); } catch { /* noop */ }
+    };
+    const onFocus = () => { window.setTimeout(restoreTitle, 400); };
+    document.title = fileName;
+    window.addEventListener('afterprint', restoreTitle);
+    window.addEventListener('focus', onFocus);
+    try { win.addEventListener('afterprint', restoreTitle); } catch { /* noop */ }
+
     win.focus();
     win.print();
+    // 인쇄 창이 바로 닫히지 않는 환경 대비: 짧은 안전 타이머 후 복원 (탭 제목이 계속 바뀌어 있지 않게)
+    window.setTimeout(restoreTitle, 1500);
 
     // 8) 인쇄 다이얼로그 닫힌 후 iframe 정리
     setTimeout(() => {
-      document.body.removeChild(iframe);
+      try { iframe.parentNode?.removeChild(iframe); } catch { /* noop */ }
     }, 1000);
   } catch (e) {
     console.error(e);
