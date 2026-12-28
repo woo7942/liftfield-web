@@ -18,6 +18,7 @@ import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import ExamAlertBanner from '@/components/ExamAlertBanner';
 import { fetchUserProfile } from '@/lib/account';
+import { loadPendingDefects, type PendingDefect } from '@/lib/pendingDefects';
 
 // ── 타입 ─────────────────────────────────────
 interface Me { uid: string; name: string; companyId: string; companyName: string; }
@@ -57,6 +58,8 @@ export default function OpsHomePage() {
   const [units, setUnits] = useState<Unit[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [faults, setFaults] = useState<Fault[] | null>(null);
+  const [defects, setDefects] = useState<PendingDefect[] | null>(null);
+  const [defectsError, setDefectsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [team, setTeam] = useState('전체');
   const [cView, setCView] = useState<null | 'expired' | 'soon' | 'noEnd'>(null); // 계약 모아보기
@@ -132,6 +135,17 @@ export default function OpsHomePage() {
       })));
       setMembers((mRes.data || []).map((m: any) => ({ name: m.name || '', team: m.team || '', role: m.role || 'member' })));
       setLoading(false);
+
+      // 미대응 검사 지적사항 (미처리 업무 위젯과 같은 기준 — lib/pendingDefects.ts)
+      try {
+        const dRes = await loadPendingDefects(supabase, cid);
+        if (dRes.error) { console.warn('[ops] safety_inspections 읽기 실패:', dRes.error?.message || dRes.error); setDefectsError(true); setDefects([]); }
+        else { setDefects(dRes.data); setDefectsError(false); }
+      } catch (e) {
+        console.warn('[ops] safety_inspections 읽기 실패', e);
+        setDefectsError(true);
+        setDefects([]);
+      }
 
       // 고장 (컬럼 미확인 → 방어적으로)
       const fRes = await supabase.from('fault_reports').select('*').eq('company_id', cid)
@@ -335,7 +349,7 @@ export default function OpsHomePage() {
               </div>
             </section>
 
-            {/* KPI 벤토 4칸 */}
+            {/* KPI 벤토 5칸 */}
             <section className="d2-kpis">
               <button type="button" className="d2-kpi" onClick={() => router.push('/fault')}>
                 <div className="d2-kt">
@@ -344,6 +358,18 @@ export default function OpsHomePage() {
                 </div>
                 <div className="d2-kv"><b className={faults && st.open ? 'red' : undefined}>{faults ? st.open : '—'}</b><span>건</span></div>
                 <div className="d2-ks">최근 접수 <b>{faults ? st.faultsAll : '—'}건</b></div>
+              </button>
+              <button type="button" className="d2-kpi" onClick={() => router.push('/inspect?filter=pending')}>
+                <div className="d2-kt">
+                  <span className="d2-kic" style={{ background: '#EEF2F6', color: '#2B4257' }}>{Icon.clipboard(15)}</span>
+                  <span className="d2-kl">미대응 지적사항</span>
+                </div>
+                <div className="d2-kv"><b className={!defectsError && defects && defects.length ? 'navy' : undefined}>{defectsError || defects === null ? '—' : defects.length}</b><span>건</span></div>
+                <div className="d2-ks">
+                  {defects === null ? '불러오는 중...' : defectsError ? '조회 실패' : defects.length
+                    ? <>최근 <b>{defects[0].site_name || '현장'}</b>{defects.length > 1 ? ` 외 ${defects.length - 1}건` : ''}</>
+                    : '미대응 지적사항 없음'}
+                </div>
               </button>
               <button type="button" className="d2-kpi" onClick={() => router.push('/inspection')}>
                 <div className="d2-kt">

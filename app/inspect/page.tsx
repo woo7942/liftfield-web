@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiClient';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import SearchBar from '@/components/ui/SearchBar';
 import { LF } from '@/lib/ui-tokens';
+import { loadPendingDefects } from '@/lib/pendingDefects';
 
 const getTag = (xml: string, tag: string) =>
   xml.match(new RegExp(`<${tag}>(.*?)<\/${tag}>`))?.[1] || '';
@@ -88,7 +89,21 @@ const calcDueDate = (cacheExam: any, installDate: any, latest?: { de: string; en
 type ItemCheck = { done: boolean; note: string; at?: string };
 
 export default function InspectPage() {
+  // useSearchParams(?filter=pending 딥링크) 는 Suspense 경계 안에서 읽는다.
+  return (
+    <Suspense fallback={<div style={{ background: C.bg, color: C.inkDim, minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>로딩 중...</div>}>
+      <InspectPageInner />
+    </Suspense>
+  );
+}
+
+function InspectPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // ?filter=pending(위젯 「검사 지적사항」 항목 링크) 또는 open → 「미처리」 필터 · done → 처리완료 · all → 전체
+  const filterParam = searchParams.get('filter');
+  const pendingDeepLink = filterParam === 'pending' || filterParam === 'open';
+  const autoPendingRef = useRef(false);
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -131,7 +146,9 @@ export default function InspectPage() {
   const [savingRow, setSavingRow] = useState('');
   const [needsMigration, setNeedsMigration] = useState(false);
   const [printMode, setPrintMode] = useState<'site' | 'elev'>('site');
-  const [condFilter, setCondFilter] = useState<'all' | 'open' | 'done'>('open');
+  const [condFilter, setCondFilter] = useState<'all' | 'open' | 'done'>(() =>
+    filterParam === 'done' ? 'done' : filterParam === 'all' ? 'all' : 'open'
+  );
   const keepOpenRef = useRef<Set<string>>(new Set());
   const [showAllUnits, setShowAllUnits] = useState(false);
   // 검사 첫 화면 — 현장별 아코디언(기본 모두 접힘) / 현장 지적사항 — 호기 카드 아코디언(첫 호기만 기본 펼침)
@@ -456,6 +473,29 @@ export default function InspectPage() {
       setElevsLoading(false);
     }
   };
+
+  // ── ?filter=pending 딥링크: 미대응 지적사항이 있는 현장을 한 번만 자동으로 열어 「미처리」 필터를 바로 보여준다.
+  //    (쿼리 없이 /inspect 로 들어오면 자동 열기 없음 — 기존 동작 그대로)
+  useEffect(() => {
+    if (!pendingDeepLink || autoPendingRef.current) return;
+    if (!userInfo || sites.length === 0 || selectedSite) return;
+    autoPendingRef.current = true;
+    (async () => {
+      try {
+        const { data: pending, error } = await loadPendingDefects(supabase, userInfo.companyId);
+        if (error) throw error;
+        if (!pending.length) return;
+        const site = sites.find((s: any) => String(s.id) === String(pending[0].site_id));
+        if (!site) return;
+        keepOpenRef.current = new Set();
+        setUnitOpen({});
+        setCondFilter('open');
+        await handleSiteClick(site);
+      } catch (e) {
+        console.warn('미대응 지적사항 현장 자동 열기 실패', e);
+      }
+    })();
+  }, [pendingDeepLink, userInfo, sites, selectedSite]);
 
   const saveInspectionData = async (elev: any, histData: any[], allFails: any[], site: any) => {
     if (!userInfo) return;

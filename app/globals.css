@@ -4656,8 +4656,8 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .d2-htile em { display: block; font-style: normal; font-size: 10px; font-weight: 600; color: #8FB0CC; margin-top: 5px; }
 .d2-htile.warn b { color: #FFD08A; }
 
-/* KPI 벤토 4 */
-.d2-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+/* KPI 벤토 5 */
+.d2-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .d2-kpi { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 13px 16px 12px; min-width: 0; box-sizing: border-box;
   box-shadow: 0 1px 2px rgba(15, 23, 42, .03), 0 14px 30px -24px rgba(15, 28, 43, .4); }
 button.d2-kpi { text-align: left; cursor: pointer; font-family: inherit; color: inherit; }
@@ -4668,6 +4668,7 @@ button.d2-kpi:active { background: #FAFBFC; }
 .d2-kv { display: flex; align-items: baseline; gap: 4px; margin-bottom: 6px; }
 .d2-kv b { font-size: 27px; font-weight: 800; color: #0F172A; font-family: 'Liberation Mono', ui-monospace, monospace; letter-spacing: -1.2px; line-height: 1; }
 .d2-kv b.red { color: #DC2626; }
+.d2-kv b.navy { color: #2B4257; }
 .d2-kv span { font-size: 11px; color: #94A3B8; font-weight: 600; }
 .d2-ks { border-top: 1px solid #EEF2F6; padding-top: 7px; font-size: 10.5px; color: #64748B; font-weight: 600; line-height: 1.35; }
 .d2-ks b { font-weight: 800; color: #475569; }
@@ -4790,6 +4791,8 @@ button.d2-kpi:active { background: #FAFBFC; }
    힌트('위로 올리면 전체메뉴')·알약 바와 위젯(칩·펼친 카드·오류 카드)의 교차 0. */
 @media (max-width: 767px) {
   .aw.aw-narrow, .aw.aw-narrow.collapsed-chip { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+  /* 5개 항목이 쌓여 카드가 길어져도 작은 화면에서 화면 위로 넘치지 않게 (넘칠 때만 내부 스크롤) */
+  .aw-card { max-height: calc(100dvh - 150px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
   /* /my-leave 에서 날짜를 고르면 하단에 붙는 실시간 요약 카드(.lm-sum · bottom 130)가 올라온다.
      그동안은 위젯·알림 벨을 잠시 숨겨 요약 카드(신청 버튼)를 가리지 않게 한다 — 선택이 끝나면 다시 보인다. */
   body:has(.lm-sum:not([data-state="empty"])) .aw.aw-narrow,

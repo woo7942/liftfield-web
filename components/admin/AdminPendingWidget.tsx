@@ -3,14 +3,15 @@
 /**
  * components/admin/AdminPendingWidget.tsx — 「미처리 업무」 상시 플로팅 위젯 (관리자 전용)
  *
- * 관리자 본인이 승인·처리해야 하는 4가지만 보여준다 (고장 접수·초과/임박 검사는 제외):
+ * 관리자 본인이 승인·처리해야 하는 5가지를 보여준다 (고장 접수·초과/임박 검사는 제외):
  *   1) 견적서 승인 대기  quotes.status = '승인대기'      → /quote?status=승인대기
  *   2) 자재 접수·분출 대기 material_requests.status = '신청중' → /material
  *   3) 연차/휴가 승인 대기 leave_requests.status = 'pending'  → /leave
  *   4) 미답변 QnA        qna.answer_count = 0            → /qna
+ *   5) 검사 지적사항     safety_inspections.status = '미대응' (호기별 최신 검사 기준 · lib/pendingDefects.ts) → /inspect?filter=pending
  *
  * · 닫기(×) 없음 — 접기/펼치기만. 접힘 상태는 localStorage 에 기억.
- * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 4개 조회가 **모두 성공**했을 때만.
+ * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 5개 조회가 **모두 성공**했을 때만.
  * · 하나라도 조회 에러가 나면 절대 「모두 처리됨」으로 덮지 않고 「일부 조회 실패」+「재시도」를 표시.
  * · 60초 폴링 + 포커스/탭 복귀 갱신 + Supabase realtime 변경 시 재조회.
  *
@@ -27,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { leaveDisplayDays } from "@/lib/korean-holidays";
+import { loadPendingDefects, type PendingDefect } from "@/lib/pendingDefects";
 
 // ── 아이콘 (24 그리드) ───────────────────────────────
 const ico = (d: React.ReactNode, s: number, sw = 2) => (
@@ -47,12 +49,13 @@ const WIcon = {
   chevD: (s: number) => ico(<path d="M5 9l7 7 7-7" />, s, 2.8),
   refresh: (s: number) => ico(<><path d="M20 11a8 8 0 10-2.3 5.7" /><path d="M20 4v7h-7" /></>, s, 2),
   alert: (s: number) => ico(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>, s, 1.9),
+  inspect: (s: number) => ico(<><rect x="5" y="4" width="14" height="17" rx="2.5" /><path d="M9 3h6v3H9z" /><path d="M9 12h6M9 16h4" /></>, s, 1.9),
 };
 
 // ── 타입 ─────────────────────────────────────────────
-export type PendingKey = "quote" | "material" | "leave" | "qna";
-const ALL_KEYS: PendingKey[] = ["quote", "material", "leave", "qna"];
-const PENDING_LABEL: Record<PendingKey, string> = { quote: "견적서", material: "자재", leave: "연차/휴가", qna: "QnA" };
+export type PendingKey = "quote" | "material" | "leave" | "qna" | "inspect";
+const ALL_KEYS: PendingKey[] = ["quote", "material", "leave", "qna", "inspect"];
+const PENDING_LABEL: Record<PendingKey, string> = { quote: "견적서", material: "자재", leave: "연차/휴가", qna: "QnA", inspect: "검사 지적사항" };
 
 type QuoteRow = { id: string; title?: string; subject?: string; team_id?: string; status?: string; created_at?: string };
 type MatRow = { id: string; site_name?: string; material_name?: string; item_name?: string; part_name?: string; quantity?: number | string; qty?: number | string; status?: string; request_at?: string; requested_at?: string; created_at?: string };
@@ -65,6 +68,8 @@ export type PendingSnapshot = {
   material: MatRow[];
   leave: LeaveRow[];
   qna: QnaRow[];
+  /** 미대응 검사 지적사항 — lib/pendingDefects.ts 기준(호기별 최신 검사 · failRow.status='미대응') */
+  inspect: PendingDefect[];
   /** 조회에 실패한 테이블 키. 비어 있지 않으면 「모두 처리됨」을 표시하지 않는다. */
   failed: PendingKey[];
   /** 마지막 조회 에러 메시지(디버그·안내용, 1줄) */
@@ -84,7 +89,7 @@ export type PendingRow = {
 const COLLAPSE_KEY = "lf_admin_pending_collapsed"; // "1" 접힘 · "0" 펼침
 
 // ── 공용 스토어 (위젯 + 사이드바 배지 공유 · 폴링 1개) ──
-const EMPTY: PendingSnapshot = { ready: false, quote: [], material: [], leave: [], qna: [], failed: [] };
+const EMPTY: PendingSnapshot = { ready: false, quote: [], material: [], leave: [], qna: [], inspect: [], failed: [] };
 let snapshot: PendingSnapshot = EMPTY;
 const listeners = new Set<() => void>();
 let started = false;
@@ -121,16 +126,17 @@ async function fetchPending(force = false) {
     }
     const cid = companyId;
 
-    // 4개 테이블 모두 select("*") — 실제 DB에 없는 컬럼을 이름으로 부르지 않는다.
+    // 앞의 4개 테이블은 select("*") — 실제 DB에 없는 컬럼을 이름으로 부르지 않는다.
     //  · quotes: company_id 컬럼 없음(RLS quotes_auth 가 site_id→sites.company_id 로 격리).
     //    /quote 의 loadQuotes 와 동일하게 관리자는 status 조건만, 팀원은 team_id 조건.
     //  · material_requests: company_id + status='신청중' (날짜 컬럼은 request_at — requested_at 없음)
     //  · leave_requests: company_id + status='pending' (days 컬럼 없음 — 일수는 날짜로 계산)
     //  · qna: /qna 과 동일하게 전체에서 answer_count=0
+    //  · safety_inspections: lib/pendingDefects.ts — 기존 컬럼만 골라 조회해 호기별 '미대응' 지적사항을 센다
     let quoteQ = supabase.from("quotes").select("*").eq("status", "승인대기").order("created_at", { ascending: false });
     if (!isAdminUser && teamName) quoteQ = quoteQ.eq("team_id", teamName);
 
-    const [qRes, mRes, lRes, nRes] = await Promise.all([
+    const [qRes, mRes, lRes, nRes, dRes] = await Promise.all([
       quoteQ,
       cid
         ? supabase.from("material_requests").select("*").eq("company_id", cid).eq("status", "신청중").order("created_at", { ascending: false })
@@ -139,6 +145,9 @@ async function fetchPending(force = false) {
         ? supabase.from("leave_requests").select("*").eq("company_id", cid).eq("status", "pending").order("created_at", { ascending: false })
         : Promise.resolve({ data: [] as any[], error: null }),
       supabase.from("qna").select("*").eq("answer_count", 0).order("created_at", { ascending: false }),
+      cid
+        ? loadPendingDefects(supabase, cid)
+        : Promise.resolve({ data: [] as PendingDefect[], error: null }),
     ]);
 
     // 에러는 숨기지 않는다 — 실패한 키를 모아 위젯에 「일부 조회 실패」로 노출하고, 「모두 처리됨」으로 덮지 않는다.
@@ -151,20 +160,21 @@ async function fetchPending(force = false) {
         console.warn(`[pending] ${key}`, errText(res.error));
       }
     };
-    collect("quote", qRes); collect("material", mRes); collect("leave", lRes); collect("qna", nRes);
+    collect("quote", qRes); collect("material", mRes); collect("leave", lRes); collect("qna", nRes); collect("inspect", dRes);
 
     // 서버 필터에 더해 한 번 더 상태값을 확인한다 (값이 어긋나면 위젯이 틀린 건수를 보여주지 않도록)
     const quote = qRes?.error ? [] : ((qRes?.data || []) as QuoteRow[]).filter((r) => r.status === "승인대기").sort(byDesc);
     const material = mRes?.error ? [] : ((mRes?.data || []) as MatRow[]).filter((r) => r.status === "신청중").sort(byDesc);
     const leave = lRes?.error ? [] : ((lRes?.data || []) as LeaveRow[]).filter((r) => r.status === "pending").sort(byDesc);
     const qna = nRes?.error ? [] : ((nRes?.data || []) as QnaRow[]).filter((r) => Number(r.answer_count || 0) === 0).sort(byDesc);
+    const inspect = dRes?.error ? [] : ((dRes?.data || []) as PendingDefect[]);
 
-    snapshot = { ready: true, quote, material, leave, qna, failed, lastError: msgs.length ? msgs.join(" · ") : undefined, retrying: false };
+    snapshot = { ready: true, quote, material, leave, qna, inspect, failed, lastError: msgs.length ? msgs.join(" · ") : undefined, retrying: false };
     emit();
   } catch (e: any) {
     console.warn("[pending] 조회 실패", e);
     // 네트워크 예외 등으로 통째로 실패해도 「0건 = 모두 처리됨」으로 보이면 안 된다
-    snapshot = { ready: true, quote: [], material: [], leave: [], qna: [], failed: [...ALL_KEYS], lastError: errText(e), retrying: false };
+    snapshot = { ready: true, quote: [], material: [], leave: [], qna: [], inspect: [], failed: [...ALL_KEYS], lastError: errText(e), retrying: false };
     emit();
   } finally {
     inflight = false;
@@ -296,6 +306,16 @@ export function buildPendingRows(s: PendingSnapshot): PendingRow[] {
   if (s.qna.length) {
     rows.push({ key: "qna", label: "미답변 QnA", sub: s.qna[0].title || "질문", n: s.qna.length, href: "/qna" });
   }
+  if (s.inspect.length) {
+    const first = s.inspect[0];
+    // inspct_de 는 YYYYMMDD (앞 8자리) — md() 와 달리 '-' 가 없으므로 직접 표기
+    const d = String(first.inspct_de || '').replace(/[^0-9]/g, '');
+    const when = d.length >= 8 ? `${d.slice(0, 4)}.${Number(d.slice(4, 6))}.${Number(d.slice(6, 8))}` : '';
+    const kind = [when, first.inspct_kind_nm].filter(Boolean).join(' ');
+    const sub = [first.site_name || "현장", kind].filter(Boolean).join(" · ")
+      + (s.inspect.length > 1 ? ` 외 ${s.inspect.length - 1}건` : "");
+    rows.push({ key: "inspect", label: "검사 지적사항", sub, n: s.inspect.length, href: "/inspect?filter=pending" });
+  }
   return rows;
 }
 
@@ -304,6 +324,7 @@ const RowIcon: Record<PendingRow["key"], (s: number) => React.ReactNode> = {
   material: WIcon.box,
   leave: WIcon.calendar,
   qna: WIcon.search,
+  inspect: WIcon.inspect,
 };
 
 // ── 위젯 본체 ────────────────────────────────────────
