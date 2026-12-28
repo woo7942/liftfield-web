@@ -8,6 +8,7 @@ import { useBackClose } from "@/lib/useBackClose";
 import { supabase } from "@/lib/supabase";
 import AdminAlerts from "@/components/AdminAlerts";
 import FaultAlerts from "@/components/FaultAlerts";
+import ExamAlerts from "@/components/ExamAlerts";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import { fetchUserProfile } from "@/lib/account";
 import AdminPendingWidget, { useAdminPending } from "@/components/admin/AdminPendingWidget";
@@ -58,6 +59,7 @@ const ADMIN_ONLY: Tab[] = [
   { key: "members", path: "/members", icon: AIcon.users,    label: "팀원 관리" },
   { key: "leave",   path: "/leave",   icon: AIcon.calendar, label: "연차/휴가" },
   { key: "team",    path: "/team",    icon: AIcon.userPlus, label: "팀원 초대" },
+  { key: "settings", path: "/settings", icon: Icon.settings, label: "설정" },
 ];
 
 // 관리자는 '홈'을 누르면 운영 대시보드로 이동
@@ -90,7 +92,7 @@ const SIDE_GROUPS: { title: string; keys: string[] }[] = [
   { title: "운영",      keys: ["home", "inspection", "inspect", "fault", "errorsearch"] },
   { title: "현장 관리", keys: ["sites", "quote", "material", "docs"] },
   { title: "팀 관리",   keys: ["members", "leave", "team"] },
-  { title: "자료",      keys: ["manual"] },
+  { title: "자료",      keys: ["manual", "settings"] },
 ];
 
 const SIDE_W = 232;      // 펼친 폭
@@ -188,8 +190,8 @@ export default function TabBar({ active }: { active: string }) {
   const isAdmin = mode === "company_admin";
   // 관리자는 어느 화면에 있든 자재·견적·휴가 신청 알림을 받음
   // 고장 알림(FaultAlerts)은 팀원·관리자 모두, 신청 알림(AdminAlerts)은 관리자만
-  if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} /><AdminAlerts /><FaultAlerts /><AdminPendingWidget /></>;
-  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} />{isAdmin && <AdminAlerts />}<FaultAlerts />{isAdmin && <AdminPendingWidget />}</>;
+  if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} /><AdminAlerts /><FaultAlerts /><ExamAlerts /><AdminPendingWidget /></>;
+  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} />{isAdmin && <AdminAlerts />}<FaultAlerts /><ExamAlerts />{isAdmin && <AdminPendingWidget />}</>;
 }
 
 // ─────────────────────────────────────────────
@@ -379,10 +381,14 @@ const AdChevIcon = (dir: "up" | "down", s: number) => (
 function tabsFor(mode: AccountMode): Tab[] {
   if (mode === "personal") return PERSONAL_TABS;
   if (mode !== "company_admin") return TABS;
-  return TABS.map((t) =>
-    t.key === "myleave" ? { ...t, key: "leave", path: "/leave", label: "연차/휴가" } :
-    t.key === "home" ? { ...t, path: ADMIN_PATH_OVERRIDE.home || t.path } : t
-  );
+  return [
+    ...TABS.map((t) =>
+      t.key === "myleave" ? { ...t, key: "leave", path: "/leave", label: "연차/휴가" } :
+      t.key === "home" ? { ...t, path: ADMIN_PATH_OVERRIDE.home || t.path } : t
+    ),
+    // 관리자 모바일 전체메뉴에서도 /settings 로 갈 수 있게 (검사일정 알림 ON/OFF 등)
+    { key: "settings", path: "/settings", icon: Icon.settings, label: "설정" },
+  ];
 }
 
 // 현재 계정의 메뉴를 3그룹으로 묶는다 (없는 메뉴는 자동 제외, 모든 메뉴가 정확히 한 그룹에 들어감)

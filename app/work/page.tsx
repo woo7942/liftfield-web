@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
 import { accountTypeOf } from "@/lib/account";
 import TabBar from "@/components/TabBar";
+import ExamAlertBanner from "@/components/ExamAlertBanner";
 
 // ── 작업 홈 전용 아이콘 (lib/theme 에 없는 것만) ─────
 const LIcon = {
@@ -276,7 +277,8 @@ export default function WorkPage() {
     );
 
     // 3) 자재 (회사: team 컬럼 / 개인: company_id)
-    let materialQuery = supabase.from("material_requests").select("*").order("requested_at", { ascending: true }).limit(30);
+    // material_requests 실제 날짜 컬럼은 request_at (requested_at 컬럼은 DB에 없다 — 42703 방지)
+    let materialQuery = supabase.from("material_requests").select("*").order("request_at", { ascending: true }).limit(30);
     materialQuery = personal ? materialQuery.eq("company_id", companyId ?? "") : materialQuery.eq("team", team);
     const { data: materialData, error: matErr } = await materialQuery;
     if (matErr) console.error("MATERIAL QUERY ERROR:", matErr.message);
@@ -450,6 +452,8 @@ export default function WorkPage() {
         </header>
 
         <main className="w2-main">
+          {/* 검사일정 알림 요약 배너 (D-3 ~ 오늘 · 없으면 미표시 · 설정 OFF/개인 계정 숨김) */}
+          <ExamAlertBanner variant="work" />
           <div className="w2-bento">
             {/* ── 히어로: 오늘의 진행률 ── */}
             <section className="w2-hero">

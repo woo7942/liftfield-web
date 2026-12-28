@@ -17,6 +17,7 @@ type PushPayload = {
   title: string;
   body: string;
   url: string; // 클릭 시 이동할 경로 (예: "/fault")
+  tag?: string; // 같은 날 요약 알림이 한 자리에만 쌓이게 하는 태그(선택)
 };
 
 export async function sendPushToUsers(userIds: string[], payload: PushPayload) {

@@ -16,6 +16,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
+import ExamAlertBanner from '@/components/ExamAlertBanner';
 import { fetchUserProfile } from '@/lib/account';
 
 // ── 타입 ─────────────────────────────────────
@@ -303,6 +304,8 @@ export default function OpsHomePage() {
           </header>
 
           <main className="d2-main">
+            {/* 검사일정 알림 요약 배너 (D-3 ~ 오늘 · 팀별 요약 · 없으면 미표시) */}
+            <ExamAlertBanner variant="dashboard" />
             {/* 운영 브리핑 히어로 */}
             <section className="d2-hero">
               <div className="d2-hl">

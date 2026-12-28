@@ -13,6 +13,7 @@ import UiCard from '@/components/ui/UiCard';
 import UiButton from '@/components/ui/UiButton';
 import { LF, LFH, lfSelectStyle } from '@/lib/ui-tokens';
 import { accountTypeOf } from '@/lib/account';
+import { ensurePushSubscription, requestPushPermission } from '@/lib/pushClient';
 import { useBackClose } from '@/lib/useBackClose';
 import {
   isEscalatorType,
@@ -102,17 +103,6 @@ const STATUS_COLOR: Record<string, string> = {
   '처리중':   C.primary,
   '완료':     C.green,
 };
-
-function urlBase64ToUint8Array(base64String: string) {
-  const padding = '='.repeat((4 - base64String.length % 4) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const rawData = window.atob(base64);
-  const outputArray = new Uint8Array(rawData.length);
-  for (let i = 0; i < rawData.length; i++) {
-    outputArray[i] = rawData.charCodeAt(i);
-  }
-  return outputArray;
-}
 
 const printHtml = (html: string) => {
   const win = window.open('', '_blank');
@@ -213,32 +203,22 @@ export default function FaultPage() {
     if (accountTypeOf(userInfo) === 'personal') return;
     if (typeof window === 'undefined' || !('Notification' in window)) return;
 
+    // 예전 while (!confirmed) window.confirm(...) 무한 루프는 제거했다.
+    //  · 권한이 이미 granted 이면 조용히 구독을 보증한다(구독이 없으면 재등록 · lib/pushClient)
+    //  · 권한이 default 이면 스스로 묻지 않는다 — [켜기] 버튼 같은 사용자 제스처에서만 요청
     if (Notification.permission === 'granted') {
       setSoundOn(true);
       localStorage.setItem('fault_sound_on', 'true');
-      return;
+      if (userInfo.uid && userInfo.company_id) {
+        ensurePushSubscription({
+          userId: userInfo.uid,
+          companyId: userInfo.company_id,
+          team: userInfo.team,
+        })
+          .then((res) => { if (res.ok) setPushEnabled(true); })
+          .catch(() => {});
+      }
     }
-
-    if (Notification.permission === 'denied') return;
-
-    let confirmed = false;
-    while (!confirmed) {
-      confirmed = window.confirm(
-        '새 고장 접수를 실시간으로 알려드리려고 합니다.\n알림을 받으시겠습니까?'
-      );
-    }
-
-    audioRef.current
-      ?.play()
-      .then(() => {
-        audioRef.current?.pause();
-        if (audioRef.current) audioRef.current.currentTime = 0;
-        setSoundOn(true);
-        localStorage.setItem('fault_sound_on', 'true');
-      })
-      .catch((err) => console.error('알림음 사전 재생 실패:', err));
-
-    enablePushNotification(true);
   }, [userInfo]);
 
   useEffect(() => {
@@ -416,45 +396,22 @@ export default function FaultPage() {
   };
 
   async function enablePushNotification(silent = false) {
-    try {
-      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-        if (!silent) alert('이 브라우저는 푸시 알림을 지원하지 않습니다.');
-        return;
-      }
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') {
-        if (!silent) alert('알림 권한이 거부되었습니다.');
-        return;
-      }
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      await navigator.serviceWorker.ready;
-
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(
-          process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!
-        ),
-      });
-
-      const subJson = subscription.toJSON();
-
-      await supabase.from('push_subscriptions').upsert(
-        {
-          user_id: userInfo?.uid,
-          company_id: userInfo?.company_id,
-          team: userInfo?.team,
-          endpoint: subJson.endpoint,
-          p256dh: subJson.keys?.p256dh,
-          auth: subJson.keys?.auth,
-        },
-        { onConflict: 'endpoint' }
-      );
-
+    // 사용자 제스처 안에서만 호출한다 (권한 요청 + 구독 보증 + push_subscriptions upsert)
+    if (!userInfo?.uid || !userInfo?.company_id) return;
+    const res = await requestPushPermission({
+      userId: userInfo.uid,
+      companyId: userInfo.company_id,
+      team: userInfo.team,
+    });
+    if (res.ok) {
       setPushEnabled(true);
       if (!silent) alert('푸시 알림이 활성화되었습니다.');
-    } catch (err) {
-      console.error('푸시 등록 실패:', err);
-      if (!silent) alert('푸시 알림 등록에 실패했습니다.');
+      return;
+    }
+    if (!silent) {
+      if (res.reason === 'unsupported') alert('이 브라우저는 푸시 알림을 지원하지 않습니다.');
+      else if (res.reason === 'denied' || res.reason === 'default') alert('알림 권한이 거부되었습니다.');
+      else alert('푸시 알림 등록에 실패했습니다.');
     }
   }
 
