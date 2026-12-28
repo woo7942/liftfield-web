@@ -27,6 +27,7 @@ import ClientImportModal, { ImportAppliedResult } from './ClientImportModal';
 import MonthlyFeeExportModal from './MonthlyFeeExportModal';
 import { isMissingColumnError } from '@/lib/hometax-excel';
 import { splitPhoneList, phoneTel } from '@/lib/phone';
+import { getDefaultTeamScope } from '@/lib/userPrefs';
 import SiteTimeline from '@/components/SiteTimeline';
 
 // ─── 타입 정의 ───
@@ -639,6 +640,18 @@ export default function TeamSitesPage() {
     reloadSites(userInfo.companyId).catch(console.error);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userInfo?.companyId]);
+
+  // 설정 › 현장 편의 › 일정 기본 보기 '내 팀' — 목록이 처음 열릴 때 한 번만 내 팀으로 맞춘다
+  const appliedScopeRef = useRef(false);
+  useEffect(() => {
+    if (appliedScopeRef.current) return;
+    if (getDefaultTeamScope() !== 'mine') { appliedScopeRef.current = true; return; }
+    if (!userInfo || userInfo.accountType === 'personal') return;
+    const myTeam = (userInfo.team || '').trim();
+    if (!myTeam || teams.length === 0) return;
+    appliedScopeRef.current = true;
+    if (teams.includes(myTeam)) setSelectedTeam(myTeam);
+  }, [userInfo, teams]);
 
   // ─── 거래처 엑셀 일괄등록 저장 완료 → 목록·상세 즉시 최신화 + 재조회 ───
   const handleImportApplied = async (result: ImportAppliedResult) => {

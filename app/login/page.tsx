@@ -7,6 +7,7 @@ import { completeOnboarding } from '@/lib/onboarding';
 import { checkTenantGate } from '@/lib/tenantGate';
 import { accountTypeOf } from '@/lib/account';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import { pickStartPage } from '@/lib/userPrefs';
 
 function LoginContent() {
   const router = useRouter();
@@ -60,7 +61,7 @@ function LoginContent() {
               pending_account_type: meta.pending_account_type || null,
               agree_marketing: meta.pending_agree_marketing,
             });
-            router.push(meta.pending_account_type === 'personal' ? '/work' : '/dashboard');
+            router.push(pickStartPage(meta.pending_account_type === 'personal' ? '/work' : '/dashboard'));
             return;
           } catch (e: any) {
             setError(e.message || '가입 처리 중 오류가 발생했어요.');
@@ -93,7 +94,8 @@ function LoginContent() {
       const isAdmin = userData.role === 'admin';
       const isMember = userData.role === 'member';
 
-      const redirectUrl = redirectParam || '/dashboard';
+      // 설정 › 현장 편의 › 기본 시작 화면 (저장값이 없으면 기존 흐름 '/dashboard' 그대로)
+      const redirectUrl = redirectParam || pickStartPage('/dashboard');
       if (redirectUrl.startsWith('/join')) {
         router.push(redirectUrl);
         return;

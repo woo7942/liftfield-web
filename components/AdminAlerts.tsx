@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { unlockSpeech, unlockVoices, playVoice, VOICE_FILES } from '@/components/FaultAlerts';
+import { notifEnabled } from '@/lib/userPrefs';
 
 // ── 감시할 테이블 (테이블 이름이 다르면 여기만 고치세요) ──
 const WATCH = [
@@ -111,6 +112,7 @@ export default function AdminAlerts() {
     const key = `${w.table}:${row.id}`;
     if (seen.current.has(key)) return;
     seen.current.add(key);
+    if (!notifEnabled('status')) return; // 설정 → 알림 설정 › 상태 변경 알림 OFF
 
     const t: Toast = { id: Date.now() + Math.random(), kind: w.kind, title: w.title(row), body: w.body(row), path: w.path };
     setToasts((prev) => [t, ...prev].slice(0, 4));

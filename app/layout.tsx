@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import RecoveryRedirect from '@/components/RecoveryRedirect'; // lf-auth-reset-v1
+import PrefsSync from '@/components/PrefsSync'; // lf-user-prefs-v1
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -22,6 +23,10 @@ export const metadata: Metadata = {
   },
 };
 
+// 첫 페인트 전에 저장된 테마/글자크기를 즉시 반영 (다크모드 깜빡임 방지)
+// · lib/userPrefs.ts 의 LS_THEME('lf_theme') / LS_FONT_SCALE('lf_font_scale') 와 같은 키를 읽는다.
+const PREPAINT_PREFS = `(function(){try{var d=document.documentElement;var t=null,f=null;try{t=localStorage.getItem('lf_theme');f=localStorage.getItem('lf_font_scale');}catch(e){}if(t!=='dark'&&t!=='light'&&t!=='system')t='light';var r='light';if(t==='dark')r='dark';else if(t==='system'){try{r=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}catch(e){}}d.dataset.theme=r;d.dataset.themePref=t;d.dataset.fontScale=(f==='large')?'large':'normal';}catch(e){try{var d2=document.documentElement;d2.dataset.theme='light';d2.dataset.fontScale='normal';}catch(e2){}}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -30,9 +35,13 @@ export default function RootLayout({
   return (
     <html
       lang="ko"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col"><RecoveryRedirect />{/* lf-auth-reset-v1 */}{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: PREPAINT_PREFS }} />
+      </head>
+      <body className="min-h-full flex flex-col"><RecoveryRedirect />{/* lf-auth-reset-v1 */}<PrefsSync />{children}</body>
     </html>
   );
 }

@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { notifEnabled } from '@/lib/userPrefs';
 
 const SOUND_KEY = 'lf_fault_alert_sound';
 export const FAULT_SPEECH = '고장이 접수되었습니다';
@@ -140,6 +141,7 @@ export default function FaultAlerts() {
           const myTeamFault = m.admin || !f.team || f.team === m.team;
           if (!myTeamFault) return;
           if (pathRef.current?.startsWith('/fault')) return; // 고장 화면이 직접 알림
+          if (!notifEnabled('fault')) return; // 설정 → 알림 설정 › 고장접수 알림 OFF
 
           const t: Toast = {
             id: Date.now() + Math.random(),

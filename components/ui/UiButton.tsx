@@ -4,7 +4,7 @@
 // LiftField 통일 버튼 (Phase 0)
 // Primary #2563EB solid r10 · Secondary outline --lf-border · Tonal #EFF6FF/#93C5FD/#1D4ED8 · Ghost · Danger #FEF2F2/#FCA5A5/#DC2626
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
-import { LF, LFH } from "@/lib/ui-tokens";
+import { LF } from "@/lib/ui-tokens";
 
 export type UiButtonVariant = "primary" | "secondary" | "tonal" | "ghost" | "danger";
 export type UiButtonSize = "sm" | "md" | "lg";
@@ -25,7 +25,7 @@ export type UiButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style
 
 const VARIANT_STYLE: Record<UiButtonVariant, CSSProperties> = {
   primary: {
-    background: LF.accent,
+    background: "var(--lf-accent-bg, #2563EB)",
     color: "#fff",
     border: "1px solid transparent",
     boxShadow: "0 4px 12px rgba(37,99,235,0.22)",
@@ -37,7 +37,7 @@ const VARIANT_STYLE: Record<UiButtonVariant, CSSProperties> = {
   },
   tonal: {
     background: LF.accentSoft,
-    color: LFH.tonalText,
+    color: "var(--lf-tonal-text, #1D4ED8)",
     border: `1px solid ${LF.accentLine}`,
   },
   ghost: {
@@ -46,9 +46,9 @@ const VARIANT_STYLE: Record<UiButtonVariant, CSSProperties> = {
     border: "1px solid transparent",
   },
   danger: {
-    background: LFH.dangerSoft,
+    background: "var(--lf-danger-soft, #FEF2F2)",
     color: LF.danger,
-    border: `1px solid ${LFH.dangerLine}`,
+    border: `1px solid var(--lf-danger-line, #FCA5A5)`,
   },
 };
 

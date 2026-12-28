@@ -381,7 +381,7 @@ export default function OpsHomePage() {
                   <span className="d2-kl">남은 점검</span>
                 </div>
                 <div className="d2-kv"><b>{st.left}</b><span>대</span></div>
-                <div className="d2-ks">미착수 현장 <b style={{ color: st.zero ? RED : undefined }}>{st.zero}곳</b></div>
+                <div className="d2-ks">미착수 현장 <b style={{ color: st.zero ? 'var(--lf-danger)' : undefined }}>{st.zero}곳</b></div>
               </button>
               <div className="d2-kpi">
                 <div className="d2-kt">

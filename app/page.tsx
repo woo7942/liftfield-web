@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { fetchUserProfile, accountTypeOf } from '@/lib/account';
+import { pickStartPage } from '@/lib/userPrefs';
 
 /* ------------------------------------------------------------------
    LiftField 랜딩 v3 (슬레이트 네이비 · 블러 벤토 6탭 · 개인/회사 비교)
@@ -40,20 +41,26 @@ export default function HomePage() {
         if (userData) {
           setUserInfo({ ...(userData as UserInfo), uid: session.user.id, account_type: accountType });
 
-          // 개인 계정은 회사 랜딩 대신 개인 작업 홈으로
+          // 개인 계정은 회사 랜딩 대신 개인 작업 홈으로 (설정된 기본 시작 화면이 있으면 그곳으로)
           if (accountType === 'personal') {
-            router.push('/work');
+            router.push(pickStartPage('/work'));
             return;
           }
 
           if (userData.company_id && userData.role !== 'admin' && !userData.super_admin) {
-            router.push('/work');
+            router.push(pickStartPage('/work'));
             return;
           }
           const subPlan = userData.subscription?.plan || 'trial';
           const hasCompany = userData.company_id && String(userData.company_id).trim() !== '';
           if (!hasCompany && (subPlan === 'pro' || subPlan === 'company')) {
             router.push('/setup');
+            return;
+          }
+          // 설정 › 현장 편의 › 기본 시작 화면 (비어 있으면 기존처럼 랜딩 표시)
+          const startPref = pickStartPage('');
+          if (startPref) {
+            router.push(startPref);
             return;
           }
         }
@@ -73,7 +80,7 @@ export default function HomePage() {
         if (userData) {
           setUserInfo({ ...(userData as UserInfo), uid: session.user.id, account_type: accountType });
           if (accountType === 'personal') {
-            router.push('/work');
+            router.push(pickStartPage('/work'));
             setAuthLoading(false);
             return;
           }
@@ -81,6 +88,9 @@ export default function HomePage() {
           const hasCompany = userData.company_id && String(userData.company_id).trim() !== '';
           if (!hasCompany && (subPlan === 'pro' || subPlan === 'company')) {
             router.push('/setup');
+          } else {
+            const startPref = pickStartPage('');
+            if (startPref) router.push(startPref);
           }
         }
         setAuthLoading(false);

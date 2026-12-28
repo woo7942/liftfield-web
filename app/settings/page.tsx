@@ -1,13 +1,13 @@
 "use client";
 import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import PageHeader from "@/components/ui/PageHeader";
 import UiCard from "@/components/ui/UiCard";
 import UiButton from "@/components/ui/UiButton";
-import { LF } from "@/lib/ui-tokens";
+import { LF, lfSelectStyle } from "@/lib/ui-tokens";
 import { fetchUserProfile } from "@/lib/account";
 import {
   EXAM_SETTING_EVENT,
@@ -15,27 +15,29 @@ import {
   isMissingColumnError,
   isMissingTableError,
 } from "@/lib/examAlerts";
-
-const C = {
-  bg: "#f3f5f9",
-  surface: "#ffffff",
-  ink: "#0f172a",
-  inkDim: "#64748b",
-  inkFaint: "#94a3b8",
-  line: "#e2e8f0",
-  primary: "#2563eb",
-  primaryLight: "#dbeafe",
-  red: "#dc2626",
-  redBg: "#fef2f2",
-  mono: "'Space Mono', monospace",
-};
+import {
+  LF_PREFS_EVENT,
+  START_PAGE_OPTIONS,
+  THEME_OPTIONS,
+  getDefaultStartPage,
+  getDefaultTeamScope,
+  getFontScale,
+  getNotifPrefs,
+  getTheme,
+  resetDisplayPrefs,
+  setDefaultStartPage,
+  setDefaultTeamScope,
+  setFontScale,
+  setNotifPref,
+  setTheme,
+  type LfFontScale,
+  type LfNotifPrefs,
+  type LfStartPage,
+  type LfTeamScope,
+  type LfTheme,
+} from "@/lib/userPrefs";
 
 const Icon = {
-  back: (s = 18) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M15 18l-6-6 6-6" />
-    </svg>
-  ),
   user: (s = 16) => (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
@@ -67,20 +69,153 @@ const Icon = {
       <path d="M10 21h4" />
     </svg>
   ),
+  sun: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  ),
+  sliders: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+    </svg>
+  ),
+  phone: (s = 16) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M11 18h2" />
+    </svg>
+  ),
 };
 
 function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
     <UiCard padding={18} style={{ marginBottom: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
-        <div style={{ width: 28, height: 28, borderRadius: 8, background: LF.accentSoft, color: LF.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          {icon}
-        </div>
+        <div style={{ width: 28, height: 28, borderRadius: 8, background: LF.accentSoft, color: LF.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>{icon}</div>
         <span style={{ fontSize: 14.5, fontWeight: 800, color: LF.text }}>{title}</span>
       </div>
       {children}
     </UiCard>
   );
+}
+
+function Row({
+  title,
+  desc,
+  children,
+  testid,
+}: {
+  title: string;
+  desc?: React.ReactNode;
+  children?: React.ReactNode;
+  testid?: string;
+}) {
+  return (
+    <div className="lf-set-row" data-testid={testid}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="lf-set-rt">{title}</div>
+        {desc && <div className="lf-set-rd">{desc}</div>}
+      </div>
+      {children && <div style={{ flex: "none", display: "flex", alignItems: "center" }}>{children}</div>}
+    </div>
+  );
+}
+
+function Switch({
+  on,
+  onToggle,
+  label,
+  testid,
+  disabled,
+}: {
+  on: boolean;
+  onToggle: () => void;
+  label: string;
+  testid: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      data-testid={testid}
+      data-on={on ? "1" : "0"}
+      disabled={disabled}
+      onClick={onToggle}
+      className="lf-set-switch"
+      style={{
+        flex: "none", width: 54, height: 32, borderRadius: 16, border: "none",
+        cursor: disabled ? "default" : "pointer", padding: 0,
+        background: on ? "var(--lf-switch-on, #2563EB)" : "var(--lf-switch-off, #cbd5e1)",
+        position: "relative", transition: "background .15s ease",
+        opacity: disabled ? 0.7 : 1,
+      }}
+    >
+      <span
+        style={{
+          position: "absolute", top: 3, left: on ? 25 : 3,
+          width: 26, height: 26, borderRadius: "50%", background: "#fff",
+          boxShadow: "0 1px 3px rgba(15,23,42,.25)", transition: "left .15s ease",
+        }}
+      />
+    </button>
+  );
+}
+
+function Seg<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  testidPrefix,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  ariaLabel: string;
+  testidPrefix: string;
+}) {
+  return (
+    <div className="lf-seg" role="group" aria-label={ariaLabel}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value || "default"}
+            type="button"
+            className={`lf-seg-btn${on ? " on" : ""}`}
+            aria-pressed={on}
+            data-testid={`${testidPrefix}-${o.value || "default"}`}
+            onClick={() => onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type PushPerm = "granted" | "default" | "denied" | "unsupported";
+
+function readPushPermission(): PushPerm {
+  try {
+    if (typeof window === "undefined" || typeof Notification === "undefined") return "unsupported";
+    const p = Notification.permission;
+    if (p === "granted" || p === "denied") return p;
+    return "default";
+  } catch {
+    return "unsupported";
+  }
+}
+
+function pushPermLabel(p: PushPerm): string {
+  if (p === "granted") return "허용됨";
+  if (p === "unsupported") return "미지원";
+  return "미허용";
 }
 
 export default function SettingsPage() {
@@ -98,6 +233,14 @@ export default function SettingsPage() {
   const [examAlertLocalOnly, setExamAlertLocalOnly] = useState(false);
   const [examAlertSaving, setExamAlertSaving] = useState(false);
 
+  // 화면·알림·현장 편의 (이 기기 localStorage — lib/userPrefs)
+  const [theme, setThemeState] = useState<LfTheme>("light");
+  const [fontScale, setFontScaleState] = useState<LfFontScale>("normal");
+  const [notif, setNotif] = useState<LfNotifPrefs>({ fault: true, status: true, weekly: true });
+  const [startPage, setStartPageState] = useState<LfStartPage>("");
+  const [teamScope, setTeamScopeState] = useState<LfTeamScope>("all");
+  const [pushPerm, setPushPerm] = useState<PushPerm>("default");
+
   const [name, setName] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
 
@@ -108,6 +251,26 @@ export default function SettingsPage() {
   const [withdrawAgree, setWithdrawAgree] = useState(false);
   const [withdrawTyped, setWithdrawTyped] = useState("");
   const [withdrawing, setWithdrawing] = useState(false);
+
+  const refreshLocalPrefs = useCallback(() => {
+    setThemeState(getTheme());
+    setFontScaleState(getFontScale());
+    setNotif(getNotifPrefs());
+    setStartPageState(getDefaultStartPage());
+    setTeamScopeState(getDefaultTeamScope());
+    setPushPerm(readPushPermission());
+  }, []);
+
+  useEffect(() => {
+    refreshLocalPrefs();
+    const onPrefs = () => refreshLocalPrefs();
+    window.addEventListener(LF_PREFS_EVENT, onPrefs);
+    window.addEventListener("storage", onPrefs);
+    return () => {
+      window.removeEventListener(LF_PREFS_EVENT, onPrefs);
+      window.removeEventListener("storage", onPrefs);
+    };
+  }, [refreshLocalPrefs]);
 
   useEffect(() => {
     const init = async () => {
@@ -197,6 +360,11 @@ export default function SettingsPage() {
     setExamAlertSaving(false);
   };
 
+  const handleToggleNotif = (key: keyof LfNotifPrefs) => {
+    const next = setNotifPref(key, !notif[key]);
+    setNotif(next);
+  };
+
   const handleSaveName = async () => {
     if (!name.trim()) { alert("이름을 입력해주세요."); return; }
     setNameSaving(true);
@@ -225,6 +393,17 @@ export default function SettingsPage() {
     } finally {
       setPwSending(false);
     }
+  };
+
+  const handleResetDisplayPrefs = () => {
+    if (!window.confirm("저장된 화면 설정(테마·글자 크기·알림·기본 화면)을 처음 상태로 되돌릴까요?\n검사일정 알림과 계정 정보는 그대로 남아요.")) return;
+    resetDisplayPrefs();
+    refreshLocalPrefs();
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.push("/login");
   };
 
   const handleWithdraw = async () => {
@@ -270,6 +449,8 @@ export default function SettingsPage() {
     return <div style={{ minHeight: "100vh", background: LF.bg, padding: 40, textAlign: "center", color: LF.muted }}>불러오는 중...</div>;
   }
 
+  const startOptions = START_PAGE_OPTIONS.filter((o) => o.value !== "/dashboard" || !isPersonal);
+
   return (
     <div style={{ minHeight: "100vh", background: LF.bg, color: LF.text, paddingBottom: 40 }}>
       <PageHeader backHref="/work" title="설정" maxWidth={480} />
@@ -281,12 +462,13 @@ export default function SettingsPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span
               data-account-type={accountType}
+              className="lf-set-badge"
               style={{
                 display: "inline-flex", alignItems: "center", gap: 6,
                 padding: "5px 10px", borderRadius: 999, fontSize: 12.5, fontWeight: 800,
-                background: isPersonal ? "#EEF2F6" : "#EFF6FF",
-                color: isPersonal ? "#2B4257" : "#1D4ED8",
-                border: `1px solid ${isPersonal ? "#CBD5E1" : "#BFDBFE"}`,
+                background: isPersonal ? "var(--lf-chip-bg, #EEF2F6)" : "var(--lf-chip-bg-co, #EFF6FF)",
+                color: isPersonal ? "var(--lf-chip-fg, #2B4257)" : "var(--lf-chip-fg-co, #1D4ED8)",
+                border: `1px solid ${isPersonal ? "var(--lf-chip-line, #CBD5E1)" : "var(--lf-chip-line-co, #BFDBFE)"}`,
               }}
             >
               {isPersonal ? "👤 개인 계정" : "🏢 회사 계정"}
@@ -299,10 +481,39 @@ export default function SettingsPage() {
           </p>
         </Card>
 
-        {/* 검사 일정 알림 ON/OFF (회사 계정) */}
-        {!isPersonal && (
-          <Card title="검사 일정 알림" icon={Icon.bell(14)}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {/* 화면 표시 */}
+        <Card title="화면 표시" icon={Icon.sun(14)}>
+          <div className="lf-set-lab">테마</div>
+          <Seg
+            ariaLabel="테마"
+            testidPrefix="theme-seg"
+            value={theme}
+            onChange={(v) => { setTheme(v); setThemeState(v); }}
+            options={THEME_OPTIONS.map((o) => ({
+              value: o.value,
+              label: o.value === "light" ? "☀️ 라이트" : o.value === "dark" ? "🌙 다크" : "🖥️ 시스템 자동",
+            }))}
+          />
+          <p className="lf-set-hint">누르는 즉시 앱 전체에 적용돼요. &lsquo;시스템 자동&rsquo;은 기기 설정(다크/라이트)을 따라가요.</p>
+
+          <div className="lf-set-lab" style={{ marginTop: 16 }}>글자 크기</div>
+          <Seg
+            ariaLabel="글자 크기"
+            testidPrefix="font-seg"
+            value={fontScale}
+            onChange={(v) => { setFontScale(v); setFontScaleState(v); }}
+            options={[
+              { value: "normal" as LfFontScale, label: "보통" },
+              { value: "large" as LfFontScale, label: "크게" },
+            ]}
+          />
+          <p className="lf-set-hint">&lsquo;크게&rsquo;는 글자와 화면을 약 6% 키워요. 인쇄 문서에는 적용되지 않아요.</p>
+        </Card>
+
+        {/* 알림 설정 */}
+        <Card title="알림 설정" icon={Icon.bell(14)}>
+          {!isPersonal && (
+            <div className="lf-set-row" style={{ paddingTop: 0 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 800, color: LF.text }}>검사일정 알림 받기</div>
                 <div style={{ fontSize: 12, color: LF.muted, marginTop: 4, lineHeight: 1.55 }}>
@@ -310,55 +521,104 @@ export default function SettingsPage() {
                   {isAdmin ? "관리자는 전체 팀을 팀별로 묶은 요약 1건으로 받아요." : "내 팀 검사 일정만 받아요."}
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={examAlertOn}
-                aria-label="검사일정 알림 받기"
-                data-testid="exam-alert-switch"
-                data-on={examAlertOn ? "1" : "0"}
-                disabled={examAlertSaving}
-                onClick={handleToggleExamAlert}
-                style={{
-                  flex: "none", width: 54, height: 32, borderRadius: 16, border: "none",
-                  cursor: examAlertSaving ? "default" : "pointer", padding: 0,
-                  background: examAlertOn ? LF.accent : "#cbd5e1",
-                  position: "relative", transition: "background .15s ease",
-                  opacity: examAlertSaving ? 0.7 : 1,
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute", top: 3, left: examAlertOn ? 25 : 3,
-                    width: 26, height: 26, borderRadius: "50%", background: "#fff",
-                    boxShadow: "0 1px 3px rgba(15,23,42,.25)", transition: "left .15s ease",
-                  }}
+              <div style={{ flex: "none", display: "flex", alignItems: "center" }}>
+                <Switch
+                  on={examAlertOn}
+                  onToggle={handleToggleExamAlert}
+                  label="검사일정 알림 받기"
+                  testid="exam-alert-switch"
+                  disabled={examAlertSaving}
                 />
-              </button>
+              </div>
             </div>
+          )}
+          {!isPersonal && (
             <div
               data-testid="exam-alert-state"
-              style={{ marginTop: 10, fontSize: 12, fontWeight: 700, color: examAlertOn ? "#1D4F7C" : "#64748B" }}
+              style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: examAlertOn ? "var(--lf-on-text, #1D4F7C)" : LF.muted }}
             >
               {examAlertOn ? "● ON · 받는 중" : "○ OFF · 받지 않음"}
             </div>
-            {examAlertLocalOnly && (
-              <p style={{ fontSize: 11.5, color: LF.muted, marginTop: 6, lineHeight: 1.5 }}>
-                저장소가 아직 준비되지 않아 이 기기에만 저장돼요. (SQL 적용 후 자동으로 계정에 저장됩니다)
-              </p>
-            )}
-            {examAlertOn && (
-              <p style={{ fontSize: 11.5, color: LF.muted, marginTop: 6, lineHeight: 1.5 }}>
-                기기 알림(잠금화면)은 화면 오른쪽 🔔 벨 → [켜기]에서 한 번만 권한을 허용해 주세요.
-              </p>
-            )}
-            {!isAdmin && (
-              <p style={{ fontSize: 11.5, color: LF.muted, marginTop: 4, lineHeight: 1.5 }}>
-                검사 일정이 D-3 안에 새로 잡히면 다음 아침에 바로 1차 알림이 가요.
-              </p>
-            )}
-          </Card>
-        )}
+          )}
+          {!isPersonal && examAlertLocalOnly && (
+            <p style={{ fontSize: 11.5, color: LF.muted, marginTop: 6, lineHeight: 1.5 }}>
+              저장소가 아직 준비되지 않아 이 기기에만 저장돼요. (SQL 적용 후 자동으로 계정에 저장됩니다)
+            </p>
+          )}
+          {!isPersonal && examAlertOn && (
+            <p style={{ fontSize: 11.5, color: LF.muted, marginTop: 6, lineHeight: 1.55 }}>
+              기기 알림(잠금화면)은 화면 오른쪽 🔔 벨 → [켜기]에서 한 번만 권한을 허용해 주세요.
+            </p>
+          )}
+          {!isPersonal && !isAdmin && (
+            <p style={{ fontSize: 11.5, color: LF.muted, marginTop: 4, lineHeight: 1.5 }}>
+              검사 일정이 D-3 안에 새로 잡히면 다음 아침에 바로 1차 알림이 가요.
+            </p>
+          )}
+
+          <Row
+            title="고장접수 알림"
+            desc="우리 팀에 새 고장이 접수되면 앱 안 알림으로 알려드려요."
+            testid="notif-fault-row"
+          >
+            <Switch on={notif.fault} onToggle={() => handleToggleNotif("fault")} label="고장접수 알림" testid="notif-fault-switch" />
+          </Row>
+          <Row
+            title="자재·견적·휴가 상태 변경 알림"
+            desc="승인·반려·처리완료처럼 상태가 바뀌면 앱 안 알림으로 알려드려요."
+            testid="notif-status-row"
+          >
+            <Switch on={notif.status} onToggle={() => handleToggleNotif("status")} label="상태 변경 알림" testid="notif-status-switch" />
+          </Row>
+          {isAdmin && (
+            <Row
+              title="월요일 주간 경영 요약"
+              desc="매주 월요일 아침, 지난주 현장·견적 요약을 관리자에게 보내요."
+              testid="notif-weekly-row"
+            >
+              <Switch on={notif.weekly} onToggle={() => handleToggleNotif("weekly")} label="월요일 주간 경영 요약" testid="notif-weekly-switch" />
+            </Row>
+          )}
+
+          <div className="lf-set-perm" data-testid="push-permission">
+            브라우저 알림 권한 · <b data-perm={pushPerm}>{pushPermLabel(pushPerm)}</b>
+          </div>
+        </Card>
+
+        {/* 현장 편의 */}
+        <Card title="현장 편의" icon={Icon.sliders(14)}>
+          <div className="lf-set-lab">기본 시작 화면</div>
+          <select
+            className="lf-select lf-set-select"
+            aria-label="기본 시작 화면"
+            data-testid="start-page-select"
+            value={startPage}
+            onChange={(e) => { const v = e.target.value as LfStartPage; setDefaultStartPage(v); setStartPageState(v); }}
+            style={{ ...lfSelectStyle, width: "100%", height: 44, borderRadius: 12, fontSize: 14 }}
+          >
+            {startOptions.map((o) => (
+              <option key={o.value || "default"} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+          <p className="lf-set-hint">&lsquo;기본 흐름&rsquo;은 지금처럼 로그인 후 계정 유형에 맞는 화면으로 이동해요.</p>
+
+          {!isPersonal && (
+            <>
+              <div className="lf-set-lab" style={{ marginTop: 16 }}>일정 기본 보기</div>
+              <Seg
+                ariaLabel="일정 기본 보기"
+                testidPrefix="teamscope-seg"
+                value={teamScope}
+                onChange={(v) => { setDefaultTeamScope(v); setTeamScopeState(v); }}
+                options={[
+                  { value: "all" as LfTeamScope, label: "전체 팀" },
+                  { value: "mine" as LfTeamScope, label: "내 팀" },
+                ]}
+              />
+              <p className="lf-set-hint">팀별 현장을 열 때 처음 보여줄 범위예요. &lsquo;내 팀&rsquo;을 고르면 내 팀 현장만 먼저 보여줘요.</p>
+            </>
+          )}
+        </Card>
 
         {/* 초대코드로 회사 합류 — 개인 계정 전용 진입점 */}
         {isPersonal && (
@@ -410,6 +670,27 @@ export default function SettingsPage() {
           </UiButton>
         </Card>
 
+        {/* 기기·앱 관리 */}
+        <Card title="기기·앱 관리" icon={Icon.phone(14)}>
+          <Row title="현재 버전" desc="웹·앱 공통 최신 버전이에요.">
+            <span className="lf-set-val" data-testid="app-version">LiftField v2</span>
+          </Row>
+          <Row title="로그인 이메일">
+            <span className="lf-set-val lf-set-email" data-testid="settings-email">{email}</span>
+          </Row>
+          <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
+            <UiButton variant="secondary" fullWidth height={44} data-testid="reset-display-prefs" onClick={handleResetDisplayPrefs}>
+              저장된 화면 설정 초기화
+            </UiButton>
+            <UiButton variant="secondary" fullWidth height={44} data-testid="settings-logout" onClick={handleLogout}>
+              로그아웃
+            </UiButton>
+          </div>
+          <p className="lf-set-hint" style={{ marginTop: 10 }}>
+            화면 설정은 이 기기에만 저장돼요. 초기화해도 검사일정 알림·계정 정보는 그대로예요.
+          </p>
+        </Card>
+
         {/* 회원 탈퇴 */}
         <Card title="회원 탈퇴" icon={Icon.alertTriangle(14)}>
           {!showWithdrawConfirm ? (
@@ -424,22 +705,22 @@ export default function SettingsPage() {
             </>
           ) : (
             <div>
-              <div style={{ background: C.redBg, border: `1px solid #fecaca`, borderRadius: 10, padding: 14, marginBottom: 14 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: C.red, marginBottom: 6 }}>정말 탈퇴하시겠습니까?</div>
-                <div style={{ fontSize: 12, color: "#991b1b", lineHeight: 1.6 }}>
+              <div className="lf-set-dangerbox" style={{ background: "var(--lf-danger-soft, #FEF2F2)", border: "1px solid var(--lf-danger-line, #fecaca)", borderRadius: 10, padding: 14, marginBottom: 14 }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: "var(--lf-danger, #DC2626)", marginBottom: 6 }}>정말 탈퇴하시겠습니까?</div>
+                <div style={{ fontSize: 12, color: "var(--lf-danger-text, #991b1b)", lineHeight: 1.6 }}>
                   탈퇴 즉시 계정 정보가 삭제되며, 이 작업은 되돌릴 수 없습니다.<br />
                   탈퇴 후에는 동일한 계정으로 다시 로그인할 수 없으니 신중하게 진행해주세요.
                 </div>
               </div>
 
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 12, fontSize: 12.5, color: C.ink, cursor: "pointer" }}>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 12, fontSize: 12.5, color: LF.text, cursor: "pointer" }}>
                 <input type="checkbox" checked={withdrawAgree} onChange={e => setWithdrawAgree(e.target.checked)} style={{ marginTop: 2 }} />
                 <span>위 내용을 확인했으며, 탈퇴에 동의합니다.</span>
               </label>
 
               <div style={{ marginBottom: 14 }}>
                 <label style={{ fontSize: 11.5, color: LF.muted, fontWeight: 700, display: "block", marginBottom: 6 }}>
-                  계속하려면 아래 입력창에 <strong style={{ color: LF.danger }}>탈퇴합니다</strong> 를 입력해주세요.
+                  계속하려면 아래 입력창에 <strong style={{ color: "var(--lf-danger, #DC2626)" }}>탈퇴합니다</strong> 를 입력해주세요.
                 </label>
                 <input
                   value={withdrawTyped}

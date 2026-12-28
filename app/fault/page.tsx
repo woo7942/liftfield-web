@@ -99,11 +99,13 @@ const STATUS_LABEL: Record<string, string> = {
 
 // ── 상태별 색상 (메인화면 팔레트 기준) ──
 const STATUS_COLOR: Record<string, string> = {
-  '접수대기': C.amber,
-  '접수':     C.amber,
-  '처리중':   C.primary,
-  '완료':     C.green,
+  '접수대기': LF.warn,
+  '접수':     LF.warn,
+  '처리중':   LF.accent,
+  '완료':     LF.ok,
 };
+// 색 토큰의 알파 배경 — 라이트에서는 기존 hex+알파(#hex12)와 같은 합성 결과, 다크에서는 다크 토큰에 맞춰 자동 보정
+const tint = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, transparent)`;
 
 const printHtml = (html: string) => {
   const win = window.open('', '_blank');
@@ -793,10 +795,10 @@ const groupedElevators = useMemo(() => {
 
   const stats = [
     { label: '전체', count: monthFaults.length, color: C.inkDim },
-    { label: '접수대기', count: monthFaults.filter(f => f.status === '접수대기').length, color: C.amber },
-    { label: '접수', count: monthFaults.filter(f => f.status === '접수').length, color: C.amber },
-    { label: '처리중', count: monthFaults.filter(f => f.status === '처리중').length, color: C.primary },
-    { label: '완료', count: monthFaults.filter(f => f.status === '완료').length, color: C.green },
+    { label: '접수대기', count: monthFaults.filter(f => f.status === '접수대기').length, color: LF.warn },
+    { label: '접수', count: monthFaults.filter(f => f.status === '접수').length, color: LF.warn },
+    { label: '처리중', count: monthFaults.filter(f => f.status === '처리중').length, color: LF.accent },
+    { label: '완료', count: monthFaults.filter(f => f.status === '완료').length, color: LF.ok },
   ];
 
   // ─── 모바일 뒤로가기 + Esc: 겹쳐 열린 모달을 맨 위부터 1개씩 닫기 ───
@@ -860,13 +862,13 @@ const groupedElevators = useMemo(() => {
       <div style={{ maxWidth: 920, margin: '0 auto' }}>
         {/* ── 월 선택 ── */}
         <div style={{ padding: '0 16px 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button onClick={() => moveMonth(-1)} style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.line}`, background: C.surface, color: C.inkDim, fontWeight: 800, cursor: 'pointer' }}>‹</button>
-          <div style={{ fontSize: 16, fontWeight: 800, color: C.ink, minWidth: 108, textAlign: 'center' }}>{ym.y}년 {ym.m}월</div>
-          <button onClick={() => moveMonth(1)} disabled={isThisMonth} style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.line}`, background: C.surface, color: C.inkDim, fontWeight: 800, cursor: isThisMonth ? 'default' : 'pointer', opacity: isThisMonth ? 0.35 : 1 }}>›</button>
+          <button onClick={() => moveMonth(-1)} style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontWeight: 800, cursor: 'pointer' }}>‹</button>
+          <div style={{ fontSize: 16, fontWeight: 800, color: LF.text, minWidth: 108, textAlign: 'center' }}>{ym.y}년 {ym.m}월</div>
+          <button onClick={() => moveMonth(1)} disabled={isThisMonth} style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontWeight: 800, cursor: isThisMonth ? 'default' : 'pointer', opacity: isThisMonth ? 0.35 : 1 }}>›</button>
           {!isThisMonth && (
-            <button onClick={() => { const d = new Date(); setYm({ y: d.getFullYear(), m: d.getMonth() + 1 }); }} style={{ background: 'none', border: 'none', color: C.primary, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>이번 달</button>
+            <button onClick={() => { const d = new Date(); setYm({ y: d.getFullYear(), m: d.getMonth() + 1 }); }} style={{ background: 'none', border: 'none', color: LF.accent, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>이번 달</button>
           )}
-          <button onClick={() => setShowAnalysis(v => !v)} style={{ marginLeft: 'auto', padding: '7px 12px', borderRadius: 10, border: `1px solid ${C.line}`, background: showAnalysis ? C.ink : C.surface, color: showAnalysis ? '#fff' : C.inkSoft, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+          <button onClick={() => setShowAnalysis(v => !v)} style={{ marginLeft: 'auto', padding: '7px 12px', borderRadius: 10, border: `1px solid ${LF.border}`, background: showAnalysis ? C.ink : LF.surface, color: showAnalysis ? '#fff' : LF.textSoft, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
             월별 분석 {showAnalysis ? '▴' : '▾'}
           </button>
         </div>
@@ -875,25 +877,25 @@ const groupedElevators = useMemo(() => {
         <UiCard padding="14px 16px" style={{ margin: '0 16px 10px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 6 }}>
             {[
-              ['접수', `${monthOnly.length}`, '건', prevCount || monthOnly.length ? (diff === 0 ? '전월과 동일' : `전월 대비 ${diff > 0 ? '+' : ''}${diff}`) : '', diff > 0 ? C.red : C.inkFaint],
-              ['처리 완료', `${mDone.length}`, '건', `미처리 ${monthOnly.length - mDone.length}건`, C.inkFaint],
-              ['처리율', `${mRate}`, '%', '', C.inkFaint],
-              ['평균 처리', fmtDur(avgMin), '', '접수→완료', C.inkFaint],
+              ['접수', `${monthOnly.length}`, '건', prevCount || monthOnly.length ? (diff === 0 ? '전월과 동일' : `전월 대비 ${diff > 0 ? '+' : ''}${diff}`) : '', diff > 0 ? LF.danger : LF.faint],
+              ['처리 완료', `${mDone.length}`, '건', `미처리 ${monthOnly.length - mDone.length}건`, LF.faint],
+              ['처리율', `${mRate}`, '%', '', LF.faint],
+              ['평균 처리', fmtDur(avgMin), '', '접수→완료', LF.faint],
             ].map(([k, v, u, foot, fc]) => (
               <div key={k as string} style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 11, color: C.inkDim, fontWeight: 700, whiteSpace: 'nowrap' }}>{k}</div>
-                <div style={{ fontSize: 19, fontWeight: 800, color: C.ink, fontFamily: C.mono, whiteSpace: 'nowrap', marginTop: 2 }}>
-                  {v}<span style={{ fontSize: 11.5, color: C.inkFaint, fontWeight: 600, marginLeft: 1 }}>{u}</span>
+                <div style={{ fontSize: 11, color: LF.muted, fontWeight: 700, whiteSpace: 'nowrap' }}>{k}</div>
+                <div style={{ fontSize: 19, fontWeight: 800, color: LF.text, fontFamily: C.mono, whiteSpace: 'nowrap', marginTop: 2 }}>
+                  {v}<span style={{ fontSize: 11.5, color: LF.faint, fontWeight: 600, marginLeft: 1 }}>{u}</span>
                 </div>
                 {foot && <div style={{ fontSize: 10.5, color: fc as string, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{foot}</div>}
               </div>
             ))}
           </div>
-          <div style={{ height: 6, borderRadius: 3, background: C.bg, overflow: 'hidden', marginTop: 12 }}>
-            <div style={{ width: `${mRate}%`, height: '100%', background: C.green, borderRadius: 3 }} />
+          <div style={{ height: 6, borderRadius: 3, background: LF.bg, overflow: 'hidden', marginTop: 12 }}>
+            <div style={{ width: `${mRate}%`, height: '100%', background: LF.ok, borderRadius: 3 }} />
           </div>
           {carryCount > 0 && (
-            <div style={{ marginTop: 10, fontSize: 12, color: C.red, fontWeight: 700 }}>
+            <div style={{ marginTop: 10, fontSize: 12, color: LF.danger, fontWeight: 700 }}>
               지난 달에서 넘어온 미처리 {carryCount}건이 목록에 함께 표시돼요
             </div>
           )}
@@ -902,12 +904,12 @@ const groupedElevators = useMemo(() => {
         {/* ── 월별 분석 (펼침) ── */}
         {showAnalysis && (
           <div style={{ margin: '0 16px 12px', display: 'grid', gap: 10 }}>
-            <div style={{ background: C.surface, border: `1px solid ${C.line}`, borderRadius: 14, padding: '14px 16px' }}>
+            <div style={{ background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14, padding: '14px 16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
-                <b style={{ fontSize: 13.5, color: C.ink }}>최근 6개월</b>
-                <span style={{ marginLeft: 'auto', fontSize: 11, color: C.inkFaint, display: 'flex', gap: 10 }}>
-                  <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: C.line, marginRight: 4 }} />접수</span>
-                  <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: C.green, marginRight: 4 }} />완료</span>
+                <b style={{ fontSize: 13.5, color: LF.text }}>최근 6개월</b>
+                <span style={{ marginLeft: 'auto', fontSize: 11, color: LF.faint, display: 'flex', gap: 10 }}>
+                  <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: LF.border, marginRight: 4 }} />접수</span>
+                  <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: LF.ok, marginRight: 4 }} />완료</span>
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 120 }}>
@@ -915,11 +917,11 @@ const groupedElevators = useMemo(() => {
                   const sel = t.y === ym.y && t.m === ym.m;
                   return (
                     <button key={`${t.y}-${t.m}`} onClick={() => setYm({ y: t.y, m: t.m })} style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 4, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-                      <span style={{ fontSize: 10.5, fontWeight: 800, color: sel ? C.ink : C.inkFaint, fontFamily: C.mono }}>{t.total}</span>
-                      <div style={{ width: '100%', maxWidth: 30, height: Math.max(3, (t.total / trendMax) * 80), background: sel ? `${C.primary}33` : C.line, borderRadius: '5px 5px 2px 2px', position: 'relative', overflow: 'hidden' }}>
-                        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: t.total ? `${(t.done / t.total) * 100}%` : 0, background: C.green }} />
+                      <span style={{ fontSize: 10.5, fontWeight: 800, color: sel ? LF.text : LF.faint, fontFamily: C.mono }}>{t.total}</span>
+                      <div style={{ width: '100%', maxWidth: 30, height: Math.max(3, (t.total / trendMax) * 80), background: sel ? tint(LF.accent, 20) : LF.border, borderRadius: '5px 5px 2px 2px', position: 'relative', overflow: 'hidden' }}>
+                        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: t.total ? `${(t.done / t.total) * 100}%` : 0, background: LF.ok }} />
                       </div>
-                      <span style={{ fontSize: 11, fontWeight: sel ? 800 : 600, color: sel ? C.primary : C.inkDim }}>{t.m}월</span>
+                      <span style={{ fontSize: 11, fontWeight: sel ? 800 : 600, color: sel ? LF.accent : LF.muted }}>{t.m}월</span>
                     </button>
                   );
                 })}
@@ -928,14 +930,14 @@ const groupedElevators = useMemo(() => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               {[['고장 많은 호기', topUnits], ['고장 원인', topCauses]].map(([title, rows]) => (
-                <div key={title as string} style={{ background: C.surface, border: `1px solid ${C.line}`, borderRadius: 14, padding: '12px 14px', minWidth: 0 }}>
-                  <b style={{ fontSize: 13, color: C.ink }}>{title as string}</b>
-                  {(rows as [string, number][]).length === 0 && <div style={{ fontSize: 12, color: C.inkFaint, padding: '10px 0' }}>데이터 없음</div>}
+                <div key={title as string} style={{ background: LF.surface, border: `1px solid ${LF.border}`, borderRadius: 14, padding: '12px 14px', minWidth: 0 }}>
+                  <b style={{ fontSize: 13, color: LF.text }}>{title as string}</b>
+                  {(rows as [string, number][]).length === 0 && <div style={{ fontSize: 12, color: LF.faint, padding: '10px 0' }}>데이터 없음</div>}
                   {(rows as [string, number][]).map(([k, n], i) => (
                     <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12 }}>
-                      <span style={{ width: 16, color: i === 0 ? C.red : C.inkFaint, fontWeight: 800 }}>{i + 1}</span>
-                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: C.inkSoft, fontWeight: 600 }}>{k}</span>
-                      <b style={{ color: C.ink, fontFamily: C.mono }}>{n}</b>
+                      <span style={{ width: 16, color: i === 0 ? LF.danger : LF.faint, fontWeight: 800 }}>{i + 1}</span>
+                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: LF.textSoft, fontWeight: 600 }}>{k}</span>
+                      <b style={{ color: LF.text, fontFamily: C.mono }}>{n}</b>
                     </div>
                   ))}
                 </div>
@@ -991,29 +993,29 @@ const groupedElevators = useMemo(() => {
           )}
 
           {filteredFaults.map((f) => {
-            const color = STATUS_COLOR[f.status] || C.inkFaint;
+            const color = STATUS_COLOR[f.status] || LF.faint;
             const hoursAgo = f.created_at ? (Date.now() - new Date(f.created_at).getTime()) / 3600000 : 0;
             const urgent = f.status === '접수대기' && hoursAgo >= 2;
-            const chipColor = urgent ? C.red : color;
+            const chipColor = urgent ? LF.danger : color;
             return (
               <UiCard key={f.id} accent={chipColor} padding="12px 14px" style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <div
                     style={{
                       width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-                      background: `${chipColor}12`, color: chipColor,
+                      background: tint(chipColor, 7), color: chipColor,
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      border: `1px solid ${chipColor}20`,
+                      border: `1px solid ${tint(chipColor, 12)}`,
                     }}
                   >
                     {Icon.wrench(18)}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
-                      <span style={{ padding: '2px 7px', borderRadius: 6, background: `${chipColor}15`, color: chipColor, fontSize: 11, fontWeight: 800 }}>
+                      <span style={{ padding: '2px 7px', borderRadius: 6, background: tint(chipColor, 8), color: chipColor, fontSize: 11, fontWeight: 800 }}>
                         {urgent ? '긴급' : STATUS_LABEL[f.status] || f.status}
                       </span>
-                      {isCarry(f) && <span style={{ padding: '2px 7px', borderRadius: 6, background: `${C.red}12`, color: C.red, fontSize: 11, fontWeight: 800 }}>이월</span>}
+                      {isCarry(f) && <span style={{ padding: '2px 7px', borderRadius: 6, background: tint(LF.danger, 7), color: LF.danger, fontSize: 11, fontWeight: 800 }}>이월</span>}
                       {f.team && <span style={{ fontSize: 11.5, color: LF.faint, fontWeight: 600 }}>{teamLabel(f.team)}</span>}
                       {f.equip_type && <span style={{ fontSize: 11.5, color: LF.faint }}>· {f.equip_type}</span>}
                     </div>
@@ -1338,7 +1340,7 @@ const composedHogi = hogiDisplay.trim();
         <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center" onClick={() => setReceiveTarget(null)}>
           <div className="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
-              <span className="px-2 py-0.5 rounded-md text-xs font-bold" style={{ background: `${C.amber}20`, color: C.amber }}>접수대기</span>
+              <span className="px-2 py-0.5 rounded-md text-xs font-bold" style={{ background: tint(LF.warn, 12), color: LF.warn }}>접수대기</span>
               <span className="text-xs text-gray-400">{toDateStr(receiveTarget.created_at)}</span>
             </div>
             <div className="text-lg font-extrabold text-gray-900">{receiveTarget.site_name}</div>
@@ -1374,7 +1376,7 @@ const composedHogi = hogiDisplay.trim();
                 </h2>
                 <span
                   className="inline-block mt-1 px-2 py-0.5 rounded-md text-xs font-bold"
-                  style={{ background: `${STATUS_COLOR[selectedFault.status]}15`, color: STATUS_COLOR[selectedFault.status] }}
+                  style={{ background: tint(STATUS_COLOR[selectedFault.status], 8), color: STATUS_COLOR[selectedFault.status] }}
                 >
                   {STATUS_LABEL[selectedFault.status] || selectedFault.status}
                 </span>
