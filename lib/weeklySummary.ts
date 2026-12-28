@@ -108,18 +108,35 @@ async function collectExpiring(db: Db, companyId: string, today: string) {
   return { ok: true, total: expired + soon, expired, soon, noEnd };
 }
 
-/** 2) 승인 후 미결제·미발행 견적 건수 & 합계 금액 */
+/** 2) 승인 후 미결제·미발행 견적 건수 & 합계 금액
+ *  ※ 실DB quotes 에는 company_id 컬럼이 없다 (site_id → sites.company_id 로 격리, lib/siteTimeline.ts 주석과 동일).
+ *     따라서 회사 현장 id 목록으로 site_id in.(…) 조회한다. */
+const QUOTE_SITE_CHUNK = 80; // URL 길이 제한을 피해 site_id in.(…) 를 나눠 조회
 async function collectUnpaidQuotes(db: Db, companyId: string) {
-  const res = await fetchAllRows(db, "quotes", "id, status, amount, payment_confirmed, invoice_issued", (q) =>
-    q.eq("company_id", companyId).eq("status", "승인")
-  );
-  if (res.error) {
-    const error = `quotes 조회 실패: ${errText(res.error)}`;
-    return { ok: false, count: 0, totalAmount: 0, unpaidCount: 0, unissuedCount: 0, error };
+  const empty = { ok: true, count: 0, totalAmount: 0, unpaidCount: 0, unissuedCount: 0 };
+  const sitesRes = await fetchAllRows(db, "sites", "id", (q) => q.eq("company_id", companyId));
+  if (sitesRes.error) {
+    const error = `quotes 조회 실패 (sites): ${errText(sitesRes.error)}`;
+    return { ...empty, ok: false, error };
   }
-  const rows = (res.data || []).filter(
-    (q: any) => q && q.status === "승인" && (!q.payment_confirmed || !q.invoice_issued)
-  );
+  const siteIds = (sitesRes.data || []).map((s: any) => String(s?.id ?? "")).filter(Boolean);
+  if (siteIds.length === 0) return empty;
+
+  const rows: any[] = [];
+  for (let i = 0; i < siteIds.length; i += QUOTE_SITE_CHUNK) {
+    const chunk = siteIds.slice(i, i + QUOTE_SITE_CHUNK);
+    const res = await fetchAllRows(db, "quotes", "id, site_id, status, amount, payment_confirmed, invoice_issued", (q) =>
+      q.eq("status", "승인").in("site_id", chunk)
+    );
+    if (res.error) {
+      const error = `quotes 조회 실패: ${errText(res.error)}`;
+      return { ...empty, ok: false, error };
+    }
+    for (const q of res.data || []) {
+      if (q && q.status === "승인" && (!q.payment_confirmed || !q.invoice_issued)) rows.push(q);
+    }
+  }
+
   let totalAmount = 0;
   let unpaidCount = 0;
   let unissuedCount = 0;
