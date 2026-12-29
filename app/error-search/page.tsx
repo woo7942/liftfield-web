@@ -35,7 +35,7 @@ interface BookRow {
 /** 목록용 가벼운 행 (본문 cause/action/note 없이 목록·검색에 필요한 컬럼만) */
 interface ListRow {
   id: string; maker: string; model: string | null; code: string; code_norm: string;
-  title: string | null; severity: string | null;
+  title: string | null; cause?: string | null; severity: string | null;
 }
 type Catalog = Record<string, { total: number; models: { model: string; cnt: number }[] }>;
 type RowStat = { pool: number; pct: number; cause: string };
@@ -102,7 +102,7 @@ const matchCode = (codeNorm: string, tok: string): number => {
   return -1;
 };
 
-const LIST_COLS = 'id, maker, model, code, code_norm, title, severity';
+const LIST_COLS = 'id, maker, model, code, code_norm, title, cause, severity';
 const LIST_PAGE = 1000;    // Supabase 기본 max rows(1000)에 맞춰 range 페이지네이션
 const LIST_CAP = 3000;
 const ROW_CHUNK = 150;     // 목록은 150행씩 그리고 '더 보기'로 이어서 표시 (1,194행 DOM 부담 방지)
@@ -781,7 +781,8 @@ function ErrorSearchInner() {
   const rowButton = (r: ListRow, i?: number) => {
     const on = (r.code_norm === sel) && (!r.model || !pickedModel ? true : (r.model || '') === pickedModel || detail.length < 2);
     const st = statMap[r.code_norm];
-    const t = splitTitle(r.title)[0] || st?.cause || (hasBook ? '제목 없음' : '원인 미기재');
+    // 제목이 비어 있는 코드(현대 WBVF ER_…)는 매뉴얼 원인 첫 줄을 제목 자리에 보여 준다
+    const t = splitTitle(r.title)[0] || paras(r.cause)[0] || st?.cause || (hasBook ? '제목 없음' : '원인 미기재');
     return (
       <button key={r.id || `${r.code_norm}-${i}`} type="button" role="option" aria-selected={on}
         className={`es-row${on ? ' on' : ''}`}
@@ -1123,7 +1124,7 @@ function ErrorSearchInner() {
                     <button key={r.id} type="button" data-ksug={r.code_norm}
                       onClick={() => { selectCode(r.code_norm, r.model || ''); setKeypad(false); }}>
                       <b>{r.code}</b>
-                      <span>{splitTitle(r.title)[0] || st?.cause || '제목 없음'}
+                      <span>{splitTitle(r.title)[0] || paras(r.cause)[0] || st?.cause || '제목 없음'}
                         <i>{maker}{r.model ? ` · ${r.model}` : ''} · {st && st.pool > 0 ? `현장 ${st.pct}%` : '현장 기록 없음'}</i></span>
                     </button>
                   );
