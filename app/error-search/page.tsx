@@ -1,21 +1,21 @@
 'use client';
 
 /**
- * app/error-search/page.tsx — 에러검색 (에러집 + 과거 처리기록 비율 한 화면 · 2차 개편)
- *  - 슬레이트 네이비 리뉴얼(.lf-err, app/globals.css) — 코드 입력 1칸 · 통합 필터 알약(시트) · 자주 나는 에러 · 먼저 확인 카드 · 코드 카드
- *  - 14단계 리디자인(2026-12-29, 시안 work/ui-audit/error-search-redesign) — 검색 조건 시트(에러집 보유 4개사 카드 · 기종 배지 · 기록만 접기),
- *    최근 검색 1줄 가로 스크롤 + 지우기, 자주 나는 에러 1열 리스트, 원인/처리 라벨 배지·중립 비고 박스·5px 비율 막대
- *  - 과거 고장기록은 항상 전 회사 공유(fetchCodedFaults(_, 'all'))로 불러와 % 비율만 보여줌
- *    (원문 사례·재발 호기·회사 구분·건수는 화면에 표시하지 않음 → faultAnalysis.ts 의 반환 필드는 그대로 유지)
- *  - 에러코드를 여러 개 한 번에 입력 (스페이스·쉼표·엔터로 구분)
- *  - 코드마다: 매뉴얼(error_code_book) 뜻·원인·처리 + 현장 처리 비율(원인 %, 처리 %) + 전체 공유 익명 코멘트(error_code_comments)
- *  - 코멘트 테이블이 아직 없으면(42P01/PGRST205/schema cache) 코멘트 섹션만 조용히 숨김 — 나머지 화면은 그대로 동작
- *  - 판단 요약(먼저 확인): 코드별 한 줄 + 여러 코드가 함께 뜬 기록의 주 원인
- *  - 코드 없이: 이 제조사/모델에서 자주 나는 에러 TOP (눌러서 추가)
- *  - 한글을 치면 증상으로 에러집 검색 → 눌러서 코드 추가
- *  - 동양은 티케이에 포함 (칩에서 제외, 기록의 '동양'도 티케이로 집계)
- *  - 제조사·모델 칩은 error_code_book_catalog 뷰 기준 → 새 제조사 자료를 넣으면 자동으로 켜짐
- *  - 로직(파싱·판단·통계·기종별 매뉴얼·최근 검색 저장·URL 동기화)은 기존 그대로, 표시만 퍼센티지 전용
+ * app/error-search/page.tsx — 에러검색 v2 (B안 현장 워크벤치/스플릿 + 62px 코드 키패드 + 하단 고정 ✓ 처리 메모)
+ *  - 기준 시안: work/ui-audit/error-search-v2-concepts (B안 골격 + C안 흡수 ①큰 코드 키패드 ②하단 고정 처리 메모)
+ *    · 체크박스(0/3 진행 UI)는 넣지 않는다 — 에러 원인은 현장마다 다르기 때문(보스 지시)
+ *    · 시안의 샘플 수치(%·익명 메모·심각도 예시값)는 쓰지 않고 100% 실DB/기존 로직 데이터만 표시
+ *  - 좌측 목록: 제조사/기종 드롭다운(실제 error_code_book_catalog 건수) + 코드·증상 즉시 검색 + 실제 에러집 스크롤 목록
+ *    · 코드 검색: 기존 표기 변형(variants) 그대로 — ER_… 보존 · 선행 0 패딩(1→001) · F3↔F3H · E35↔35
+ *    · 증상(한글) 검색: error_code_book title/cause/action/note ilike (기존 방식 그대로)
+ *    · 기록만 제조사: 에러집 없이 과거 현장 기록의 자주 나는 코드만 목록에 표시
+ *  - 우측 상세: 코드·제목(한/영)·제조사/기종 배지·심각도·현장 기록 비율(데이터 있을 때만 / 없으면 '현장 기록 없음')
+ *    · 먼저 확인(있을 때) · 원인 · 처리 · 비고([비코드…]·[추가/변형…]·[설명] 태그 보존) · 현장 처리 비율(faultAnalysis.analyze 그대로)
+ *    · 현장 메모: 기존 error_code_comments 저장 API 그대로(전체 공유·익명 · 수정/삭제는 내 글/슈퍼관리자)
+ *  - 키패드: 62px 터치 타깃 0–9 · A–F · ⌫ · 지움 · 찾기. 검색창(query)과 양방향 연동 → 치는 즉시 후보 코드 표시
+ *  - 하단 고정 '✓ 처리 메모 남기기' → 바텀시트에서 저장(빈 메모 저장 방지 · 성공 시 현장 메모 목록 즉시 갱신)
+ *  - 폴드7 펼침(≥680px)·PC: 목록↔상세 동시 노출(행 클릭 시 페이지 이동 0회) / 폰(390px): 목록↔상세 1탭 전환(← 목록)
+ *  - DB·스키마·API·faultAnalysis 변경 0건 — 기존 테이블 조회와 기존 insert/update/delete 만 사용
  */
 
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -23,7 +23,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
-import { LF } from '@/lib/ui-tokens';
 import { MAKERS, normalizeMaker } from '@/components/fault/MakerModelPicker';
 import { analyze, fetchCodedFaults, normCode, parseCodes, cleanAction, topTexts, type FaultRow } from '@/components/fault/faultAnalysis';
 import { useBackClose } from '@/lib/useBackClose';
@@ -33,7 +32,13 @@ interface BookRow {
   title: string | null; cause: string | null; action: string | null;
   severity: string | null; note: string | null; source: string | null; source_file: string | null; verified: boolean;
 }
+/** 목록용 가벼운 행 (본문 cause/action/note 없이 목록·검색에 필요한 컬럼만) */
+interface ListRow {
+  id: string; maker: string; model: string | null; code: string; code_norm: string;
+  title: string | null; severity: string | null;
+}
 type Catalog = Record<string, { total: number; models: { model: string; cnt: number }[] }>;
+type RowStat = { pool: number; pct: number; cause: string };
 
 // 다른 제조사에 포함된 제조사 (칩에서 빼고 기록도 합쳐서 집계)
 const MAKER_MERGE: Record<string, string> = { '동양': '티케이' };
@@ -41,8 +46,7 @@ const PICK_MAKERS = MAKERS.filter((m) => !MAKER_MERGE[m]);
 const mergeMaker = (m?: string | null) => { const n = normalizeMaker(m); return MAKER_MERGE[n] || n; };
 
 const LS_KEY = 'lf.errsearch.v2';
-const TOP_LIMIT = 4;   // 1열 리스트 — 4개 보이고 '나머지 N개 더 보기'
-// 에러집 보유 제조사 카드 순서 (시안: 티케이 · 현대 · 오티스 · 삼일엘텍)
+// 에러집 보유 제조사 순서 (티케이 · 현대 · 오티스 · 삼일엘텍)
 const MAKER_PREF: Record<string, number> = { '티케이': 0, '현대': 1, '오티스': 2, '삼일엘텍': 3 };
 // 기종 표기 → [짧은 이름, 배지, 넓은 칸 여부]  (예: 'WBVF (Ver 0.2)' → WBVF [Ver 0.2], 'DS4 (DI180~420)' → DS4 [180~420])
 const modelParts = (model: string): { name: string; badge: string; wide: boolean } => {
@@ -58,8 +62,8 @@ const modelParts = (model: string): { name: string; badge: string; wide: boolean
 };
 const modelKey = (m?: string | null) => (m || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const sameModel = (a?: string | null, b?: string | null) => { const x = modelKey(a), y = modelKey(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+
 // 코드 입력으로 볼지: '에러/코드/번/발생' 같은 말을 빼고 남은 게 숫자·영문·구분자뿐이면 코드
-//   '71,72' '71 72' '71.72' '에러 1653.1657' '에러코드 71번 72번' → 코드 / '문닫힘 불량' → 증상 검색
 const CODE_WORDS = /(에러코드|에러|에럼|오류|코드|번|발생|뜨고|뜨며|뜸|및|와|과|랑|하고)/g;
 const isCodeLike = (s: string) => {
   const rest = s.replace(CODE_WORDS, ' ');
@@ -73,14 +77,35 @@ const variants = (c: string) => {
   return Array.from(v).filter(Boolean);
 };
 // 매뉴얼의 설명용 줄(예: "4n · 40번대 에러는...")은 검색 결과에서 제외
-const isJunk = (r: BookRow) => /^\d+N$/.test(r.code_norm);
+const isJunk = (r: { code_norm: string }) => /^\d+N$/.test(r.code_norm);
 const paras = (s?: string | null) => (s || '').split('‖').map((p) => p.replace(/\s*\/\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
 const splitTitle = (t?: string | null): [string, string] => {
   const p = (t || '').split(/\s\/\s/);
   return p.length > 1 ? [p.slice(1).join(' / ').replace(/^-\s*/, ''), p[0]] : [t || '', ''];
 };
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
-const numKo = (n: number) => (n === 2 ? '두' : n === 3 ? '세' : n === 4 ? '네' : String(n));
+// 받침 유무에 따른 조사 (미쓰비시는 / 현대는 / 티케이는 …)
+const josa = (w: string, withBatchim: string, withoutBatchim: string) => {
+  const c = (w || '').trim().slice(-1).charCodeAt(0);
+  return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0 ? withBatchim : withoutBatchim;
+};
+
+/** 목록 코드 매칭 점수 — 0: 정확(변형 포함) · 1: 접두 · 2: 포함 · -1: 불일치 */
+const matchCode = (codeNorm: string, tok: string): number => {
+  const cn = (codeNorm || '').toUpperCase();
+  const t = tok.toUpperCase();
+  if (!cn || !t) return -1;
+  const vs = variants(t);
+  if (vs.includes(cn)) return 0;
+  if (vs.some((v) => cn.startsWith(v)) || cn.startsWith(t)) return 1;
+  if (t.length >= 2 && cn.includes(t)) return 2;
+  return -1;
+};
+
+const LIST_COLS = 'id, maker, model, code, code_norm, title, severity';
+const LIST_PAGE = 1000;    // Supabase 기본 max rows(1000)에 맞춰 range 페이지네이션
+const LIST_CAP = 3000;
+const ROW_CHUNK = 150;     // 목록은 150행씩 그리고 '더 보기'로 이어서 표시 (1,194행 DOM 부담 방지)
 
 // ── 에러코드 공유 코멘트 (전체 회사 공유 · 익명 표시) ──
 type CodeComment = { id: string; body: string; author_id: string; created_at: string; updated_at?: string | null };
@@ -103,14 +128,12 @@ const cmtMmdd = (v?: string | null) => {
 };
 const CMT_SAVE_FAIL = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.';
 
-type FirstAnswer = { text: string; action?: string; n: number; d: number; why: string; level: 1 | 2 | 3; code: string; combo: boolean };
-
-function loadLS(): { maker?: string; model?: string; recent?: string[] } {
+function loadLS(): { maker?: string; model?: string } {
   try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
 }
 function saveLS(p: object) { try { localStorage.setItem(LS_KEY, JSON.stringify({ ...loadLS(), ...p })); } catch {} }
 
-function Sev({ r }: { r?: BookRow | null }) {
+function Sev({ r }: { r?: BookRow | ListRow | null }) {
   if (r?.severity === '운행정지') return <span className="sev stop">운행정지</span>;
   if (r?.severity === '경고') return <span className="sev warn">경고</span>;
   return null;
@@ -121,7 +144,7 @@ function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  // 모바일 뒤로가기: 열려 있는 시트만 닫는다(검색 조건 시트 · 기종별 매뉴얼 시트 공통)
+  // 모바일 뒤로가기: 열려 있는 시트만 닫는다(키패드 · 처리 메모 시트 공통)
   useBackClose(true, onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
@@ -185,6 +208,21 @@ function AnswerCard({ basis, cause, meta, sub, copyText }: { basis: string; caus
   );
 }
 
+/** 비고 — [비코드: …] · [추가/변형 항목 …] · [설명] 태그를 굵게 분리해 보여 준다 */
+function NoteBlock({ text }: { text: string }) {
+  const segs = text.split(/(?=\[(?:비코드|추가\/변형|설명)[^\]]*\])/).map((s) => s.trim()).filter(Boolean);
+  return (
+    <div className="es-note" aria-label="비고">
+      {segs.map((s, i) => {
+        const m = /^(\[[^\]]+\])\s*([\s\S]*)$/.exec(s);
+        return m
+          ? <p key={i}><b>{m[1]}</b>{m[2]}</p>
+          : <p key={i}>{s}</p>;
+      })}
+    </div>
+  );
+}
+
 function ErrorSearchInner() {
   const router = useRouter();
   const params = useSearchParams();
@@ -196,17 +234,44 @@ function ErrorSearchInner() {
 
   const [maker, setMaker] = useState(mergeMaker(params.get('maker')) || '');
   const [model, setModel] = useState(params.get('model') || '');
-  const [codes, setCodes] = useState<string[]>(() => splitCodes(params.get('code') || ''));
-  const [text, setText] = useState('');
-  const [recent, setRecent] = useState<string[]>([]);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [sel, setSel] = useState(() => splitCodes(params.get('code') || '')[0] || '');
+  const [selModel, setSelModel] = useState(params.get('model') || '');
+  const [pickModel, setPickModel] = useState(params.get('model') || '');
+  const [detailOpen, setDetailOpen] = useState(false);   // 폰 목록↔상세 1탭 전환
+  const [menu, setMenu] = useState<'maker' | 'model' | null>(null);
+  const [keypad, setKeypad] = useState(false);
+  const [memoOpen, setMemoOpen] = useState(false);
 
-  const [book, setBook] = useState<BookRow[] | null>(null);
-  const [symptom, setSymptom] = useState<BookRow[] | null>(null);
-  const [topBook, setTopBook] = useState<Record<string, BookRow>>({});
-  const [allTop, setAllTop] = useState(false);
-  const [sheet, setSheet] = useState<'filter' | null>(null);
-  const [recOpen, setRecOpen] = useState(false);   // 시트 '기타 · 현장 기록 전용' 펼침
+  const [listRows, setListRows] = useState<ListRow[] | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [chunk, setChunk] = useState(ROW_CHUNK);
+  const [symptomRows, setSymptomRows] = useState<ListRow[] | null>(null);
+  const [symptomLoading, setSymptomLoading] = useState(false);
+  const [detailRows, setDetailRows] = useState<BookRow[] | null>(null);
+
+  // 코멘트/메모 상태
+  const [comments, setComments] = useState<CodeComment[]>([]);
+  const [cmtState, setCmtState] = useState<CmtState>('loading');
+  const [cmtErr, setCmtErr] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [delBusyId, setDelBusyId] = useState<string | null>(null);
+  const [memoText, setMemoText] = useState('');
+  const [memoBusy, setMemoBusy] = useState(false);
+  const [memoErr, setMemoErr] = useState('');
+
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 1900);
+  };
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // 로그인 · 기록 · 카탈로그
   useEffect(() => {
@@ -232,7 +297,6 @@ function ErrorSearchInner() {
       setCat(c);
     })();
     const s = loadLS();
-    setRecent(s.recent || []);
     if (!params.get('maker') && s.maker) { setMaker(s.maker); setModel(s.model || ''); }
     else if (!params.get('maker')) setMaker('티케이');
   }, []);
@@ -268,431 +332,191 @@ function ErrorSearchInner() {
     const q = new URLSearchParams();
     if (maker) q.set('maker', maker);
     if (model) q.set('model', model);
-    if (codes.length) q.set('code', codes.join(','));
+    if (sel) q.set('code', sel);
     window.history.replaceState(null, '', `/error-search${q.toString() ? `?${q}` : ''}`);
     if (maker) saveLS({ maker, model });
-  }, [maker, model, codes.join(',')]);
+  }, [maker, model, sel]);
 
-  // 최근 검색 저장
+  // ── 에러집 목록: 현재 제조사·기종의 실제 코드 (Supabase max rows 1000 → range 페이지네이션) ──
   useEffect(() => {
-    if (!codes.length) return;
-    const key = codes.join(',');
-    const next = [key, ...recent.filter((x) => x !== key)].slice(0, 6);
-    setRecent(next); saveLS({ recent: next });
-  }, [codes.join(',')]);
-
-  // 매뉴얼 조회 (코드들)
-  useEffect(() => {
-    if (!codes.length || !maker) { setBook([]); return; }
-    let alive = true; setBook(null);
+    if (!maker || !cat) return;
+    if (!cat[maker]) { setListRows([]); setListLoading(false); return; }
+    let alive = true;
+    setListRows(null); setListLoading(true);
     (async () => {
-      const { data, error } = await supabase.from('error_code_book').select('*')
-        .eq('maker', maker).in('code_norm', codes.flatMap(variants)).limit(300);
+      let out: ListRow[] = [];
+      try {
+        for (let from = 0; from < LIST_CAP; from += LIST_PAGE) {
+          let base = supabase.from('error_code_book').select(LIST_COLS).eq('maker', maker);
+          if (model) base = base.eq('model', model);
+          const { data, error } = await base.order('code_norm', { ascending: true }).range(from, from + LIST_PAGE - 1);
+          if (error) { console.warn('[에러집] 목록 조회 실패:', error.message); break; }
+          const rows = (data || []) as unknown as ListRow[];
+          out = out.concat(rows);
+          if (rows.length < LIST_PAGE) break;
+        }
+      } catch (e) {
+        console.warn('[에러집] 목록 조회 예외:', e);
+      }
       if (!alive) return;
-      if (error) console.warn('[에러집] 조회 실패:', error.message);
-      setBook(((data || []) as BookRow[]).filter((r) => !isJunk(r)));
+      const seen = new Set<string>();
+      out = out.filter((r) => r && r.id && !isJunk(r) && !seen.has(r.id) && (seen.add(r.id), true));
+      // 기종 순서(카탈로그 순) → 코드 자연 정렬
+      const order: Record<string, number> = {};
+      (cat[maker]?.models || []).forEach((x, i) => { order[x.model || ''] = i; });
+      out.sort((a, b) => {
+        const oa = order[a.model || ''] ?? 99, ob = order[b.model || ''] ?? 99;
+        if (oa !== ob) return oa - ob;
+        return (a.code_norm || '').localeCompare(b.code_norm || '', 'en', { numeric: true });
+      });
+      setListRows(out);
+      setListLoading(false);
     })();
     return () => { alive = false; };
-  }, [codes.join('|'), maker]);
+  }, [maker, model, cat]);
 
-  // 증상(한글)으로 매뉴얼 검색
-  const word = text.trim();
-  const symptomMode = word.length >= 2 && !isCodeLike(word);
+  const hasBook = !!cat?.[maker];
+
+  // ── 검색어 분류 ──
+  //  · 코드 검색: 기존 isCodeLike(에러/코드/번 등 제거 후 코드만) + 키패드 입력(0–9 A–F 최대 8자)
+  //  · 증상 검색: 2자 이상 + 코드가 아닌 말 → error_code_book title/cause/action/note ilike
+  const word = query.trim();
+  const hasHangul = /[\uAC00-\uD7A3]/.test(word);
+  const codeLike = !!word && (isCodeLike(word) || (!hasHangul && /^[0-9A-F]{1,8}$/i.test(word)));
+  const symptomMode = word.length >= 2 && !codeLike;
+  const upper = word.toUpperCase();
+
+  // 증상(한글)으로 매뉴얼 검색 — 기존 방식 그대로
   useEffect(() => {
-    if (!symptomMode) { setSymptom(null); return; }
+    if (!symptomMode || !maker || !hasBook) { setSymptomRows(null); setSymptomLoading(false); return; }
     let alive = true;
+    setSymptomLoading(true);
     const t = setTimeout(async () => {
       const w = word.replace(/[(),*%\\]/g, ' ').trim();
-      let qb = supabase.from('error_code_book').select('*').eq('maker', maker)
+      if (!w) { if (alive) { setSymptomRows([]); setSymptomLoading(false); } return; }
+      let base = supabase.from('error_code_book').select(LIST_COLS).eq('maker', maker)
         .or(['title', 'cause', 'action', 'note'].map((c) => `${c}.ilike.*${w}*`).join(','));
-      if (model) qb = qb.eq('model', model);
-      const { data } = await qb.limit(40);
-      if (alive) setSymptom(((data || []) as BookRow[]).filter((r) => !isJunk(r)));
+      if (model) base = base.eq('model', model);
+      const { data, error } = await base.limit(40);
+      if (!alive) return;
+      if (error) console.warn('[에러집] 증상 검색 실패:', error.message);
+      setSymptomRows(((data || []) as unknown as ListRow[]).filter((r) => !isJunk(r)));
+      setSymptomLoading(false);
     }, 250);
     return () => { alive = false; clearTimeout(t); };
-  }, [word, symptomMode, maker, model]);
+  }, [word, symptomMode, maker, model, hasBook]);
 
-  const addCodes = (s: string) => {
-    const add = splitCodes(s); if (!add.length) return;
-    setCodes((p) => Array.from(new Set([...p, ...add]))); setText('');
-  };
-  const removeCode = (c: string) => setCodes((p) => p.filter((x) => x !== c));
-  const pickMaker = (m: string) => { setMaker(m); setModel(''); if (!cat?.[m]) setRecOpen(true); };
-  const clearRecent = () => { setRecent([]); saveLS({ recent: [] }); };
-  const openSheet = () => { if (maker && cat && !cat[maker]) setRecOpen(true); setSheet('filter'); };
-
-  const levelText = (lv: number) => lv === 1 ? `${maker} ${model}` : lv === 2 ? `${maker} 전체 모델` : '전체 제조사';
-
-  // ── 코드별 분석 ──
-  const perCode = useMemo(() => codes.map((c) => {
-    const vs = variants(c);
-    const hit = (book || []).filter((r) => vs.includes(r.code_norm));
-    const exact = model ? hit.filter((r) => (r.model || '') === model) : hit;
-    const fallback = !!model && !exact.length && hit.length > 0;
-    // 기종 시트에는 같은 코드의 모든 기종 매뉴얼을 둔다. 모델을 골랐으면 그 기종이 기본 선택
-    const manual = hit;
-    let pick0 = 0;
-    if (model && exact.length) {
-      const i = hit.findIndex((r) => (r.model || '') === model);
-      if (i >= 0) pick0 = i;
-    }
-    const a = recs ? analyze(recs, { codes: vs, maker, model }) : null;
-    return { code: c, manual, pick0, m0: manual[pick0], fallback, a };
-  }), [codes.join('|'), book, recs, maker, model]);
-
-  // ── 함께 뜬 기록 (2개 이상 코드가 한 건에) ──
-  const combo = useMemo(() => {
-    if (!recs || codes.length < 2) return null;
-    const sets = codes.map((c) => new Set(variants(c)));
-    const both = (pool: FaultRow[]) => pool.filter((r) => {
-      const rc = (r.error_codes || []).map(normCode);
-      return sets.filter((s) => rc.some((x) => s.has(x))).length >= 2;
+  // 기록만 제조사 — 과거 현장 기록의 자주 나는 코드(최대 20)
+  const recOnlyRows = useMemo<ListRow[]>(() => {
+    if (!recs || !maker || hasBook) return [];
+    const cnt: Record<string, number> = {};
+    recs.forEach((r) => {
+      if (r.maker !== maker) return;
+      (r.error_codes || []).forEach((c) => { const k = normCode(c); if (k) cnt[k] = (cnt[k] || 0) + 1; });
     });
-    let level: 1 | 2 | 3 = model ? 1 : 2;
-    let pool = both(recs.filter((r) => r.maker === maker && (!model || r.model === model)));
-    if (pool.length < 2 && model) { pool = both(recs.filter((r) => r.maker === maker)); level = 2; }
-    if (pool.length < 2) { pool = both(recs); level = 3; }
-    return { pool, level, causes: topTexts(pool, 'fault_cause', 3), actions: topTexts(pool, 'fault_action', 3) };
-  }, [recs, codes.join('|'), maker, model]);
+    return Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 20)
+      .map(([code]) => ({ id: `rec-${code}`, maker, model: null, code, code_norm: code, title: null, severity: null }));
+  }, [recs, maker, hasBook]);
 
-  // ── 먼저 확인할 곳 (과거 처리기록 비율 기준 · 건수/회사 표시 없음) ──
-  const first = useMemo<FirstAnswer | null>(() => {
-    if (combo && combo.pool.length >= 2 && combo.causes[0])
-      return { text: combo.causes[0].text, action: combo.actions[0]?.text, n: combo.causes[0].count, d: combo.pool.length, why: '함께 뜬 기록', level: combo.level, code: '', combo: true };
-    let best: FirstAnswer | null = null;
-    perCode.forEach(({ code, a }) => {
-      const c = a?.causes[0]; if (!a || !c || a.pool.length < 2) return;
-      if (!best || c.count / a.pool.length > best.n / best.d)
-        best = { text: c.text, action: a.actions[0]?.text, n: c.count, d: a.pool.length, why: code, level: a.level, code, combo: false };
+  // 목록 행별 현장 기록 비율 (기록 범위: 현재 제조사 · 기종 필터)
+  const buckets = useMemo(() => {
+    if (!recs) return null;
+    const map = new Map<string, FaultRow[]>();
+    recs.forEach((r) => {
+      if (maker && r.maker !== maker) return;
+      if (model && r.model !== model) return;
+      (r.error_codes || []).forEach((c) => {
+        const k = normCode(c); if (!k) return;
+        const arr = map.get(k);
+        if (arr) arr.push(r); else map.set(k, [r]);
+      });
     });
-    return best;
-  }, [combo, perCode]);
+    return map;
+  }, [recs, maker, model]);
 
-  // ── '먼저 확인' 카드 문구 · 복사 문구 (퍼센티지 전용) ──
-  const answer = useMemo(() => {
-    if (!first) return null;
-    const p = pct(first.n, first.d);
-    const isCombo = first.combo;
-    const basis = isCombo
-      ? `함께 뜬 기록 · ${levelText(first.level)}`
-      : `${codes.length > 1 ? `${first.code} · ` : ''}${levelText(first.level)}`;
-    const meta = (<>원인 {p}%{first.action && <> · 주로 <b>{cleanAction(first.action)}</b></>}</>);
-    const sub = isCombo ? `${numKo(codes.length)} 코드가 한 기록에 함께 뜬 경우` : undefined;
-    let copyText: string;
-    if (isCombo) {
-      copyText = `[${codes.join(' + ')}] 함께 뜬 기록 — 먼저 확인: ${first.text} (${p}%)${first.action ? ` / 주로 ${cleanAction(first.action)}` : ''}`;
-    } else {
-      const fm = perCode.find((x) => x.code === first.code)?.m0;
-      const title = fm ? splitTitle(fm.title)[0] : '';
-      copyText = `[${first.code}] ${title ? `${title} ` : ''}(${levelText(first.level)}) — 원인: ${first.text} (${p}%)${first.action ? ` / 처리: ${cleanAction(first.action)}` : ''}`;
+  const statMap = useMemo(() => {
+    const out: Record<string, RowStat> = {};
+    if (!buckets) return out;
+    const codes = new Set<string>();
+    (listRows || []).forEach((r) => codes.add(r.code_norm));
+    (symptomRows || []).forEach((r) => codes.add(r.code_norm));
+    recOnlyRows.forEach((r) => codes.add(r.code_norm));
+    codes.forEach((cn) => {
+      const keys = parseCodes(variants(cn));
+      const seen = new Set<string>(); const pool: FaultRow[] = [];
+      keys.forEach((k) => (buckets.get(k) || []).forEach((r) => { if (!seen.has(r.id)) { seen.add(r.id); pool.push(r); } }));
+      if (!pool.length) { out[cn] = { pool: 0, pct: 0, cause: '' }; return; }
+      const top = topTexts(pool, 'fault_cause', 1)[0];
+      out[cn] = { pool: pool.length, pct: top ? pct(top.count, pool.length) : 0, cause: top?.text || '' };
+    });
+    return out;
+  }, [buckets, listRows, symptomRows, recOnlyRows]);
+
+  // ── 목록에 표시할 코드 (검색 필터 적용) ──
+  const displayed = useMemo<ListRow[]>(() => {
+    if (!hasBook) {
+      if (!word) return recOnlyRows;
+      if (codeLike) {
+        const toks = splitCodes(word).length ? splitCodes(word) : [upper];
+        const scored: { r: ListRow; s: number; i: number }[] = [];
+        recOnlyRows.forEach((r, i) => {
+          let best = -1;
+          toks.forEach((t) => { const sc = matchCode(r.code_norm, t); if (sc >= 0 && (best < 0 || sc < best)) best = sc; });
+          if (best >= 0) scored.push({ r, s: best, i });
+        });
+        scored.sort((a, b) => a.s - b.s || a.i - b.i);
+        return scored.map((x) => x.r);
+      }
+      const lw = word.toLowerCase();
+      return recOnlyRows.filter((r) => r.code_norm.includes(upper) || (r.title || '').toLowerCase().includes(lw) || ((statMap[r.code_norm]?.cause || '').toLowerCase().includes(lw)));
     }
-    return { basis, cause: first.text, meta, sub, copyText };
-  }, [first, codes.join('|'), perCode]);
+    if (symptomMode) return symptomRows || [];
+    if (!listRows) return [];
+    if (!word) return listRows;
+    if (codeLike) {
+      const parsed = splitCodes(word);
+      const toks = parsed.length ? parsed : [upper];
+      const scored: { r: ListRow; s: number; i: number }[] = [];
+      listRows.forEach((r, i) => {
+        let best = -1;
+        toks.forEach((t) => { const sc = matchCode(r.code_norm, t); if (sc >= 0 && (best < 0 || sc < best)) best = sc; });
+        if (best >= 0) scored.push({ r, s: best, i });
+      });
+      scored.sort((a, b) => a.s - b.s || a.i - b.i);
+      return scored.map((x) => x.r);
+    }
+    const lw = word.toLowerCase();
+    return listRows.filter((r) => r.code_norm.includes(upper) || (r.title || '').toLowerCase().includes(lw));
+  }, [hasBook, word, codeLike, symptomMode, symptomRows, listRows, recOnlyRows, upper, statMap]);
 
-  // ── 코드 없을 때: 자주 나는 에러 (기록 대비 % 표시) ──
-  const topCodes = useMemo(() => {
-    if (!recs || codes.length) return { list: [], total: 0 };
-    const inScope = recs.filter((r) => (!maker || r.maker === maker) && (!model || r.model === model));
-    const cnt: Record<string, { code: string; count: number; cause: Record<string, number> }> = {};
-    inScope.forEach((r) => (r.error_codes || []).forEach((c) => {
-      const k = normCode(c); if (!k) return;
-      cnt[k] ||= { code: k, count: 0, cause: {} }; cnt[k].count++;
-      const cs = (r.fault_cause || '').trim(); if (cs) cnt[k].cause[cs] = (cnt[k].cause[cs] || 0) + 1;
-    }));
-    const list = Object.values(cnt).sort((a, b) => b.count - a.count).slice(0, 12)
-      .map((x) => ({ ...x, topCause: Object.entries(x.cause).sort((a, b) => b[1] - a[1])[0]?.[0] || '' }));
-    return { list, total: inScope.length };
-  }, [recs, maker, model, codes.length]);
+  useEffect(() => { setChunk(ROW_CHUNK); }, [maker, model, word, symptomMode]);
+  const shownRows = displayed.slice(0, chunk);
 
-  // 자주 나는 에러 줄의 에러집 제목 (기록 원인 문구와 다를 때 함께 보여 주려고)
-  const topKey = topCodes.list.map((c) => c.code).join(',');
+  // ── 선택 코드 상세 (매뉴얼 원문) — 제조사 안 전체 기종에서 variants 매칭 (기존 방식 그대로) ──
   useEffect(() => {
-    if (codes.length || !topKey || !maker) return;
+    if (!sel || !maker) { setDetailRows(null); return; }
     let alive = true;
+    setDetailRows(null);
     (async () => {
       const { data, error } = await supabase.from('error_code_book').select('*')
-        .eq('maker', maker).in('code_norm', topKey.split(',').flatMap(variants)).limit(300);
+        .eq('maker', maker).in('code_norm', variants(sel)).limit(300);
       if (!alive) return;
-      if (error) console.warn('[에러집] 자주 나는 에러 제목 조회 실패:', error.message);
-      const map: Record<string, BookRow> = {};
-      ((data || []) as BookRow[]).filter((r) => !isJunk(r)).forEach((r) => {
-        const cur = map[r.code_norm];
-        if (!cur || (!!model && r.model === model && cur.model !== model)) map[r.code_norm] = r;
-      });
-      setTopBook(map);
+      if (error) console.warn('[에러집] 매뉴얼 조회 실패:', error.message);
+      setDetailRows(((data || []) as BookRow[]).filter((r) => !isJunk(r)));
     })();
     return () => { alive = false; };
-  }, [topKey, maker, model, codes.length]);
+  }, [sel, maker]);
 
-  const hasBook = (m: string) => !!cat?.[m];
-  // 에러집 보유 제조사 (시안 순서: 티케이 · 현대 · 오티스 · 삼일엘텍 · 그 밖에 자료가 생긴 제조사는 건수순)
-  const bookMakers = useMemo(() => PICK_MAKERS.filter((m) => hasBook(m)).sort((a, b) => {
-    const pa = MAKER_PREF[a] ?? 99, pb = MAKER_PREF[b] ?? 99;
-    return pa - pb || (cat?.[b]?.total || 0) - (cat?.[a]?.total || 0);
-  }), [cat]);
-  // 현장 기록 전용 (에러집 없음 — 시트에서 기본 접힘)
-  const recordMakers = useMemo(() => PICK_MAKERS.filter((m) => !hasBook(m)), [cat]);
+  const detail = detailRows || [];
+  const picked = detail.find((r) => (r.model || '') === (pickModel || ''))
+    || detail.find((r) => (r.model || '') === (selModel || ''))
+    || detail[0] || null;
+  const pickedModel = picked?.model || '';
+  const detailModel = pickedModel || selModel || '';
 
-  const eyebrow = `${maker || '제조사'}${model ? ` ${model}` : ''}`;
-
-  return (
-    <div className="lf-err" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
-      <PageHeader maxWidth={920} title="에러검색" eyebrow={eyebrow} />
-      <main className="wrap">
-        {/* 검색: 코드 입력 1칸 + 필터 2칩 */}
-        <section className="search">
-          <div className="codebox" onClick={() => inputRef.current?.focus()}>
-            <span className="ic">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></svg>
-            </span>
-            {codes.map((c) => (
-              <span key={c} className="cchip">
-                {c}
-                <button type="button" className="x" aria-label={`${c} 빼기`} onClick={(e) => { e.stopPropagation(); removeCode(c); }}>×</button>
-              </span>
-            ))}
-            <input ref={inputRef} value={text} enterKeyHint="search" autoComplete="off" spellCheck={false} aria-label="에러코드 또는 증상"
-              onChange={(e) => {
-                const v = e.target.value;
-                if (/[,\s]$/.test(v) && isCodeLike(v)) addCodes(v); else setText(v);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && isCodeLike(text)) { e.preventDefault(); addCodes(text); }
-                if (e.key === 'Backspace' && !text && codes.length) setCodes((p) => p.slice(0, -1));
-              }}
-              onBlur={() => { if (isCodeLike(text)) addCodes(text); }}
-              placeholder={codes.length ? '코드 추가' : '에러코드 · 증상 (예: 1007 1620)'} />
-            {(codes.length > 0 || text) && (
-              <button type="button" className="clr" aria-label="전체 지우기" onClick={(e) => { e.stopPropagation(); setCodes([]); setText(''); }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-              </button>
-            )}
-          </div>
-          <button type="button" className="filterpill" aria-haspopup="dialog" aria-label="제조사·기종 선택" onClick={openSheet}>
-            <span className="fp-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg></span>
-            <span className="fp-val">
-              <span className="fp-maker">{maker || '제조사'}</span>
-              <span className="fp-dot" aria-hidden>·</span>
-              {model ? <span className="fp-model" title={model}>{model}</span> : <span className="fp-model ko">모델 전체</span>}
-            </span>
-            <span className="fp-act">변경 <span className="car" aria-hidden>▾</span></span>
-          </button>
-          {!recs ? <p className="meta">과거 처리기록 불러오는 중...</p> : null}
-          {!codes.length && !text && recent.length > 0 && (
-            <div className="recent">
-              <span className="rl-t">최근</span>
-              <div className="recent-scroll">
-                {recent.map((r) => {
-                  const label = r.replace(/,/g, ' + ');
-                  return (
-                    <button key={r} type="button" className="rchip" title={label} onClick={() => { setCodes(r.split(',')); setText(''); }}>
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <button type="button" className="rclear" onClick={clearRecent}>지우기</button>
-            </div>
-          )}
-        </section>
-
-        {/* 증상 검색 결과 */}
-        {symptomMode && (
-          <section className="card">
-            <div className="listhead">
-              <h2>‘{word}’ 증상이 있는 에러{symptom !== null && <span className="n">{symptom.length}</span>}</h2>
-              <span className="sub">눌러서 코드 추가</span>
-            </div>
-            {symptom === null ? <p className="msg">찾는 중...</p>
-              : !cat?.[maker] ? <p className="msg">{maker} 에러집은 아직 등록 전이에요.</p>
-              : symptom.length === 0 ? <p className="msg">일치하는 에러가 없어요.</p>
-              : symptom.map((r) => (
-                <button key={r.id} type="button" className="srow" onClick={() => addCodes(r.code_norm)}>
-                  <span className="code">{r.code}</span>
-                  <span className="ttl">{splitTitle(r.title)[0]}</span>
-                  <span className="r">{!model && r.model && <span className="mbadge">{r.model}</span>}<Sev r={r} /></span>
-                </button>
-              ))}
-          </section>
-        )}
-
-        {/* 코드 없음 → 자주 나는 에러 */}
-        {!codes.length && !symptomMode && (
-          <section className="card">
-            <div className="listhead">
-              <h2>{maker}{model ? ` ${model}` : ''} 자주 나는 에러</h2>
-              <span className="sub">누르면 바로 검색</span>
-            </div>
-            {!recs ? <p className="msg">기록을 불러오는 중...</p>
-              : topCodes.list.length === 0 ? <p className="msg">에러코드가 입력된 기록이 아직 없어요.</p>
-              : (
-                <>
-                  <div className="toplist">
-                    {topCodes.list.map((c, i) => {
-                      const b = topBook[c.code] || variants(c.code).map((v) => topBook[v]).find(Boolean);
-                      const title = (b ? splitTitle(b.title)[0] : '') || c.topCause || '원인 미기재';
-                      const why = c.topCause && c.topCause !== title ? c.topCause : '';
-                      const rate = pct(c.count, topCodes.total);
-                      return (
-                        <button key={c.code} type="button" className={`trow${i >= TOP_LIMIT && !allTop ? ' extra' : ''}`} onClick={() => addCodes(c.code)}>
-                          <span className="code-badge">{c.code}</span>
-                          <span className="tmain">
-                            <span className="ttl">{title}</span>
-                            {why ? <span className="why">주 원인 · {why}</span> : null}
-                          </span>
-                          <span className="trate">
-                            <span className="pct">{rate}%</span>
-                            <span className="meter" aria-hidden><i style={{ width: `${rate}%` }} /></span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {topCodes.list.length > TOP_LIMIT && (
-                    <button type="button" className="morebtn" aria-expanded={allTop} onClick={() => setAllTop((v) => !v)}>
-                      <span>{allTop ? '접기' : `나머지 ${topCodes.list.length - TOP_LIMIT}개 더 보기`}</span>
-                      <span className="car" aria-hidden>▾</span>
-                    </button>
-                  )}
-                </>
-              )}
-          </section>
-        )}
-
-        {/* ── 결과: 먼저 확인 · 함께 뜬 기록 요약 · 코드별 카드 ── */}
-        {codes.length > 0 && (
-          <>
-            {codes.length > 1 ? (
-              <div className="sumcard">
-                {answer && <AnswerCard {...answer} />}
-                <div className="prows">
-                  {combo && combo.pool.length === 0 && <div className="prow-combo">이 코드들이 한 번에 뜬 기록은 아직 없어요.</div>}
-                  {combo && combo.pool.length > 0 && !first?.combo && (
-                    <div className="prow-combo">함께 뜬 기록 · {levelText(combo.level)}</div>
-                  )}
-                  {perCode.map(({ code, m0, a }) => {
-                    const ko = m0 ? splitTitle(m0.title)[0] : '';
-                    const c0 = a?.causes[0];
-                    return (
-                      <a key={code} href={`#code-${code}`} className="prow">
-                        <b className="pcode">{code}</b>
-                        <span className="pt">
-                          <em>{book === null ? '…' : m0 ? ko : '에러집에 없음'}</em>
-                          <i>{!a ? '기록을 불러오는 중' : c0 ? <>1위 원인 · {c0.text} <b>{pct(c0.count, a.pool.length)}%</b></> : '처리 기록 없음'}</i>
-                        </span>
-                        <span className="chev" aria-hidden>›</span>
-                      </a>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : answer ? <AnswerCard {...answer} /> : null}
-
-            <div className={`ccards${codes.length > 1 ? ' two' : ''}`}>
-              {perCode.map((p) => (
-                <CodeCard key={p.code} code={p.code} manual={p.manual} pick0={p.pick0} fallback={p.fallback} a={p.a}
-                  maker={maker} model={model} bookLoading={book === null} hasBookMaker={!!cat?.[maker]} levelText={levelText}
-                  myUid={myUid} superAdmin={superAdmin} />
-              ))}
-            </div>
-          </>
-        )}
-      </main>
-      <TabBar active="errorsearch" />
-      {sheet === 'filter' && (
-        <Sheet title="검색 조건" onClose={() => setSheet(null)}>
-          {!cat ? <p className="msg">에러집 목록을 불러오는 중...</p> : (
-            <>
-              <div className="pgroup pgroup-maker">
-                <div className="pgl">에러집 보유<span className="pbadge">{bookMakers.length}개사</span></div>
-                <div className="mgrid">
-                  {bookMakers.map((m) => (
-                    <button key={m} type="button" className={`mcard${maker === m ? ' on' : ''}`} aria-pressed={maker === m} onClick={() => pickMaker(m)}>
-                      <span className="mc-name">{m}</span>
-                      <span className="mc-cnt">{cat[m].total.toLocaleString()}</span>
-                      <span className="mc-sub">기종 {cat[m].models.length}개</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {cat[maker] ? (
-                <div className="pgroup pgroup-model">
-                  <div className="pgl">기종
-                    <button type="button" className={`mdall${!model ? ' on' : ''}`} aria-pressed={!model} onClick={() => setModel('')}>전체 <span className="n">{cat[maker].total.toLocaleString()}</span></button>
-                  </div>
-                  <div className="mdgrid">
-                    {cat[maker].models.map((x) => {
-                      const mp = modelParts(x.model || '');
-                      const label = x.model || '공통';
-                      return (
-                        <button key={label} type="button" className={`mdchip${mp.wide ? ' wide' : ''}${model === x.model ? ' on' : ''}`} aria-pressed={model === x.model} title={label} onClick={() => setModel(x.model)}>
-                          <span className="md-name">{mp.name || label}</span>
-                          {mp.badge ? <span className="md-badge">{mp.badge}</span> : null}
-                          <span className="md-cnt">{x.cnt.toLocaleString()}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="pgroup pgroup-model">
-                  <div className="pgl">기종</div>
-                  <p className="recnote">{maker || '이 제조사'}은(는) 에러집이 없어 기종을 고를 수 없어요. 과거 현장 기록만 검색돼요.</p>
-                </div>
-              )}
-              <div className="recbox">
-                <button type="button" className="rectoggle" aria-expanded={recOpen} onClick={() => setRecOpen((v) => !v)}>
-                  <b>기타 · 현장 기록 전용</b><span className="rsub">{recordMakers.length}개사</span>
-                  <span className="ract">{recOpen ? '접기' : '기록만 보기'} <span className="car" aria-hidden>▾</span></span>
-                </button>
-                <div className="recchips" hidden={!recOpen}>
-                  {recordMakers.map((m) => (
-                    <button key={m} type="button" className={`rchip2${maker === m ? ' on' : ''}`} aria-pressed={maker === m} onClick={() => pickMaker(m)}>{m}</button>
-                  ))}
-                </div>
-                {maker && !hasBook(maker) && <p className="recnote">{maker}은(는) 현장 기록 전용 제조사예요. 에러집 매뉴얼 없이 과거 기록만 검색돼요.</p>}
-              </div>
-              <div className="pnote">
-                에러코드별 매뉴얼과 과거 처리기록의 원인·처리 비율을 보여줘요.
-              </div>
-            </>
-          )}
-        </Sheet>
-      )}
-    </div>
-  );
-}
-
-function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading, hasBookMaker, levelText, myUid, superAdmin }: {
-  code: string; manual: BookRow[]; pick0: number; fallback: boolean; a: ReturnType<typeof analyze> | null;
-  maker: string; model: string; bookLoading: boolean; hasBookMaker: boolean; levelText: (lv: number) => string;
-  myUid: string; superAdmin: boolean;
-}) {
-  const [pick, setPick] = useState(pick0);
-  const [mSheet, setMSheet] = useState(false);
-  // 매뉴얼 목록이 새로 오면(모델 필터 변경 등) 기본 기종으로 되돌림
-  useEffect(() => { setPick(pick0); }, [manual, pick0]);
-  const idx = manual.length ? Math.min(pick, manual.length - 1) : 0;
-  const m = manual[idx];
-  const [ko, en] = splitTitle(m?.title);
-  const cause = paras(m?.cause), action = paras(m?.action);
-
-  // ── 전체 공유 익명 코멘트 ──
-  const [comments, setComments] = useState<CodeComment[]>([]);
-  const [cmtState, setCmtState] = useState<CmtState>('loading');
-  const [cmtText, setCmtText] = useState('');
-  const [cmtBusy, setCmtBusy] = useState(false);
-  const [cmtErr, setCmtErr] = useState('');
-  const [editId, setEditId] = useState<string | null>(null);
-  const [editText, setEditText] = useState('');
-  const [editBusy, setEditBusy] = useState(false);
-  const [delBusyId, setDelBusyId] = useState<string | null>(null);
-
-  // 쓰기 키: 매뉴얼에 같은 코드가 있으면 그 code_norm 우선(표기 변형 035/35 통일), 없으면 normCode
-  const writeCodeNorm = m?.code_norm || manual[0]?.code_norm || normCode(code);
-
+  // 선택이 바뀌면 코멘트 다시 불러오기
   useEffect(() => {
-    if (!maker) { setCmtState('loading'); return; }
+    if (!sel || !maker) { setComments([]); setCmtState('loading'); return; }
     let alive = true;
     setCmtState('loading'); setCmtErr('');
     setComments([]); setEditId(null); setEditText('');
@@ -701,7 +525,7 @@ function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading,
         const { data, error } = await supabase.from('error_code_comments')
           .select(COMMENT_COLS)
           .eq('maker', maker)
-          .in('code_norm', variants(code))
+          .in('code_norm', variants(sel))
           .order('created_at', { ascending: false })
           .limit(200);
         if (!alive) return;
@@ -719,14 +543,15 @@ function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading,
       }
     })();
     return () => { alive = false; };
-  }, [code, maker]);
+  }, [sel, maker]);
 
   const reloadComments = async () => {
+    if (!sel || !maker) return;
     try {
       const { data, error } = await supabase.from('error_code_comments')
         .select(COMMENT_COLS)
         .eq('maker', maker)
-        .in('code_norm', variants(code))
+        .in('code_norm', variants(sel))
         .order('created_at', { ascending: false })
         .limit(200);
       if (error) {
@@ -740,34 +565,160 @@ function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading,
       setCmtState('error');
     }
   };
-
   const onCommentError = (error: unknown) => {
     if (isMissingCommentTable(error)) { setCmtState('unavailable'); return; }
     console.warn('[에러집] 코멘트 저장 실패:', (error as { message?: string })?.message);
     setCmtErr(CMT_SAVE_FAIL);
   };
 
-  const submitComment = async () => {
-    const body = cmtText.trim();
-    if (!body || cmtBusy) return;
-    if (body.length > 2000) { setCmtErr('코멘트는 2000자까지 쓸 수 있어요.'); return; }
-    setCmtBusy(true); setCmtErr('');
+  // ── 상세 분석: 기존 faultAnalysis.analyze 그대로 ──
+  const a = useMemo(
+    () => (recs && sel ? analyze(recs, { codes: variants(sel), maker, model: detailModel }) : null),
+    [recs, sel, maker, detailModel],
+  );
+
+  const lvText = (lv: number, md: string) => (lv === 1 ? `${maker} ${md || '전체 모델'}` : lv === 2 ? `${maker} 전체 모델` : '전체 제조사');
+
+  const answer = useMemo(() => {
+    if (!a || a.pool.length < 2) return null;
+    const c = a.causes[0];
+    if (!c) return null;
+    const p = pct(c.count, a.pool.length);
+    const basis = lvText(a.level, detailModel);
+    const act = a.actions[0]?.text;
+    const meta = (<>원인 {p}%{act && <> · 주로 <b>{cleanAction(act)}</b></>}</>);
+    const title = picked ? (splitTitle(picked.title)[0] || c.text) : '';
+    const copyText = `[${sel}] ${title ? `${title} ` : ''}(${basis}) — 원인: ${c.text} (${p}%)${act ? ` / 처리: ${cleanAction(act)}` : ''}`;
+    return { basis, cause: c.text, meta, copyText };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, sel, picked, detailModel, maker]);
+
+  const [ko, en] = splitTitle(picked?.title);
+  const cause = paras(picked?.cause);
+  const action = paras(picked?.action);
+  // 제목이 비어 있는 코드(현대 WBVF ER_… 등)는 실제 원인 첫 줄을 제목으로 보여 준다
+  const headTitle = ko || cause[0] || '제목 없음';
+  const fallback = !!model && !!picked && (picked.model || '') !== model;
+
+  // ── 선택 / 이동 ──
+  const selectCode = (code: string, md: string, open = true) => {
+    setSel(code); setSelModel(md || ''); setPickModel(md || '');
+    setCmtErr('');
+    if (open) setDetailOpen(true);
+    setMenu(null);
+  };
+  // 목록 첫 행 자동 선택 (PC·폴드 스플릿에서 우측 상세가 비지 않게 · 폰은 목록 유지)
+  useEffect(() => {
+    if (sel || listLoading || symptomMode || !hasBook || !displayed.length) return;
+    const first = displayed[0];
+    setSel(first.code_norm); setSelModel(first.model || ''); setPickModel(first.model || '');
+  }, [displayed, sel, listLoading, symptomMode, hasBook]);
+
+  const pickMaker2 = (m: string) => {
+    setMaker(m); setModel(''); setQuery(''); setSel(''); setSelModel(''); setPickModel('');
+    setDetailOpen(false); setMenu(null);
+  };
+  const pickModel2 = (m: string) => {
+    setModel(m); setQuery(''); setSel(''); setSelModel(''); setPickModel('');
+    setDetailOpen(false); setMenu(null);
+  };
+  const clearQuery = () => { setQuery(''); inputRef.current?.focus(); };
+
+  // 현재 목록에서 첫 후보 선택 (찾기 · Enter 공용). 목록 밖이면 코드 토큰으로 제조사 전체 조회
+  const findTop = () => {
+    const w = query.trim();
+    if (!w) return false;
+    const first = displayed[0];
+    if (first) { selectCode(first.code_norm, first.model || ''); return true; }
+    const parsed = splitCodes(w);
+    const toks = parsed.length ? parsed : (isCodeLike(w) || (/^[0-9A-F]{1,8}$/i.test(w)) ? [w.toUpperCase()] : []);
+    if (toks.length) { selectCode(toks[0], ''); return true; }
+    return false;
+  };
+
+  // 키패드 키 입력 — 검색창(query)과 같은 상태를 양방향으로 공유
+  const keyPress = (k: string) => {
+    if (k === 'del') { setQuery((q) => q.slice(0, -1)); return; }
+    if (k === 'clear') { setQuery(''); return; }
+    if (k === 'ok') {
+      const w = query.trim();
+      if (!w) return;
+      if (displayed[0]) { selectCode(displayed[0].code_norm, displayed[0].model || ''); setKeypad(false); return; }
+      const parsed = splitCodes(w);
+      const toks = parsed.length ? parsed : [w.toUpperCase()];
+      if (isCodeLike(w) || /^[0-9A-F]{1,8}$/i.test(w)) { selectCode(toks[0], ''); setKeypad(false); }
+      return;
+    }
+    if (!/^[0-9A-F]$/.test(k)) return;
+    setQuery((q) => (q.length >= 8 ? q : q + k));
+  };
+  const openKeypad = () => {
+    const w = query.trim();
+    if (w && !codeLike) setQuery('');   // 한글 증상 검색어는 키패드용 입력이 아님
+    setMenu(null); setKeypad(true);
+  };
+
+  // 키패드 열림 중 물리 키보드 0–9 A–F · ⌫ · Enter
+  useEffect(() => {
+    if (!keypad) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && t.tagName === 'TEXTAREA') return;
+      if (e.key === 'Escape') return;   // Sheet 가 닫음
+      if (/^[0-9a-fA-F]$/.test(e.key)) { e.preventDefault(); keyPress(e.key.toUpperCase()); return; }
+      if (e.key === 'Backspace') { e.preventDefault(); keyPress('del'); return; }
+      if (e.key === 'Enter') { e.preventDefault(); keyPress('ok'); return; }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keypad, query, displayed, hasBook, maker]);
+
+  // '/' · ⌘K/Ctrl+K 검색 포커스 · Esc 메뉴 닫기
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); inputRef.current?.focus(); return; }
+      if (e.key === '/' && !typing && !keypad && !memoOpen) { e.preventDefault(); inputRef.current?.focus(); return; }
+      if (e.key === 'Escape' && menu) { setMenu(null); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menu, keypad, memoOpen]);
+
+  // ── 처리 메모 저장 (기존 error_code_comments insert API 그대로) ──
+  const writeCodeNorm = picked?.code_norm || detail[0]?.code_norm || normCode(sel);
+  const openMemo = () => { setMemoText(''); setMemoErr(''); setMemoOpen(true); };
+  const closeMemo = () => { if (memoBusy) return; setMemoOpen(false); setMemoErr(''); };
+
+  const submitMemo = async () => {
+    const body = memoText.trim();
+    if (!body || memoBusy || !sel || !maker) return;
+    if (body.length > 2000) { setMemoErr('코멘트는 2000자까지 쓸 수 있어요.'); return; }
+    setMemoBusy(true); setMemoErr(''); setCmtErr('');
     try {
       const { error } = await supabase.from('error_code_comments').insert({ maker, code_norm: writeCodeNorm, body });
-      if (error) { onCommentError(error); return; }
-      setCmtText('');
+      if (error) {
+        if (isMissingCommentTable(error)) { setCmtState('unavailable'); setMemoOpen(false); return; }
+        console.warn('[에러집] 코멘트 저장 실패:', error.message);
+        setMemoErr(CMT_SAVE_FAIL);
+        return;
+      }
+      setMemoText('');
+      setMemoOpen(false);
       await reloadComments();
+      showToast('현장 메모에 추가했어요');
     } catch (e) {
-      onCommentError(e);
+      if (isMissingCommentTable(e)) { setCmtState('unavailable'); setMemoOpen(false); return; }
+      setMemoErr(CMT_SAVE_FAIL);
     } finally {
-      setCmtBusy(false);
+      setMemoBusy(false);
     }
   };
 
-  const startEdit = (c: CodeComment) => {
-    setEditId(c.id); setEditText(c.body); setCmtErr('');
-  };
-
+  // 기존 코멘트 수정 · 삭제
+  const startEdit = (c: CodeComment) => { setEditId(c.id); setEditText(c.body); setCmtErr(''); };
   const saveEdit = async (id: string) => {
     const body = editText.trim();
     if (!body || editBusy) return;
@@ -784,7 +735,6 @@ function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading,
       setEditBusy(false);
     }
   };
-
   const removeComment = async (id: string) => {
     if (delBusyId) return;
     if (typeof window !== 'undefined' && !window.confirm('이 코멘트를 삭제할까요?')) return;
@@ -801,172 +751,419 @@ function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading,
     }
   };
 
+  // ── 표시용 값 ──
+  const bookMakers = useMemo(() => PICK_MAKERS.filter((m) => !!cat?.[m]).sort((a, b) => {
+    const pa = MAKER_PREF[a] ?? 99, pb = MAKER_PREF[b] ?? 99;
+    return pa - pb || (cat?.[b]?.total || 0) - (cat?.[a]?.total || 0);
+  }), [cat]);
+  const recordMakers = useMemo(() => PICK_MAKERS.filter((m) => !cat?.[m]), [cat]);
+  const bookCount = cat?.[maker]
+    ? (model ? (cat[maker].models.find((x) => x.model === model)?.cnt ?? cat[maker].total) : cat[maker].total)
+    : 0;
+  const modelBtnLabel = model ? (() => { const mp = modelParts(model); return mp.badge ? `${mp.name} ${mp.badge}` : mp.name; })() : '전체 모델';
+  const eyebrow = `${maker || '제조사'} · ${model || '전체 모델'}`;
+
+  // 키보드 포커스용: 컴포저블
+  const kCands = keypad ? displayed.slice(0, 4) : [];
+  const rowPctText = (st?: RowStat) => (st && st.pool > 0 ? `${st.pct}%` : '기록 없음');
+
+  const rowButton = (r: ListRow, i?: number) => {
+    const on = (r.code_norm === sel) && (!r.model || !pickedModel ? true : (r.model || '') === pickedModel || detail.length < 2);
+    const st = statMap[r.code_norm];
+    const t = splitTitle(r.title)[0] || st?.cause || (hasBook ? '제목 없음' : '원인 미기재');
+    return (
+      <button key={r.id || `${r.code_norm}-${i}`} type="button" role="option" aria-selected={on}
+        className={`es-row${on ? ' on' : ''}`}
+        onClick={() => selectCode(r.code_norm, r.model || '')}>
+        <span className="es-rtop">
+          <span className="es-rcode">{r.code || r.code_norm}</span>
+          {!model && r.model ? <span className="es-rmodel">{r.model}</span> : null}
+          <span className="es-rpct">{rowPctText(st)}</span>
+        </span>
+        <span className="es-rtitle">{t}</span>
+        {st && st.pool > 0 ? <span className="es-rbar" aria-hidden><i style={{ width: `${st.pct}%` }} /></span> : null}
+      </button>
+    );
+  };
+
+  const emptyBlock = (
+    <div className="es-empty">
+      <b>‘{word}’ 검색 결과가 없어요</b>
+      코드는 숫자·영문, 증상은 한글로 검색할 수 있어요.
+      {codeLike && word.length >= 3 && !symptomMode ? <><br />다른 기종에 있을 수 있어요 — 기종을 ‘전체 모델’로 바꿔 보세요.</> : null}
+      <br /><button type="button" className="es-reset" onClick={clearQuery}>검색어 지우기</button>
+    </div>
+  );
+
+  let listBody: ReactNode;
+  if (!hasBook) {
+    if (!cat || !recs) listBody = <p className="es-empty">기록을 불러오는 중...</p>;
+    else if (!recOnlyRows.length) {
+      listBody = (
+        <div className="es-empty">
+          <b>{maker} 에러집은 아직 등록 전이에요</b>
+          {maker}{josa(maker, '은', '는')} 에러집 없이 과거 현장 기록만 검색돼요. 이 제조사로 등록된 현장 기록이 아직 없어요.
+        </div>
+      );
+    } else if (!displayed.length) listBody = emptyBlock;
+    else listBody = <>{shownRows.map((r, i) => rowButton(r, i))}{displayed.length > chunk ? <button type="button" className="es-more" onClick={() => setChunk((v) => v + ROW_CHUNK)}>더 보기 · 남은 {displayed.length - chunk}건</button> : null}</>;
+  } else if (symptomMode) {
+    if (symptomLoading) listBody = <p className="es-empty">‘{word}’ 증상을 찾는 중...</p>;
+    else if (!displayed.length) listBody = emptyBlock;
+    else listBody = <>{shownRows.map((r, i) => rowButton(r, i))}{displayed.length > chunk ? <button type="button" className="es-more" onClick={() => setChunk((v) => v + ROW_CHUNK)}>더 보기 · 남은 {displayed.length - chunk}건</button> : null}</>;
+  } else if (listLoading || !listRows) {
+    listBody = <p className="es-empty">코드 목록을 불러오는 중...</p>;
+  } else if (!displayed.length) {
+    listBody = emptyBlock;
+  } else {
+    listBody = <>{shownRows.map((r, i) => rowButton(r, i))}{displayed.length > chunk ? <button type="button" className="es-more" onClick={() => setChunk((v) => v + ROW_CHUNK)}>더 보기 · 남은 {displayed.length - chunk}건</button> : null}</>;
+  }
+
+  const listCountLabel = !hasBook ? '코드' : symptomMode ? '증상 결과' : word ? '검색 결과' : '코드';
+  const listCount = (hasBook && symptomMode && symptomLoading) ? '…' : displayed.length.toLocaleString();
+
   return (
-    <>
-      <section className="card ccard" id={`code-${code}`}>
-        {/* 머리: 코드 · 상태 · 기종 시트 */}
-        <div className="chead">
-          <div className="crow1">
-            <span className="bigcode">{m?.code || code}</span>
-            <Sev r={m} />
-            {manual.length > 1 && (
-              <button type="button" className="msel" aria-haspopup="dialog" aria-label={`${code} 기종별 매뉴얼 고르기`} onClick={() => setMSheet(true)}>
-                기종 <b>{m?.model || '공통'}</b><span className="cnt">· {manual.length}종</span><span className="car" aria-hidden>▼</span>
-              </button>
-            )}
+    <div className="lf-err es-v2">
+      <PageHeader maxWidth={1360} title="에러검색" eyebrow={eyebrow} />
+      <div className={`es-shell${detailOpen ? ' detail-open' : ''}`}>
+        {/* 상단 툴바 — 제조사/기종 드롭다운 2개 + 에러집 건수 */}
+        <div className="es-bar">
+          <div className="es-selbtns">
+            <button type="button" className="es-selbtn" aria-haspopup="menu" aria-expanded={menu === 'maker'} aria-label="제조사 선택"
+              onClick={() => setMenu((m) => (m === 'maker' ? null : 'maker'))}>
+              <span className="es-sel-lb">{maker || '제조사'}</span><i className="es-car" aria-hidden>▾</i>
+            </button>
+            <button type="button" className="es-selbtn es-modelbtn" aria-haspopup="menu" aria-expanded={menu === 'model'} aria-label="기종 선택" title={hasBook ? modelBtnLabel : undefined}
+              disabled={!hasBook} onClick={() => setMenu((m) => (m === 'model' ? null : 'model'))}>
+              <span className="es-sel-lb">{hasBook ? modelBtnLabel : '기종 없음'}</span><i className="es-car" aria-hidden>▾</i>
+            </button>
           </div>
-          {bookLoading ? <h2 className="ctitle">불러오는 중...</h2>
-            : m ? (<><h2 className="ctitle">{ko}</h2>{en && <p className="cen">{en}</p>}</>) : null}
-        </div>
-
-        <div className="cbody">
-          {/* 매뉴얼 */}
-          <div className="sect manual">
-            <div className="sect-t">매뉴얼<span className="sub">{m?.model || '공통'} · 제조사 매뉴얼</span></div>
-            {bookLoading ? <p className="miss">불러오는 중...</p>
-              : !hasBookMaker ? <p className="miss">이 제조사 에러집은 아직 등록 전이에요.</p>
-              : !m ? <p className="miss">에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.</p>
-              : (
-                <>
-                  {fallback && <p className="fb">{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
-                  {cause.length > 0 && (
-                    <div className="mblock">
-                      <span className="mlabel">원인</span>
-                      {cause.map((t, i) => <p key={'c' + i}>{t}</p>)}
-                    </div>
-                  )}
-                  {action.length > 0 && (
-                    <div className="mblock">
-                      <span className="mlabel">처리</span>
-                      {action.map((t, i) => <p key={'a' + i}>{t}</p>)}
-                    </div>
-                  )}
-                  {!cause.length && !action.length && <p className="miss">원인·처리 내용이 없는 코드예요.</p>}
-                  {m.note && <div className="note">비고 · {m.note}</div>}
-                </>
-              )}
-          </div>
-
-          {/* 현장 처리 비율 — 퍼센티지만 */}
-          <div className="sect mrec">
-            <div className="sect-t">
-              현장 처리 비율
-              {a && a.pool.length > 0 && (
-                <span className="sub">{levelText(a.level)} 기준{a.level === 3 ? ' · 같은 제조사 기록이 부족해 넓혔어요' : ''}</span>
-              )}
-            </div>
-            {!a ? <p className="msg">기록을 불러오는 중...</p>
-              : a.pool.length === 0 ? <p className="msg">이 코드로 처리한 기록이 아직 없어요.</p>
-              : (
-                <>
-                  <div className="stats">
-                    <div className="st">
-                      <h5>자주 나온 원인</h5>
-                      {a.causes.slice(0, 3).map((c, i) => (
-                        <div key={i}>
-                          <div className="brow"><span className="tx" title={c.text}>{c.text}</span><span className="pc">{pct(c.count, a.pool.length)}%</span></div>
-                          <div className="bar"><i style={{ width: `${pct(c.count, a.pool.length)}%` }} /></div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="st">
-                      <h5>주로 한 처리</h5>
-                      {a.actions.slice(0, 3).map((x, i) => (
-                        <div key={i}>
-                          <div className="brow"><span className="tx" title={x.text}>{x.text}</span><span className="pc">{pct(x.count, a.pool.length)}%</span></div>
-                          <div className="bar act"><i style={{ width: `${pct(x.count, a.pool.length)}%` }} /></div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  {a.pool.length < 3 && <p className="lowpool">표본이 적어 비율은 참고용이에요.</p>}
-                </>
-              )}
-          </div>
-
-          {/* 코멘트 — 전체 공유 · 익명. 테이블 미생성(unavailable)이면 조용히 숨김 */}
-          {cmtState !== 'unavailable' && (
-            <div className="sect cmt">
-              <div className="sect-t">
-                코멘트
-                {cmtState === 'ok' && comments.length > 0 && <span className="ccount">{comments.length}</span>}
-                <span className="sub">전체 공유 · 익명</span>
-              </div>
-              {cmtState === 'loading' ? <p className="cmsg">코멘트를 불러오는 중...</p>
-                : cmtState === 'error' ? <p className="cmsg">코멘트를 불러오지 못했어요.</p>
-                : (
-                  <>
-                    {comments.length === 0 ? (
-                      <p className="cmsg">아직 코멘트가 없어요. 이 코드에 대한 메모를 남겨 보세요.</p>
-                    ) : (
-                      <ul className="clist">
-                        {comments.map((c) => {
-                          const mine = !!myUid && c.author_id === myUid;
-                          const editable = mine || superAdmin;
-                          const editing = editId === c.id;
-                          return (
-                            <li key={c.id} className="citem">
-                              <div className="cmeta">
-                                <b>{mine ? '익명 (나)' : '익명'}</b>
-                                <span aria-hidden>·</span>
-                                <span>{cmtMmdd(c.created_at)}</span>
-                                {editable && !editing && (
-                                  <span className="cacts">
-                                    <button type="button" className="cact" onClick={() => startEdit(c)}>수정</button>
-                                    <button type="button" className="cact danger" onClick={() => removeComment(c.id)} disabled={delBusyId === c.id}>삭제</button>
-                                  </span>
-                                )}
-                              </div>
-                              {editing ? (
-                                <div className="cform">
-                                  <textarea className="cinput" value={editText} maxLength={2000} rows={3} aria-label="코멘트 수정"
-                                    onChange={(e) => setEditText(e.target.value)} />
-                                  <div className="cfoot">
-                                    <span className="cchar">{editText.length}/2000</span>
-                                    <button type="button" className="cbtn ghost" onClick={() => { setEditId(null); setEditText(''); setCmtErr(''); }} disabled={editBusy}>취소</button>
-                                    <button type="button" className="cbtn" onClick={() => saveEdit(c.id)} disabled={editBusy || !editText.trim()}>{editBusy ? '저장 중...' : '저장'}</button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <p className="ctext">{c.body}</p>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                    <div className="cform">
-                      <textarea className="cinput" value={cmtText} maxLength={2000} rows={3} aria-label="코멘트 입력"
-                        placeholder="이 에러코드에 대한 메모를 남겨 보세요. (익명으로 표시돼요)"
-                        onChange={(e) => { setCmtText(e.target.value); if (cmtErr) setCmtErr(''); }} />
-                      <div className="cfoot">
-                        <span className="cchar">{cmtText.length}/2000</span>
-                        <button type="button" className="cbtn" onClick={submitComment} disabled={cmtBusy || !cmtText.trim()}>{cmtBusy ? '등록 중...' : '등록'}</button>
-                      </div>
-                      {cmtErr && <p className="cerr">{cmtErr}</p>}
-                    </div>
-                  </>
-                )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 기종별 매뉴얼 시트 */}
-      {mSheet && manual.length > 1 && (
-        <Sheet title="기종별 매뉴얼" subtitle="같은 코드라도 기종마다 원인·처리가 달라요. 기종을 고르면 그 기종 매뉴얼을 보여 줘요." onClose={() => setMSheet(false)}>
-          <div className="pgroup">
-            <div className="schips" style={{ marginTop: 10 }}>
-              {manual.map((x, i) => (
-                <button key={x.id} type="button" className={`schip${i === idx ? ' on' : ''}`} onClick={() => { setPick(i); setMSheet(false); }}>
-                  <span className="mono">{x.model || '공통'}</span>
+          <span className="es-cnt">
+            {hasBook ? <>에러집 <b>{bookCount.toLocaleString()}</b>건</> : <>에러집 <b>없음</b> · 기록만</>}
+          </span>
+          {menu && <div className="es-mask" onClick={() => setMenu(null)} />}
+          {menu === 'maker' && cat && (
+            <div className="es-menu" role="menu" aria-label="제조사 목록">
+              <div className="es-mt2">에러집 보유 · {bookMakers.length}개사</div>
+              {bookMakers.map((m) => (
+                <button key={m} type="button" role="menuitemradio" aria-checked={maker === m}
+                  className={`es-mopt${maker === m ? ' on' : ''}`} onClick={() => pickMaker2(m)}>
+                  <span>{m}</span><b>{cat[m].total.toLocaleString()}</b>
+                </button>
+              ))}
+              {recordMakers.length > 0 && <div className="es-mt2">기타 · 현장 기록 전용</div>}
+              {recordMakers.map((m) => (
+                <button key={m} type="button" role="menuitemradio" aria-checked={maker === m}
+                  className={`es-mopt rec${maker === m ? ' on' : ''}`} onClick={() => pickMaker2(m)}>
+                  <span>{m}</span><b>기록만</b>
                 </button>
               ))}
             </div>
+          )}
+          {menu === 'model' && cat?.[maker] && (
+            <div className="es-menu" role="menu" aria-label="기종 목록">
+              <div className="es-mt2">기종 — {maker}</div>
+              <button type="button" role="menuitemradio" aria-checked={!model}
+                className={`es-mopt${!model ? ' on' : ''}`} onClick={() => pickModel2('')}>
+                <span>전체 모델</span><b>{cat[maker].total.toLocaleString()}</b>
+              </button>
+              {cat[maker].models.map((x) => {
+                const mp = modelParts(x.model || '');
+                const label = x.model || '공통';
+                const shown = mp.badge ? `${mp.name} ${mp.badge}` : mp.name;
+                return (
+                  <button key={label} type="button" role="menuitemradio" aria-checked={model === x.model}
+                    className={`es-mopt${model === x.model ? ' on' : ''}`} onClick={() => pickModel2(x.model)} title={label}>
+                    <span>{shown || label}</span><b>{x.cnt.toLocaleString()}</b>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="es-body">
+          {/* ── 좌측: 코드 목록 ── */}
+          <aside className="es-list" aria-label="코드 목록">
+            <div className="es-searchwrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></svg>
+              <input ref={inputRef} className="es-input" value={query} enterKeyHint="search" autoComplete="off" spellCheck={false}
+                aria-label="코드·증상 검색" placeholder="코드·증상 검색"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'Enter') { e.preventDefault(); findTop(); }
+                  else if (e.key === 'Escape') { if (query) setQuery(''); else inputRef.current?.blur(); }
+                }} />
+              {query ? (
+                <button type="button" className="es-clr" aria-label="검색어 지우기" onClick={clearQuery}>✕</button>
+              ) : <kbd className="es-kbd" aria-hidden>/</kbd>}
+              <button type="button" className="es-keybtn" aria-haspopup="dialog" aria-label="코드 키패드 열기" onClick={openKeypad}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h.01M11 14h.01M15 14h.01M18 14h.01" /></svg>
+                키패드
+              </button>
+            </div>
+            <div className="es-listmeta">
+              <span>{listCountLabel} <b>{listCount}</b>건 표시</span>
+              <span>{hasBook ? <>에러집 <b>{bookCount.toLocaleString()}</b>건</> : <>에러집 <b>없음</b></>}</span>
+            </div>
+            <div className="es-rows" role="listbox" aria-label="에러 코드">
+              {listBody}
+            </div>
+          </aside>
+
+          {/* ── 우측: 선택 코드 상세 ── */}
+          <main className="es-detail" aria-label="코드 상세">
+            <button type="button" className="es-back" onClick={() => setDetailOpen(false)}><span aria-hidden>←</span> 목록</button>
+            {!sel ? (
+              <p className="es-ptless">왼쪽 목록에서 코드를 고르면 여기에 원인·처리가 바로 보여요.<br />코드를 검색하거나 키패드로 입력해도 돼요.</p>
+            ) : (
+              <article className="es-doc">
+                <div className="es-dhead">
+                  <div className="es-dtop">
+                    <span className="es-dcode">{picked?.code || sel}</span>
+                    <Sev r={picked} />
+                  </div>
+                  {detailRows === null ? <p className="es-loading">매뉴얼 불러오는 중...</p>
+                    : picked ? (<><h2 className="es-dtitle">{headTitle}</h2>{en ? <p className="es-den">{en}</p> : null}</>) : null}
+                  <div className="es-tags">
+                    <span className="es-tag">{maker}</span>
+                    <span className="es-tag mono">{pickedModel || '기종 공통'}</span>
+                    {a && a.pool.length > 0
+                      ? <span className="es-tag">현장 기록 {pct(a.causes[0]?.count || 0, a.pool.length)}%</span>
+                      : <span className="es-tag">현장 기록 없음</span>}
+                  </div>
+                </div>
+
+                {fallback && <p className="es-fb">{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
+
+                {detail.length > 1 && (
+                  <div className="es-mms" role="group" aria-label="기종별 매뉴얼">
+                    <span className="es-mms-t">기종별 매뉴얼 · {detail.length}종</span>
+                    {detail.map((r) => {
+                      const label = r.model || '공통';
+                      const on = (r.model || '') === (picked?.model || '');
+                      return (
+                        <button key={r.id} type="button" className={`es-mchip${on ? ' on' : ''}`} aria-pressed={on}
+                          title={label} onClick={() => setPickModel(r.model || '')}>{label}</button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {answer && <AnswerCard basis={answer.basis} cause={answer.cause} meta={answer.meta} copyText={answer.copyText} />}
+
+                {detailRows === null ? null : !picked ? (
+                  <p className="es-miss">
+                    {!hasBook ? `${maker} 에러집은 아직 등록 전이에요. 과거 현장 기록만 검색돼요.` : '에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.'}
+                  </p>
+                ) : (
+                  <>
+                    <div className="es-cols">
+                      <section className="es-sect">
+                        <h3>원인</h3>
+                        {cause.length > 0
+                          ? cause.map((t, i) => <p key={'c' + i}>{t}</p>)
+                          : <p className="es-muted">매뉴얼에 별도 원인 설명은 없어요 — 처리를 참고하세요.</p>}
+                      </section>
+                      <section className="es-sect">
+                        <h3>처리</h3>
+                        {action.length > 0
+                          ? <ol className="es-ol">{action.map((t, i) => <li key={'a' + i}><span>{t}</span></li>)}</ol>
+                          : <p className="es-muted">매뉴얼에 별도 조치 항목은 없어요.</p>}
+                      </section>
+                    </div>
+                    {picked.note ? <NoteBlock text={picked.note} /> : null}
+                  </>
+                )}
+
+                {/* 현장 처리 비율 — 기존 analyze 결과 그대로, 데이터 없으면 '현장 기록 없음' */}
+                <section className="es-stats" aria-label="현장 처리 비율">
+                  <div className="es-secthead">
+                    <h3>현장 처리 비율</h3>
+                    {a && a.pool.length > 0 && (
+                      <span className="es-ssub">{lvText(a.level, detailModel)} 기준{a.level === 3 ? ' · 같은 제조사 기록이 부족해 넓혔어요' : ''}</span>
+                    )}
+                  </div>
+                  {!a ? <p className="es-muted">기록을 불러오는 중...</p>
+                    : a.pool.length === 0 ? <p className="es-muted">현장 기록 없음 — 이 코드로 처리한 기록이 아직 없어요.</p>
+                    : (
+                      <>
+                        <div className="es-statgrid">
+                          <div className="es-stat">
+                            <h4>자주 나온 원인</h4>
+                            {a.causes.slice(0, 3).map((c, i) => {
+                              const p = pct(c.count, a.pool.length);
+                              return (
+                                <div key={i} className="es-brow">
+                                  <span className="es-bl">{c.text}</span>
+                                  <span className="es-bp">{p}%</span>
+                                  <span className="es-pbar" aria-hidden><i style={{ width: `${p}%` }} /></span>
+                                </div>
+                              );
+                            })}
+                            {a.causes.length === 0 && <p className="es-muted">기록된 원인이 없어요.</p>}
+                          </div>
+                          <div className="es-stat">
+                            <h4>주로 한 처리</h4>
+                            {a.actions.slice(0, 3).map((x, i) => {
+                              const p = pct(x.count, a.pool.length);
+                              return (
+                                <div key={i} className="es-brow">
+                                  <span className="es-bl">{x.text}</span>
+                                  <span className="es-bp">{p}%</span>
+                                  <span className="es-pbar" aria-hidden><i style={{ width: `${p}%` }} /></span>
+                                </div>
+                              );
+                            })}
+                            {a.actions.length === 0 && <p className="es-muted">기록된 처리가 없어요.</p>}
+                          </div>
+                        </div>
+                        {a.pool.length < 3 && <p className="es-muted">표본이 적어 비율은 참고용이에요.</p>}
+                      </>
+                    )}
+                </section>
+
+                {/* 현장 메모 — 전체 공유 · 익명 (기존 error_code_comments 그대로). 테이블 미생성(unavailable)이면 조용히 숨김 */}
+                {cmtState !== 'unavailable' && (
+                  <section className="es-memo" aria-label="현장 메모">
+                    <div className="es-secthead">
+                      <h3>현장 메모 {cmtState === 'ok' && comments.length > 0 && <span className="es-ccount">{comments.length}</span>}</h3>
+                      <span className="es-ssub">전체 공유 · 익명</span>
+                    </div>
+                    {cmtState === 'loading' ? <p className="cmsg">코멘트를 불러오는 중...</p>
+                      : cmtState === 'error' ? <p className="cmsg">코멘트를 불러오지 못했어요.</p>
+                      : (
+                        <>
+                          {comments.length === 0 ? (
+                            <p className="cmsg">아직 현장 메모가 없어요. 아래 ‘✓ 처리 메모 남기기’로 첫 메모를 남겨 보세요.</p>
+                          ) : (
+                            <ul className="clist">
+                              {comments.map((c) => {
+                                const mine = !!myUid && c.author_id === myUid;
+                                const editable = mine || superAdmin;
+                                const editing = editId === c.id;
+                                return (
+                                  <li key={c.id} className="citem">
+                                    <div className="cmeta">
+                                      <b>{mine ? '익명 (나)' : '익명'}</b>
+                                      <span aria-hidden>·</span>
+                                      <span>{cmtMmdd(c.created_at)}</span>
+                                      {editable && !editing && (
+                                        <span className="cacts">
+                                          <button type="button" className="cact" onClick={() => startEdit(c)}>수정</button>
+                                          <button type="button" className="cact danger" onClick={() => removeComment(c.id)} disabled={delBusyId === c.id}>삭제</button>
+                                        </span>
+                                      )}
+                                    </div>
+                                    {editing ? (
+                                      <div className="cform">
+                                        <textarea className="cinput" value={editText} maxLength={2000} rows={3} aria-label="코멘트 수정"
+                                          onChange={(e) => setEditText(e.target.value)} />
+                                        <div className="cfoot">
+                                          <span className="cchar">{editText.length}/2000</span>
+                                          <button type="button" className="cbtn ghost" onClick={() => { setEditId(null); setEditText(''); setCmtErr(''); }} disabled={editBusy}>취소</button>
+                                          <button type="button" className="cbtn" onClick={() => saveEdit(c.id)} disabled={editBusy || !editText.trim()}>{editBusy ? '저장 중...' : '저장'}</button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <p className="ctext">{c.body}</p>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                          {cmtErr && !memoOpen && <p className="cerr">{cmtErr}</p>}
+                        </>
+                      )}
+                  </section>
+                )}
+
+                {/* 하단 고정 ✓ 처리 메모 남기기 */}
+                {cmtState !== 'unavailable' && (
+                  <div className="es-memobar">
+                    <button type="button" className="es-cta" onClick={openMemo}>
+                      <span aria-hidden>✓</span> 처리 메모 남기기
+                    </button>
+                  </div>
+                )}
+              </article>
+            )}
+          </main>
+        </div>
+      </div>
+
+      <TabBar active="errorsearch" />
+
+      {/* ── 코드 키패드 시트 (0–9 · A–F · ⌫ · 지움 · 찾기 · 62px) ── */}
+      {keypad && (
+        <Sheet title="코드 키패드" onClose={() => setKeypad(false)}>
+          <div className="es-kdisp">
+            <span className={`es-kbuf${query.trim() ? '' : ' empty'}`}>{query.trim() || '코드 입력'}</span>
+            <span className="es-khint">{query.trim() ? `후보 ${displayed.length}개` : '장갑 낀 손·어두운 기계실용 큰 키'}</span>
+          </div>
+          {query.trim() ? (
+            kCands.length ? (
+              <div className="es-ksug">
+                {kCands.map((r) => {
+                  const st = statMap[r.code_norm];
+                  return (
+                    <button key={r.id} type="button" data-ksug={r.code_norm}
+                      onClick={() => { selectCode(r.code_norm, r.model || ''); setKeypad(false); }}>
+                      <b>{r.code}</b>
+                      <span>{splitTitle(r.title)[0] || st?.cause || '제목 없음'}
+                        <i>{maker}{r.model ? ` · ${r.model}` : ''} · {st && st.pool > 0 ? `현장 ${st.pct}%` : '현장 기록 없음'}</i></span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : <p className="es-knone">‘{query.trim()}’로 시작하는 코드가 없어요. 한 글자 지워 보세요.</p>
+          ) : null}
+          <div className="es-keys" role="group" aria-label="코드 키패드">
+            <button type="button" className="es-key" onClick={() => keyPress('1')}>1</button>
+            <button type="button" className="es-key" onClick={() => keyPress('2')}>2</button>
+            <button type="button" className="es-key" onClick={() => keyPress('3')}>3</button>
+            <button type="button" className="es-key fn" onClick={() => keyPress('del')} aria-label="한 글자 지우기">⌫</button>
+            <button type="button" className="es-key" onClick={() => keyPress('4')}>4</button>
+            <button type="button" className="es-key" onClick={() => keyPress('5')}>5</button>
+            <button type="button" className="es-key" onClick={() => keyPress('6')}>6</button>
+            <button type="button" className="es-key fn" onClick={() => keyPress('clear')}>지움</button>
+            <button type="button" className="es-key" onClick={() => keyPress('7')}>7</button>
+            <button type="button" className="es-key" onClick={() => keyPress('8')}>8</button>
+            <button type="button" className="es-key" onClick={() => keyPress('9')}>9</button>
+            <button type="button" className="es-key" onClick={() => keyPress('A')}>A</button>
+            <button type="button" className="es-key" onClick={() => keyPress('B')}>B</button>
+            <button type="button" className="es-key" onClick={() => keyPress('C')}>C</button>
+            <button type="button" className="es-key" onClick={() => keyPress('D')}>D</button>
+            <button type="button" className="es-key" onClick={() => keyPress('E')}>E</button>
+            <button type="button" className="es-key" onClick={() => keyPress('F')}>F</button>
+            <button type="button" className="es-key" onClick={() => keyPress('0')}>0</button>
+            <button type="button" className="es-key ok" style={{ gridColumn: 'span 2' }} onClick={() => keyPress('ok')}>↵ 찾기</button>
           </div>
         </Sheet>
       )}
-    </>
+
+      {/* ── 처리 메모 남기기 시트 (기존 error_code_comments insert 그대로) ── */}
+      {memoOpen && (
+        <Sheet title="처리 메모 남기기"
+          subtitle={`${picked?.code || sel} · ${picked ? headTitle : '매뉴얼 없는 코드'}`}
+          onClose={closeMemo}>
+          <textarea className="es-mtext" aria-label="처리 메모 내용" placeholder="예: 1층 홀도어 접점 청소 후 정상 운행"
+            value={memoText} maxLength={2000} rows={4}
+            onChange={(e) => { setMemoText(e.target.value); if (memoErr) setMemoErr(''); }} />
+          <div className="es-mfoot">
+            <span className="es-mchar">{memoText.length}/2000</span>
+            <button type="button" className="cbtn ghost" onClick={closeMemo} disabled={memoBusy}>취소</button>
+            <button type="button" className="cbtn es-save" onClick={submitMemo} disabled={memoBusy || !memoText.trim()}>{memoBusy ? '저장 중...' : '저장'}</button>
+          </div>
+          {memoErr && <p className="cerr">{memoErr}</p>}
+          <p className="es-mhint">전체 공유 · 익명으로 저장돼요.</p>
+        </Sheet>
+      )}
+
+      {toast ? <div className="es-toast" role="status">{toast}</div> : null}
+    </div>
   );
 }
 
