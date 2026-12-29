@@ -179,6 +179,10 @@ interface CacheRow {
   address2?: string;
 }
 
+// 승강기 전국 캐시(elevator_national_cache) 조회 컬럼 — 화면이 실제로 쓰는 CacheRow 21컬럼만 명시한다.
+// select('*') 는 26컬럼(623MB 테이블) 전부를 전송하므로 쓰지 않는 id·sido·sigungu·build_mgt_no·synced_at 까지 실려온다.
+const CACHE_SELECT_COLS = 'elevator_no, dong, hogi_no, building, installation_place, type, elvtr_model, manufacturer_name, mnt_cpny_nm, subcntr_cpny, live_load, rated_speed, shuttle_section, status, last_result_nm, exam_date, install_date, main_no, road_name, address1, address2';
+
 type SortKey = 'name' | 'teamName' | 'elevatorCount' | 'contractType';
 
 const CONTRACT_TYPES = ['종합계약', '일반계약', '분담종합계약', '분담일반계약', '종합SMART계약', '일반SMART계약'];
@@ -789,7 +793,7 @@ export default function TeamSitesPage() {
       const runTextSearch = async (q: string) => {
         const { data, error } = await supabase
           .from('elevator_national_cache')
-          .select('*')
+          .select(CACHE_SELECT_COLS)
           .or(`address1.ilike.%${q}%,address2.ilike.%${q}%,building.ilike.%${q}%`)
           .limit(500);
         if (error) throw error;
@@ -802,7 +806,7 @@ export default function TeamSitesPage() {
       if (exactRoad) {
         const { data, error } = await supabase
           .from('elevator_national_cache')
-          .select('*')
+          .select(CACHE_SELECT_COLS)
           .eq('road_name', exactRoad.road)
           .eq('main_no', exactRoad.number)
           .limit(500);
@@ -813,7 +817,7 @@ export default function TeamSitesPage() {
         if (rows.length === 0) {
           const { data: loose, error: looseErr } = await supabase
             .from('elevator_national_cache')
-            .select('*')
+            .select(CACHE_SELECT_COLS)
             .ilike('road_name', `%${exactRoad.road}%`)
             .eq('main_no', exactRoad.number)
             .limit(500);
@@ -834,7 +838,7 @@ export default function TeamSitesPage() {
           // main_no 정확 일치 우선 (예: '195'가 '195-1'·'1195'까지 끌어오지 않게)
           const { data: exactData, error: exactErr } = await supabase
             .from('elevator_national_cache')
-            .select('*')
+            .select(CACHE_SELECT_COLS)
             .ilike('road_name', `%${roadInfo.road}%`)
             .eq('main_no', roadInfo.number)
             .limit(500);
@@ -843,7 +847,7 @@ export default function TeamSitesPage() {
           } else {
             const { data: loose, error: looseErr } = await supabase
               .from('elevator_national_cache')
-              .select('*')
+              .select(CACHE_SELECT_COLS)
               .ilike('road_name', `%${roadInfo.road}%`)
               .ilike('main_no', `%${roadInfo.number}%`)
               .limit(500);
@@ -933,7 +937,7 @@ export default function TeamSitesPage() {
     try {
       const { data, error } = await supabase
         .from('elevator_national_cache')
-        .select('*')
+        .select(CACHE_SELECT_COLS)
         .or(`elevator_no.eq.${norm.plain},elevator_no.eq.${norm.formatted}`)
         .limit(20);
 
