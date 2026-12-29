@@ -36,6 +36,9 @@
   --lf-chip-fg-co: #1D4ED8;
   --lf-chip-line-co: #BFDBFE;
   --lf-danger-text: #991b1b;
+  --lf-warn-soft: #FFF7ED;
+  --lf-warn-text: #B45309;
+  --lf-warn-line: #FDBA74;
   --lf-font: 'Pretendard', 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color-scheme: light;
 }
@@ -74,6 +77,9 @@
   --lf-chip-fg-co: #93C5FD;
   --lf-chip-line-co: #2563EB;
   --lf-danger-text: #FCA5A5;
+  --lf-warn-soft: #412C13;
+  --lf-warn-text: #FBBF24;
+  --lf-warn-line: #573919;
   color-scheme: dark;
 }
 
@@ -2164,6 +2170,7 @@ select.lf-tsm-inp {
   --lf-accent-line: #99A4AE;
   --lf-tonal-text: #2B4257;
   --lf-insp-accent-fg: #1F3245;
+  --lf-insp-accent-fill: #2B4257;
   min-height: 100vh;
   background: var(--lf-bg);
   color: var(--lf-text);
@@ -6025,7 +6032,7 @@ button.d2-kpi:active { background: #FAFBFC; }
 :root[data-theme="dark"] .lf-tsm-qr-tip{color:#94A3B8}
 :root[data-theme="dark"] .lf-tsm-qr-close{border:1px solid #475569;background:#1E293B;color:#E2E8F0}
 :root[data-theme="dark"] .lf-tsm-qr-close:hover{background:#162033}
-:root[data-theme="dark"] .lf-insp{--lf-accent:#60A5FA;--lf-accent-bg:#2563EB;--lf-accent-deep:#3B82F6;--lf-accent-soft:#1E3A5F;--lf-accent-line:#2563EB;--lf-tonal-text:#93C5FD;--lf-insp-accent-fg:#93C5FD}
+:root[data-theme="dark"] .lf-insp{--lf-accent:#60A5FA;--lf-accent-bg:#2563EB;--lf-accent-deep:#3B82F6;--lf-accent-soft:#1E3A5F;--lf-accent-line:#2563EB;--lf-tonal-text:#93C5FD;--lf-insp-accent-fg:#93C5FD;--lf-insp-accent-fill:#2563EB}
 :root[data-theme="dark"] .lf-insp button:focus-visible, :root[data-theme="dark"] .lf-insp input:focus-visible, :root[data-theme="dark"] .lf-insp select:focus-visible, :root[data-theme="dark"] .lf-insp textarea:focus-visible{outline:2px solid #475569}
 :root[data-theme="dark"] .lf-insp .lf-btn[data-variant="primary"]{background:#22364C !important;border-color:#475569 !important}
 :root[data-theme="dark"] .lf-insp .lf-btn[data-variant="primary"]:hover:not(:disabled){background:#20344A !important}

@@ -178,7 +178,7 @@ function InspectPageInner() {
     if (ncStatus && !ncStatus.includes('운행중')) {
       return {
         label: ncStatus,
-        style: { color: C.inkDim, background: '#eef1f5' },
+        style: { color: 'var(--lf-chip-fg)', background: 'var(--lf-chip-bg)' },
         urgent: false,
       };
     }
@@ -191,21 +191,21 @@ function InspectPageInner() {
     if (diffDays < 0)
       return {
         label: '검사기한초과',
-        style: { color: '#B42318', background: '#FEF2F2' },
+        style: { color: 'var(--lf-danger-text)', background: 'var(--lf-danger-soft)' },
         urgent: true,
         diffDays,
       };
     if (diffDays <= 30)
       return {
         label: `D-${diffDays}`,
-        style: { color: '#B45309', background: '#FFF7ED' },
+        style: { color: 'var(--lf-warn-text)', background: 'var(--lf-warn-soft)' },
         urgent: true,
         diffDays,
       };
     if (diffDays <= 90)
       return {
         label: `D-${diffDays}`,
-        style: { color: '#2B4257', background: '#EEF2F6' },
+        style: { color: 'var(--lf-chip-fg)', background: 'var(--lf-chip-bg)' },
         urgent: true,
         diffDays,
       };
@@ -1497,7 +1497,7 @@ function InspectPageInner() {
                   onClick={() => (selectedElev ? handleElevClick(selectedElev, true) : loadSiteReport(selectedSite, elevators))}
                   disabled={refreshDisabled}
                   style={{
-                    height: 44, borderRadius: 12, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: '#1F3245',
+                    height: 44, borderRadius: 12, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: 'var(--lf-insp-accent-fg)',
                     fontSize: 14, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
                     cursor: refreshDisabled ? 'default' : 'pointer', opacity: refreshDisabled ? 0.55 : 1,
                   }}
@@ -1511,7 +1511,7 @@ function InspectPageInner() {
                   onClick={() => doPrint(selectedElev ? 'elev' : 'site')}
                   disabled={printDisabled}
                   style={{
-                    height: 44, borderRadius: 12, border: 'none', background: LF.accent, color: '#fff',
+                    height: 44, borderRadius: 12, border: 'none', background: 'var(--lf-insp-accent-fill)', color: '#fff',
                     fontSize: 14, fontWeight: 800, boxShadow: '0 4px 12px rgba(43,66,87,0.22)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, whiteSpace: 'nowrap',
                     cursor: printDisabled ? 'default' : 'pointer', opacity: printDisabled ? 0.5 : 1,
@@ -1529,19 +1529,19 @@ function InspectPageInner() {
 
         <main className="lf-inspt-main">
           {selectedSite && dirtyCount > 0 && (
-            <div style={{ ...card, background: '#fffbeb', borderColor: '#fde68a', padding: '10px 12px 10px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', minWidth: 0 }}>저장하지 않은 체크/비고 {dirtyCount}건</span>
+            <div style={{ ...card, background: 'var(--lf-warn-soft)', borderColor: 'var(--lf-warn-line)', padding: '10px 12px 10px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--lf-warn-text)', minWidth: 0 }}>저장하지 않은 체크/비고 {dirtyCount}건</span>
               <button
                 onClick={saveAllDirty}
                 disabled={!!savingRow}
-                style={{ marginLeft: 'auto', height: 34, padding: '0 12px', borderRadius: 9, border: 'none', background: '#2B4257', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, boxShadow: '0 3px 8px rgba(43,66,87,0.22)', opacity: savingRow ? 0.6 : 1 }}
+                style={{ marginLeft: 'auto', height: 34, padding: '0 12px', borderRadius: 9, border: 'none', background: 'var(--lf-insp-accent-fill)', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, boxShadow: '0 3px 8px rgba(43,66,87,0.22)', opacity: savingRow ? 0.6 : 1 }}
               >모두 저장 ({dirtyCount})</button>
             </div>
           )}
           {needsMigration && (
-            <div style={{ ...card, background: '#fffbeb', borderColor: '#fde68a', padding: '12px 14px', marginBottom: 14, fontSize: 12.5, color: '#92400e' }}>
+            <div style={{ ...card, background: 'var(--lf-warn-soft)', borderColor: 'var(--lf-warn-line)', padding: '12px 14px', marginBottom: 14, fontSize: 12.5, color: 'var(--lf-warn-text)' }}>
               체크/비고 저장용 컬럼이 아직 없어요. Supabase SQL Editor에서 한 번 실행해 주세요:
-              <code style={{ display: 'block', marginTop: 6, background: '#fff', padding: '6px 8px', borderRadius: 6, color: '#0f172a' }}>
+              <code style={{ display: 'block', marginTop: 6, background: 'var(--lf-surface)', padding: '6px 8px', borderRadius: 6, color: 'var(--lf-text)' }}>
                 alter table safety_inspections add column if not exists item_checks jsonb default &apos;{'{}'}&apos;::jsonb;
               </code>
             </div>
@@ -1619,7 +1619,7 @@ function InspectPageInner() {
               </div>
 
               {overviewVerifying && (
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#B45309', marginBottom: 8 }}>{overviewVerifying}</div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lf-warn-text)', marginBottom: 8 }}>{overviewVerifying}</div>
               )}
               {overviewLoading && <div className="empty-card">불러오는 중...</div>}
               {!overviewLoading && overviewList.length === 0 && (
@@ -1748,7 +1748,7 @@ function InspectPageInner() {
                 </div>
               )}
               {apiLoading && <div style={{ ...card, padding: 40, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>검사이력 조회 중...</div>}
-              {apiError && <div style={{ ...card, padding: 14, background: '#fef2f2', borderColor: '#fecaca', color: C.red, fontSize: 13 }}>{apiError}</div>}
+              {apiError && <div style={{ ...card, padding: 14, background: 'var(--lf-danger-soft)', borderColor: 'var(--lf-danger-line)', color: 'var(--lf-danger-text)', fontSize: 13 }}>{apiError}</div>}
               {!apiLoading && !apiError && history.length === 0 && <div style={{ ...card, padding: 40, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>검사이력이 없습니다</div>}
 
               {!apiLoading && history.map((h, i) => {
