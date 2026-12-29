@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiClient';
@@ -29,6 +29,17 @@ import MakerModelPicker, { normalizeMaker } from '@/components/fault/MakerModelP
 import FaultInsight from '@/components/fault/FaultInsight';
 import { parseCodes } from '@/components/fault/faultAnalysis';
 import FaultResultForm, { emptyResult, composeResult, isWaitingParts, type FaultResultValue } from '@/components/fault/FaultResultForm';
+import {
+  buildQuickSites,
+  parseQuickFault,
+  resolveQuickEffective,
+  quickStatusOf,
+  unitQueryText,
+  type QuickSiteInput,
+  type QuickElevatorInput,
+  type QuickChoice,
+  type QuickEffective,
+} from '@/lib/quick-fault-parse';
 
 
 
@@ -163,6 +174,14 @@ export default function FaultPage() {
     siteId: '', siteName: '', hogiNo: '', elevatorNo: '', equipType: '',
     content: '', reporterPhone: '', extra: '',
   });
+
+  // ── ⚡ 한 줄 빠른 접수 (A안 · 0원 로컬 분석) ──
+  // quickRaw 에 글이 있을 때만 동작한다. 비어 있으면 아래 수동 접수 흐름은 기존과 100% 동일.
+  const [quickRaw, setQuickRaw] = useState('');
+  const [quickChoice, setQuickChoice] = useState<QuickChoice | null>(null);
+  const [quickSiteEdit, setQuickSiteEdit] = useState(false);
+  const [quickUnitEdit, setQuickUnitEdit] = useState(false);
+  const quickInputRef = useRef<HTMLTextAreaElement | null>(null);
 
 
   const [faultCause, setFaultCause] = useState('');
@@ -528,6 +547,8 @@ export default function FaultPage() {
     setForm({ siteId: '', siteName: '', hogiNo: '', elevatorNo: '', equipType: '', content: '', reporterPhone: '', extra: '' });
     setSiteSearch(''); setElevSearch(''); setManualHogi(false);
     setPickMembers(false); setSelectedMemberIds([]);
+    // ⚡ 한 줄 빠른 접수 상태도 함께 초기화
+    setQuickRaw(''); setQuickChoice(null); setQuickSiteEdit(false); setQuickUnitEdit(false);
   };
 
     const resetDetailFields = () => {
@@ -779,6 +800,153 @@ const groupedElevators = useMemo(() => {
   );
   return Object.entries(map).sort(([a], [b]) => a.localeCompare(b, 'ko', { numeric: true }));
 }, [filteredElevators]);
+
+  // ── ⚡ 한 줄 빠른 접수 파생값 (현재 계정의 sites · elevators 만 사용 · 외부 API 0) ──
+  const quickSites = useMemo(
+    () => buildQuickSites((sites || []) as QuickSiteInput[], (elevators || []) as QuickElevatorInput[]),
+    [sites, elevators],
+  );
+  const quickParse = useMemo(() => parseQuickFault(quickRaw, quickSites), [quickRaw, quickSites]);
+  const quickEff: QuickEffective = useMemo(
+    () => resolveQuickEffective(quickParse, quickChoice, quickSites),
+    [quickParse, quickChoice, quickSites],
+  );
+  const quickActive = quickRaw.trim().length > 0;
+  const quickStatus = quickStatusOf(quickEff);
+
+  useEffect(() => {
+    const el = quickInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 30), 56)}px`;
+  }, [quickRaw, reportModal]);
+
+  const applyQuickEffToForm = (eff: QuickEffective) => {
+    if (eff.kind === 'empty') return;
+    const qSite = eff.kind === 'ok' || eff.kind === 'unit_missing' ? eff.site : null;
+    const qUnit = eff.kind === 'ok' ? eff.unit : null;
+    setForm(prev => ({
+      ...prev,
+      siteId: qSite ? qSite.id : '',
+      siteName: qSite ? qSite.name : '',
+      hogiNo: qUnit ? qUnit.hogiNo : '',
+      elevatorNo: qUnit ? qUnit.elevatorNo : '',
+      equipType: qUnit ? qUnit.equipType : '',
+      content: eff.p.symptom || '',
+      reporterPhone: eff.p.phone || '',
+    }));
+  };
+
+  const applyQuickInput = (raw: string, choice: QuickChoice | null = null) => {
+    setQuickRaw(raw);
+    setQuickChoice(choice);
+    const p = parseQuickFault(raw, quickSites);
+    const eff = resolveQuickEffective(p, choice, quickSites);
+    applyQuickEffToForm(eff);
+  };
+
+  const onQuickInput = (value: string) => {
+    setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setManualHogi(false); setSiteSearch(''); setElevSearch('');
+    applyQuickInput(value, null);
+  };
+
+  const clearQuick = () => {
+    setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setQuickRaw(''); setQuickChoice(null);
+    resetForm();
+  };
+
+  const pickQuickSite = (siteId: string) => {
+    setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setManualHogi(false); setSiteSearch(''); setElevSearch('');
+    applyQuickInput(quickRaw, { forRaw: quickRaw, kind: 'site', siteId });
+  };
+
+  const pickQuickUnit = (siteId: string, unitId: string) => {
+    setQuickUnitEdit(false); setManualHogi(false);
+    applyQuickInput(quickRaw, { forRaw: quickRaw, kind: 'unit', siteId, unitId });
+  };
+
+  const toggleManualHogi = () => {
+    if (!quickActive) { setManualHogi(v => !v); return; }
+    if (!manualHogi) {
+      // 등록 호기 칩 → 직접 입력으로 전환 (호기 칸을 비우고 입력을 기다린다)
+      setManualHogi(true); setQuickUnitEdit(false); setQuickChoice(null);
+      setForm(prev => ({ ...prev, hogiNo: '', elevatorNo: '', equipType: '' }));
+    } else {
+      setManualHogi(false); setQuickUnitEdit(false); setQuickChoice(null);
+      const p = parseQuickFault(quickRaw, quickSites);
+      applyQuickEffToForm(resolveQuickEffective(p, null, quickSites));
+    }
+  };
+
+  const setManualUnitField = (key: 'hogiNo' | 'elevatorNo' | 'equipType', value: string) => {
+    const next = { ...form, [key]: value };
+    setForm(next);
+    if (quickActive) {
+      if (next.hogiNo.trim()) {
+        setQuickChoice({
+          forRaw: quickRaw, kind: 'manual', siteId: next.siteId,
+          hogiNo: next.hogiNo.trim(), elevatorNo: next.elevatorNo.trim(), equipType: next.equipType || '승강기',
+        });
+      } else {
+        setQuickChoice(null);
+      }
+    }
+  };
+
+  // 빠른 접수 안전 잠금 — 잠금 사유가 있으면 발송 버튼을 잠근다
+  const quickLockMsg: string | null = (() => {
+    if (!quickActive) return null;
+    if (quickEff.kind === 'ambiguous') return '후보를 선택하면 발송할 수 있어요';
+    if (quickEff.kind === 'unit_missing') return '호기를 선택하면 발송할 수 있어요';
+    if (quickEff.kind === 'site_missing') return '현장을 선택하면 발송할 수 있어요';
+    if (quickEff.kind === 'ok') {
+      if (!form.siteId) return '현장을 선택하면 발송할 수 있어요';
+      if (!form.hogiNo.trim()) return '호기를 선택하면 발송할 수 있어요';
+      if (!form.content.trim()) return '고장 내용을 입력하면 발송할 수 있어요';
+    }
+    return null;
+  })();
+  const quickCtaLocked = !!quickLockMsg;
+  const quickCtaLabel = isSubmitting
+    ? '접수 중...'
+    : quickCtaLocked
+      ? (quickLockMsg as string)
+      : (quickActive && quickEff.kind === 'ok' && !isPersonal ? '접수 + 팀원 알림 발송' : '고장 접수하기');
+
+  const quickEquipSite = quickActive && (quickEff.kind === 'ok' || quickEff.kind === 'unit_missing') ? quickEff.site : null;
+  const quickUnitMissingMsg = quickEff.kind === 'unit_missing'
+    ? (quickEff.unitQuery
+        ? (quickEff.unitCandidates.length > 1
+            ? `‘${unitQueryText(quickEff.unitQuery)}’가 여러 대예요 — 등록된 호기 중 선택`
+            : `‘${unitQueryText(quickEff.unitQuery)}’는 이 현장에 없어요 — 등록된 호기 중 선택`)
+        : '등록된 호기 중 선택하세요')
+    : '';
+
+  const quickChips: ReactNode[] = [];
+  if (quickActive) {
+    if (quickEff.kind === 'ok') {
+      quickChips.push(<span key="site" className="lf-qk-hl site"><b>현장</b>{quickEff.site.name}</span>);
+      quickChips.push(<span key="unit" className="lf-qk-hl unit"><b>호기</b>{quickEff.unit.code || quickEff.unit.label}</span>);
+    } else if (quickEff.kind === 'ambiguous') {
+      quickChips.push(<span key="site" className="lf-qk-hl site"><b>현장</b>{quickParse.siteKey || ''} · 후보 {quickEff.candidates.length}곳</span>);
+      if (quickParse.unitQuery) quickChips.push(<span key="unit" className="lf-qk-hl unit"><b>호기</b>{unitQueryText(quickParse.unitQuery)}</span>);
+    } else if (quickEff.kind === 'unit_missing') {
+      quickChips.push(<span key="site" className="lf-qk-hl site"><b>현장</b>{quickEff.site.name}</span>);
+      quickChips.push(quickEff.unitQuery
+        ? <span key="unit" className="lf-qk-hl warn"><b>호기</b>{unitQueryText(quickEff.unitQuery)} · {quickEff.unitCandidates.length > 1 ? '여러 대' : '미발견'}</span>
+        : <span key="unit" className="lf-qk-hl warn"><b>호기</b>미입력</span>);
+    } else if (quickEff.kind === 'site_missing') {
+      quickChips.push(<span key="site" className="lf-qk-hl bad"><b>현장</b>미매칭</span>);
+      if (quickParse.unitQuery) quickChips.push(<span key="unit" className="lf-qk-hl unit"><b>호기</b>{unitQueryText(quickParse.unitQuery)}</span>);
+    }
+    const qSym = quickEff.kind === 'ok' ? quickEff.symptom : quickParse.symptom;
+    const qPhone = quickEff.kind === 'ok' ? quickEff.phone : quickParse.phone;
+    if (qSym) quickChips.push(<span key="sym" className="lf-qk-hl sym"><b>증상</b>{qSym}</span>);
+    if (qPhone) quickChips.push(<span key="phone" className="lf-qk-hl phone"><b>연락처</b>{qPhone}</span>);
+  }
 
 
   // ⚠️ 수정 1: form.equipType이 아니라 selectedFault.equip_type을 기준으로 판단해야 합니다.
@@ -1060,7 +1228,7 @@ const groupedElevators = useMemo(() => {
       {/* ===================== 고장 접수 모달 ===================== */}
       {reportModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[calc(90vh-90px)] overflow-y-auto">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[calc(90vh-90px)] overflow-y-auto lf-qk-scope">
 
             <div className="sticky top-0 bg-white border-b px-5 py-4 flex items-center justify-between">
               <h2 className="text-lg font-bold">고장 접수</h2>
@@ -1071,9 +1239,73 @@ const groupedElevators = useMemo(() => {
             </div>
 
             <div className="p-5 space-y-4">
-              <div>
-                <label className="text-sm font-semibold text-gray-700 mb-1 block">현장 선택 *</label>
-                {form.siteId ? (
+              {/* ⚡ 한 줄 빠른 접수 (A안) — 0원 로컬 분석 · 외부 API 0 */}
+              <section className="lf-qk" aria-label="한 줄 빠른 접수">
+                <div className="lf-qk-r1">
+                  <span className="lf-qk-bolt" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+                  </span>
+                  <span className="lf-qk-title">한 줄 빠른 접수</span>
+                  <span className={`lf-qk-status st-${quickStatus.cls}`} role="status" aria-live="polite">{quickStatus.text}</span>
+                  <button type="button" className="lf-qk-clear" onClick={clearQuick} disabled={!quickActive}>지우기</button>
+                </div>
+                <p className="lf-qk-guide">두서없이 치거나 카톡·문자를 붙여넣으면 아래가 자동으로 채워집니다 (0원 로컬 분석)</p>
+                <div className="lf-qk-box">
+                  <textarea
+                    ref={quickInputRef}
+                    className="lf-qk-input"
+                    rows={1}
+                    value={quickRaw}
+                    onChange={(e) => onQuickInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) e.preventDefault(); }}
+                    placeholder="예: OO아파트 101동 2호기 도어 안열림 010-0000-0000"
+                    aria-label="한 줄 빠른 접수 입력"
+                    spellCheck={false}
+                  />
+                </div>
+                {quickChips.length > 0 && <div className="lf-qk-chips">{quickChips}</div>}
+              </section>
+
+              {/* ── 현장 선택 : 빠른 접수 결과(후보/선택/미매칭)에 따라 모양이 바뀐다 ── */}
+              {quickActive && quickEff.kind === 'ambiguous' && !quickSiteEdit ? (
+                <div>
+                  <label className="text-sm font-semibold text-gray-700 mb-1 block">현장 선택 *</label>
+                  <div className="lf-qk-cand-hint"><span aria-hidden="true">⚠</span>현장 후보 {quickEff.candidates.length}곳 — 하나를 선택하세요</div>
+                  <div className="lf-qk-cand-list">
+                    {quickEff.candidates.map((c) => {
+                      const members = !isPersonal && c.site.team ? users.filter((u: any) => u.team === c.site.team) : [];
+                      return (
+                        <button key={c.site.id} type="button" className="lf-qk-cand" onClick={() => pickQuickSite(c.site.id)}>
+                          <span className="lf-qk-cand-top">
+                            <span className="lf-qk-cand-name">{c.site.name}</span>
+                            <span className="lf-qk-cand-meta">{c.site.team ? teamLabel(c.site.team) : '담당 팀 없음'}{c.site.team ? ` · ${members.length}명` : ''}</span>
+                            <span className="lf-qk-cand-chev" aria-hidden="true">›</span>
+                          </span>
+                          <span className="lf-qk-cand-sub">
+                            {c.unit
+                              ? `${c.unit.label} · ${c.unit.equipType}${c.unit.elevatorNo ? ` · 등록번호 ${c.unit.elevatorNo}` : ''}`
+                              : (c.site.units.length ? '호기 확인 필요 — 선택 후 등록 호기에서 고르기' : '등록된 호기 없음')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button type="button" className="lf-qk-more-link" onClick={() => { setQuickSiteEdit(true); setSiteSearch(''); }}>목록에서 직접 선택</button>
+                </div>
+              ) : quickActive && (quickEff.kind === 'ok' || quickEff.kind === 'unit_missing') && !quickSiteEdit ? (
+                <div>
+                  <label className="text-sm font-semibold text-gray-700 mb-1 block">현장 선택 *</label>
+                  <div className="lf-qk-site-sel">
+                    <div className="lf-qk-site-sel-t">
+                      <div className="lf-qk-sel-name">{quickEff.site.name}</div>
+                      <div className="lf-qk-sel-sub">{quickEff.site.address || '주소 미등록'}</div>
+                    </div>
+                    <button type="button" className="lf-qk-link" onClick={() => { setQuickSiteEdit(true); setSiteSearch(''); }}>변경</button>
+                  </div>
+                </div>
+              ) : !quickActive && form.siteId ? (
+                <div>
+                  <label className="text-sm font-semibold text-gray-700 mb-1 block">현장 선택 *</label>
                   <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
                     <div>
                       <div className="font-semibold text-sm">{form.siteName}</div>
@@ -1088,40 +1320,126 @@ const groupedElevators = useMemo(() => {
                       변경
                     </button>
                   </div>
-                ) : (
-                  <>
-                    <input
-                      value={siteSearch}
-                      onChange={(e) => setSiteSearch(e.target.value)}
-                      placeholder="현장명 또는 주소 검색"
-                      className="w-full px-3 py-2 border rounded-lg text-sm mb-2 outline-none focus:border-blue-400"
-                    />
-                    <div className="max-h-40 overflow-y-auto border rounded-lg divide-y">
-                      {filteredSites.length === 0 && (
-                        <div className="text-center text-gray-400 text-sm py-4">검색 결과가 없습니다</div>
-                      )}
-                      {filteredSites.map((s) => (
-                        <button
-                          key={s.id}
-                          onClick={() =>
-                            setForm({ ...form, siteId: s.id, siteName: s.name || s.address || '이름 미등록 현장', hogiNo: '', elevatorNo: '', equipType: '' })
-                          }
-                          className="w-full text-left px-3 py-2 hover:bg-gray-50 text-sm"
-                        >
-                          <div className="font-medium">
-                            {s.name
-                              ? s.name
-                              : <span className="text-red-500">⚠ 현장명 미등록 (운영자 페이지에서 확인 필요)</span>}
-                          </div>
-                          <div className="text-xs text-gray-400">{s.address || '주소 미등록'}</div>
-                        </button>
-                      ))}
+                </div>
+              ) : (
+                <div>
+                  <label className="text-sm font-semibold text-gray-700 mb-1 block">현장 선택 *</label>
+                  {quickActive && (
+                    <div className={`lf-qk-strip ${quickEff.kind === 'site_missing' ? 'bad' : 'info'}`}>
+                      {quickEff.kind === 'site_missing' ? '현장을 못 찾았어요 — 아래에서 선택하세요' : '현장을 다시 선택하세요'}
                     </div>
-                  </>
-                )}
-              </div>
+                  )}
+                  <input
+                    value={siteSearch}
+                    onChange={(e) => setSiteSearch(e.target.value)}
+                    placeholder="현장명 또는 주소 검색"
+                    className="w-full px-3 py-2 border rounded-lg text-sm mb-2 outline-none focus:border-blue-400"
+                  />
+                  <div className="max-h-40 overflow-y-auto border rounded-lg divide-y">
+                    {filteredSites.length === 0 && (
+                      <div className="text-center text-gray-400 text-sm py-4">검색 결과가 없습니다</div>
+                    )}
+                    {filteredSites.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          if (quickActive) { pickQuickSite(s.id); return; }
+                          setForm({ ...form, siteId: s.id, siteName: s.name || s.address || '이름 미등록 현장', hogiNo: '', elevatorNo: '', equipType: '' });
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-gray-50 text-sm"
+                      >
+                        <div className="font-medium">
+                          {s.name
+                            ? s.name
+                            : <span className="text-red-500">⚠ 현장명 미등록 (운영자 페이지에서 확인 필요)</span>}
+                        </div>
+                        <div className="text-xs text-gray-400">{s.address || '주소 미등록'}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-              {form.siteId && (
+              {form.siteId && quickActive && quickEquipSite ? (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-sm font-semibold text-gray-700">설비(승강기·에스컬레이터·무빙워크) 선택 *</label>
+                    <button
+                      type="button"
+                      onClick={toggleManualHogi}
+                      className="text-xs text-blue-600 font-semibold"
+                    >
+                      {manualHogi ? '목록에서 선택' : '직접 입력'}
+                    </button>
+                  </div>
+
+                  {manualHogi ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        value={form.hogiNo}
+                        onChange={(e) => setManualUnitField('hogiNo', e.target.value)}
+                        placeholder="호기 (예: 101동 1호기)"
+                        aria-label="호기 직접 입력"
+                        className="col-span-2 px-3 py-2 border rounded-lg text-sm outline-none focus:border-blue-400"
+                      />
+                      <input
+                        value={form.elevatorNo}
+                        onChange={(e) => setManualUnitField('elevatorNo', e.target.value)}
+                        placeholder="등록번호 (선택)"
+                        aria-label="등록번호 (선택)"
+                        className="px-3 py-2 border rounded-lg text-sm outline-none focus:border-blue-400"
+                      />
+                      <select
+                        value={form.equipType}
+                        onChange={(e) => setManualUnitField('equipType', e.target.value)}
+                        aria-label="설비 종류"
+                        className="px-3 py-2 border rounded-lg text-sm bg-white"
+                      >
+                        <option value="">설비 종류 선택</option>
+                        <option value="승강기">승강기</option>
+                        <option value="에스컬레이터">에스컬레이터</option>
+                        <option value="무빙워크">무빙워크</option>
+                      </select>
+                    </div>
+                  ) : quickEff.kind === 'ok' && !quickUnitEdit ? (
+                    <div className="lf-qk-eq-sel">
+                      <span className="lf-qk-eq-check" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+                      </span>
+                      <div className="lf-qk-eq-txt">
+                        <div className="lf-qk-sel-name">{quickEff.unit.label}</div>
+                        <div className="lf-qk-sel-sub">{quickEff.unit.equipType}{quickEff.unit.elevatorNo ? ` · 등록번호 ${quickEff.unit.elevatorNo}` : ''}</div>
+                      </div>
+                      {quickEquipSite.units.length > 0 && (
+                        <button type="button" className="lf-qk-link" onClick={() => setQuickUnitEdit(true)}>변경</button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {quickEff.kind === 'unit_missing' && quickUnitMissingMsg && (
+                        <div className="lf-qk-strip warn">{quickUnitMissingMsg}</div>
+                      )}
+                      {quickEquipSite.units.length > 0 ? (
+                        <div className="lf-qk-u-grid">
+                          {quickEquipSite.units.map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              className={`lf-qk-u-chip${quickEff.kind === 'ok' && quickEff.unit.id === u.id ? ' sel' : ''}`}
+                              onClick={() => pickQuickUnit(u.siteId, u.id)}
+                            >
+                              <b>{u.label}</b><span>{u.equipType}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="lf-qk-empty-note">이 현장에 등록된 호기가 없어요 — 직접 입력을 이용하세요.</div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : form.siteId ? (
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-sm font-semibold text-gray-700">설비(승강기·에스컬레이터·무빙워크) 선택 *</label>
@@ -1215,7 +1533,7 @@ const composedHogi = hogiDisplay.trim();
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
 
               <div>
                 <label className="text-sm font-semibold text-gray-700 mb-1 block">고장 내용 *</label>
@@ -1318,17 +1636,24 @@ const composedHogi = hogiDisplay.trim();
 
             <div className="sticky bottom-0 bg-white border-t px-5 py-3 flex gap-2">
               <button
+                type="button"
                 onClick={() => { setReportModal(false); resetForm(); }}
-                className="flex-1 py-2.5 bg-gray-100 rounded-lg font-semibold text-gray-700"
+                className="lf-qk-cancel"
               >
                 취소
               </button>
               <button
+                type="button"
                 onClick={submitReport}
-                disabled={isSubmitting}
-                className="flex-1 py-2.5 bg-red-500 hover:bg-red-600 text-white rounded-lg font-bold disabled:opacity-50"
+                disabled={isSubmitting || quickCtaLocked}
+                aria-disabled={isSubmitting || quickCtaLocked}
+                data-state={quickCtaLocked ? 'locked' : 'ready'}
+                className={`lf-qk-cta${quickCtaLocked ? ' locked' : ''}`}
               >
-                {isSubmitting ? '접수 중...' : '고장 접수하기'}
+                {quickCtaLocked && (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
+                )}
+                <span>{quickCtaLabel}</span>
               </button>
             </div>
           </div>
