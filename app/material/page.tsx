@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import { accountTypeOf } from '@/lib/account';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
@@ -12,6 +13,7 @@ import PdfmIcon from '@/components/ui/PdfmIcon';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { displaySiteName, shortSiteId } from '@/lib/site-name';
 import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 import { notifyStatusChange } from '@/lib/statusPush';
 
 const KST_TZ = 'Asia/Seoul';
@@ -135,18 +137,56 @@ type UserInfo = {
   super_admin?: boolean;
 };
 
-type PendingAction = {
-  kind: 'status' | 'undo' | 'delete';
-  item: MaterialRequest;
-  nextStatus?: StatusKey;
-  title: string;
-  message: string;
-  confirmLabel: string;
-  tone: 'primary' | 'danger';
-  requireNote?: boolean;
+// ── 상세 시트(.lf-mdt) 표시 도우미 ───────────────────────────────────────
+type DetailStep = { key: string; label: string; at?: string | null; cls: 'done' | 'cur' | 'stop' | 'todo'; link: boolean };
+
+/** 진행 단계 4단계: 신청 → 접수·분출 → 수령 → 교체완료 (완료 ✓ · 현재 링 · 반려는 대기 점선) */
+function detailStepsOf(item: MaterialRequest): DetailStep[] {
+  const raw = [
+    { key: 'req', label: '신청', at: item.request_at || item.created_at },
+    { key: 'disp', label: '접수·분출', at: item.dispatched_at },
+    { key: 'recv', label: '수령', at: item.received_at },
+    { key: 'repl', label: '교체완료', at: item.replaced_at },
+  ];
+  const curIdx = item.status === '신청중' ? 1 : item.status === '접수' ? 2 : item.status === '수령' ? 3 : -1;
+  const steps: DetailStep[] = raw.map((s, i) => {
+    let cls: DetailStep['cls'];
+    if (s.at) cls = 'done';
+    else if (i === curIdx && item.status !== '반려') cls = 'cur';
+    else if (item.status === '반려') cls = 'stop';
+    else cls = 'todo';
+    return { ...s, cls, link: false };
+  });
+  return steps.map((s, i) => ({
+    ...s,
+    link: s.cls === 'done' && i < 3 && (steps[i + 1].cls === 'done' || steps[i + 1].cls === 'cur'),
+  }));
+}
+
+function stateWordOf(status: string): string {
+  if (status === '신청중') return '관리자 접수 대기';
+  if (status === '접수') return '분출 완료 · 현장 수령 대기';
+  if (status === '수령') return '수령 완료 · 교체 대기';
+  if (status === '교체완료') return '교체 완료';
+  return '반려된 신청';
+}
+
+function hintOf(status: string): string {
+  if (status === '신청중') return '접수 처리하면 접수·분출 일시가 지금 시각으로 기록됩니다.';
+  if (status === '접수') return '수령 처리하면 수령 일시가 지금 시각으로 기록됩니다.';
+  if (status === '수령') return '교체완료 처리하면 교체 일시가 지금 시각으로 기록됩니다.';
+  if (status === '교체완료') return '되돌리면 수령 상태로 돌아가고 교체 일시가 지워집니다.';
+  return '반려된 신청입니다. 기록을 삭제할 수 있습니다.';
+}
+
+const shortStamp = (iso?: string | null): string => {
+  const t = fmtKST(iso, 'datetime');
+  return t === '-' ? '—' : t.slice(5);
 };
 
 export default function MaterialPage() {
+  const confirm = useConfirm();
+  const toast = useToast();
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [requests, setRequests] = useState<MaterialRequest[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -165,16 +205,9 @@ export default function MaterialPage() {
   // 상세 모달은 id만 들고 있고, 실제 내용은 requests 에서 매번 최신으로 찾는다
   const [detailId, setDetailId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  // 반려 사유 입력 시트 (P1-1 공통 ConfirmSheet 골격 .lf-fb-* + 필수 textarea)
+  const [rejectTarget, setRejectTarget] = useState<MaterialRequest | null>(null);
   const [rejectNote, setRejectNote] = useState('');
-
-  const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showToast = (msg: string, tone: 'ok' | 'error' = 'ok') => {
-    setToast({ msg, tone });
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 2800);
-  };
 
   const [pdfModal, setPdfModal] = useState(false);
   const [pdfSiteId, setPdfSiteId] = useState('');
@@ -269,7 +302,6 @@ export default function MaterialPage() {
     return () => {
       if (chanRef.current) supabase.removeChannel(chanRef.current);
       if (rtTimer.current) clearTimeout(rtTimer.current);
-      if (toastTimer.current) clearTimeout(toastTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -320,137 +352,176 @@ export default function MaterialPage() {
     [requests, detailId],
   );
 
-  // ─── 상태 변경 확인 단계 ───
-  const requestStatusChange = (item: MaterialRequest, next: StatusKey) => {
-    if (next === '접수' && !canDispatch(item)) {
-      showToast('접수 처리는 관리자만 할 수 있습니다.', 'error');
-      return;
-    }
-    if ((next === '수령' || next === '교체완료') && !canReceive(item)) {
-      showToast('이 현장의 팀원 또는 관리자만 처리할 수 있습니다.', 'error');
-      return;
-    }
-    if (next === '반려' && !canReject(item)) {
-      showToast('반려 처리는 관리자만 할 수 있습니다.', 'error');
-      return;
-    }
-    const label = STATUS_LABEL[next] || next;
-    const messages: Record<string, string> = {
-      접수: '접수 처리하면 접수·분출 일시가 현재 시각으로 기록됩니다.',
-      수령: '현장에서 자재를 수령했으면 처리해 주세요. 수령 일시가 현재 시각으로 기록됩니다.',
-      교체완료: '자재 교체를 마쳤으면 완료 처리해 주세요. 교체 일시가 현재 시각으로 기록됩니다.',
-      반려: '반려 사유를 입력하면 비고에 함께 저장됩니다.',
-    };
-    setRejectNote(next === '반려' ? (item.note || '') : '');
-    setPendingAction({
-      kind: 'status',
-      item,
-      nextStatus: next,
-      title: next === '반려' ? '반려 처리할까요?' : `${label}(으)로 변경할까요?`,
-      message: messages[next] || '상태를 변경할까요?',
-      confirmLabel: next === '반려' ? '반려 처리' : `${label} 처리`,
-      tone: next === '반려' ? 'danger' : 'primary',
-      requireNote: next === '반려',
-    });
+  // ─── 상태 변경 확인 단계 (P1-1 공통 useConfirm/useToast) ───
+  const confirmDetails = (item: MaterialRequest) => {
+    const hogi = formatHogi(item.hogi_no);
+    return [
+      { label: '현장', value: `${requestSiteLabel(item)}${hogi ? ` · ${hogi}` : ''}` },
+      { label: '자재', value: `${item.material_name} ${item.quantity}${item.unit}` },
+    ];
   };
 
-  const requestUndo = (item: MaterialRequest) => {
-    if (!canUndoReplace(item)) {
-      showToast('교체완료 되돌리기는 관리자만 할 수 있습니다.', 'error');
-      return;
-    }
-    setPendingAction({
-      kind: 'undo',
-      item,
-      title: '교체완료를 되돌릴까요?',
-      message: '상태를 수령으로 되돌리고 교체 일시를 지웁니다. 접수·수령 일시는 그대로 남습니다.',
-      confirmLabel: '되돌리기',
-      tone: 'primary',
-    });
-  };
-
-  const requestDelete = (item: MaterialRequest) => {
-    if (!canDeleteItem(item)) {
-      showToast('삭제 권한이 없습니다.', 'error');
-      return;
-    }
-    setPendingAction({
-      kind: 'delete',
-      item,
-      title: '자재신청을 삭제할까요?',
-      message: '삭제하면 되돌릴 수 없습니다.',
-      confirmLabel: '삭제',
-      tone: 'danger',
-    });
-  };
-
-  const executePending = async () => {
-    const pa = pendingAction;
-    if (!pa || actionLoading) return;
-    if (pa.requireNote && !rejectNote.trim()) return;
+  // 실제 반영: 상태에 따라 일시·비고 기록 → 알림 → 조용히 새로고침 (기존 로직 100% 유지)
+  const applyStatusChange = async (item: MaterialRequest, next: StatusKey, note = '') => {
+    if (actionLoading) return;
     setActionLoading(true);
     try {
-      if (pa.kind === 'delete') {
-        const { error } = await supabase.from('material_requests').delete().eq('id', pa.item.id);
-        if (error) throw error;
-        setPendingAction(null);
-        if (detailId === pa.item.id) setDetailId(null);
-        await loadAll(undefined, undefined, { silent: true });
-        showToast('자재신청을 삭제했습니다.');
-      } else if (pa.kind === 'undo') {
-        const { error } = await supabase
-          .from('material_requests')
-          .update({ status: '수령', replaced_at: null, updated_at: new Date().toISOString() })
-          .eq('id', pa.item.id);
-        if (error) throw error;
-        // 상태 변경 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 저장은 그대로 완료.
-        void notifyStatusChange({
-          recipientIds: [pa.item.requester_uid],
-          title: '[자재] 수령으로 되돌림',
-          body: `${pa.item.site_name} ${pa.item.material_name}`.trim(),
-          url: '/material',
-          tag: `material-${pa.item.id}`,
-          currentUserId: userInfo?.id,
-        });
-        setPendingAction(null);
-        await loadAll(undefined, undefined, { silent: true });
-        showToast('교체완료를 수령 상태로 되돌렸습니다.');
-      } else if (pa.kind === 'status' && pa.nextStatus) {
-        const nowIso = new Date().toISOString();
-        const updateData: Record<string, unknown> = { status: pa.nextStatus, updated_at: nowIso };
-        if (pa.nextStatus === '접수') updateData.dispatched_at = nowIso;
-        if (pa.nextStatus === '수령') updateData.received_at = nowIso;
-        if (pa.nextStatus === '교체완료') updateData.replaced_at = nowIso;
-        if (pa.nextStatus === '반려') updateData.note = rejectNote.trim();
-        const { error } = await supabase
-          .from('material_requests')
-          .update(updateData)
-          .eq('id', pa.item.id);
-        if (error) throw error;
-        // 상태 변경 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 저장은 그대로 완료.
-        void notifyStatusChange({
-          recipientIds: [pa.item.requester_uid],
-          title: `[자재] ${STATUS_LABEL[pa.nextStatus] || pa.nextStatus}`,
-          body: `${pa.item.site_name} ${pa.item.material_name}${pa.nextStatus === '반려' && rejectNote.trim() ? ` · ${rejectNote.trim()}` : ''}`.trim(),
-          url: '/material',
-          tag: `material-${pa.item.id}`,
-          currentUserId: userInfo?.id,
-        });
-        setPendingAction(null);
-        await loadAll(undefined, undefined, { silent: true });
-        showToast(`${STATUS_LABEL[pa.nextStatus]} 상태로 변경했습니다.`);
-      }
+      const nowIso = new Date().toISOString();
+      const updateData: Record<string, unknown> = { status: next, updated_at: nowIso };
+      if (next === '접수') updateData.dispatched_at = nowIso;
+      if (next === '수령') updateData.received_at = nowIso;
+      if (next === '교체완료') updateData.replaced_at = nowIso;
+      if (next === '반려') updateData.note = note.trim();
+      const { error } = await supabase
+        .from('material_requests')
+        .update(updateData)
+        .eq('id', item.id);
+      if (error) throw error;
+      // 상태 변경 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 저장은 그대로 완료.
+      void notifyStatusChange({
+        recipientIds: [item.requester_uid],
+        title: `[자재] ${STATUS_LABEL[next] || next}`,
+        body: `${item.site_name} ${item.material_name}${next === '반려' && note.trim() ? ` · ${note.trim()}` : ''}`.trim(),
+        url: '/material',
+        tag: `material-${item.id}`,
+        currentUserId: userInfo?.id,
+      });
+      await loadAll(undefined, undefined, { silent: true });
+      toast.success(`${STATUS_LABEL[next] || next} 상태로 변경했습니다.`);
     } catch (e) {
       console.error('처리 실패:', e);
-      setPendingAction(null);
-      showToast('처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'error');
+      toast.error('처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setActionLoading(false);
     }
   };
 
+  const applyUndoReplace = async (item: MaterialRequest) => {
+    if (actionLoading) return;
+    setActionLoading(true);
+    try {
+      const { error } = await supabase
+        .from('material_requests')
+        .update({ status: '수령', replaced_at: null, updated_at: new Date().toISOString() })
+        .eq('id', item.id);
+      if (error) throw error;
+      // 상태 변경 알림 — 신청자 본인(관리자 본인이면 제외). 실패해도 저장은 그대로 완료.
+      void notifyStatusChange({
+        recipientIds: [item.requester_uid],
+        title: '[자재] 수령으로 되돌림',
+        body: `${item.site_name} ${item.material_name}`.trim(),
+        url: '/material',
+        tag: `material-${item.id}`,
+        currentUserId: userInfo?.id,
+      });
+      await loadAll(undefined, undefined, { silent: true });
+      toast.success('교체완료를 수령 상태로 되돌렸습니다.');
+    } catch (e) {
+      console.error('처리 실패:', e);
+      toast.error('처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const applyDelete = async (item: MaterialRequest) => {
+    if (actionLoading) return;
+    setActionLoading(true);
+    try {
+      const { error } = await supabase.from('material_requests').delete().eq('id', item.id);
+      if (error) throw error;
+      if (detailId === item.id) setDetailId(null);
+      await loadAll(undefined, undefined, { silent: true });
+      toast.success('자재신청을 삭제했습니다.');
+    } catch (e) {
+      console.error('처리 실패:', e);
+      toast.error('처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const requestStatusChange = async (item: MaterialRequest, next: StatusKey) => {
+    if (actionLoading) return;
+    if (next === '접수' && !canDispatch(item)) {
+      toast.error('접수 처리는 관리자만 할 수 있습니다.');
+      return;
+    }
+    if ((next === '수령' || next === '교체완료') && !canReceive(item)) {
+      toast.error('이 현장의 팀원 또는 관리자만 처리할 수 있습니다.');
+      return;
+    }
+    if (next === '반려') {
+      if (!canReject(item)) {
+        toast.error('반려 처리는 관리자만 할 수 있습니다.');
+        return;
+      }
+      // 위험 확인 시트 — 반려 사유 필수 입력 (첫 포커스 '취소')
+      setRejectNote(item.note || '');
+      setRejectTarget(item);
+      return;
+    }
+    const label = STATUS_LABEL[next] || next;
+    const bodies: Record<string, string> = {
+      접수: '접수·분출 일시가 지금 시각으로 기록됩니다.',
+      수령: '현장에서 자재를 수령했으면 처리해 주세요. 수령 일시가 지금 시각으로 기록됩니다.',
+      교체완료: '자재 교체를 마쳤으면 완료 처리해 주세요. 교체 일시가 지금 시각으로 기록됩니다.',
+    };
+    const ok = await confirm({
+      title: `${label} 처리할까요?`,
+      body: bodies[next] || '상태를 변경할까요?',
+      confirmLabel: `${label} 처리`,
+      details: confirmDetails(item),
+    });
+    if (!ok) return;
+    await applyStatusChange(item, next);
+  };
+
+  const requestUndo = async (item: MaterialRequest) => {
+    if (actionLoading) return;
+    if (!canUndoReplace(item)) {
+      toast.error('교체완료 되돌리기는 관리자만 할 수 있습니다.');
+      return;
+    }
+    const ok = await confirm({
+      title: '교체완료를 되돌릴까요?',
+      body: '상태를 수령으로 되돌리고 교체 일시를 지웁니다. 접수·수령 일시는 그대로 남습니다.',
+      confirmLabel: '되돌리기',
+      details: confirmDetails(item),
+    });
+    if (!ok) return;
+    await applyUndoReplace(item);
+  };
+
+  const requestDelete = async (item: MaterialRequest) => {
+    if (actionLoading) return;
+    if (!canDeleteItem(item)) {
+      toast.error('삭제 권한이 없습니다.');
+      return;
+    }
+    const ok = await confirm({
+      title: '자재신청을 삭제할까요?',
+      body: '삭제하면 되돌릴 수 없습니다.',
+      confirmLabel: '삭제',
+      danger: true,
+      details: confirmDetails(item),
+    });
+    if (!ok) return;
+    await applyDelete(item);
+  };
+
+  const submitReject = async () => {
+    const item = rejectTarget;
+    if (!item || actionLoading) return;
+    const note = rejectNote.trim();
+    if (!note) return;
+    setRejectTarget(null);
+    setRejectNote('');
+    await applyStatusChange(item, '반려', note);
+  };
+
   // ─── 모달 공통: Esc 닫기 · body 스크롤 잠금 ───
-  const anyModal = !!pendingAction || registerModal || pdfModal || !!detailItem;
+  const anyModal = !!rejectTarget || registerModal || pdfModal || !!detailItem;
   useEffect(() => {
     if (!anyModal) return;
     const prev = document.body.style.overflow;
@@ -462,21 +533,23 @@ export default function MaterialPage() {
     if (!anyModal) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (pendingAction) { if (!actionLoading) setPendingAction(null); return; }
+      // P1-1 확인 시트(ConfirmSheet)·반려 사유 시트가 떠 있으면 그쪽 Esc 처리를 따른다
+      if (document.querySelector('.lf-fb-ov')) return;
       if (registerModal) { if (!registerLoading) closeRegister(); return; }
       if (pdfModal) { setPdfModal(false); return; }
       if (detailItem) setDetailId(null);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // 캡처 단계 등록: 확인 시트(ConfirmSheet·RejectSheet)보다 먼저 떠 있는지 확인해
+    // 시트 Esc 가 상세 모달까지 함께 닫아 버리지 않도록 한다
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyModal, pendingAction, registerModal, pdfModal, detailItem, actionLoading, registerLoading]);
+  }, [anyModal, registerModal, pdfModal, detailItem, registerLoading]);
 
-  // 모바일 뒤로가기: 맨 위 모달 1개씩 닫기 (상세 위 확인 다이얼로그는 확인만 먼저 · 삭제 완료 시 두 레이어가 한 커밋에 닫혀 go(-2) 1회)
+  // 모바일 뒤로가기: 맨 위 모달 1개씩 닫기 (상세 위 확인 시트는 ConfirmSheet·RejectSheet 가 각자 등록)
   useBackClose(!!detailId, () => setDetailId(null));
   useBackClose(pdfModal, () => setPdfModal(false));
   useBackClose(registerModal, () => { if (!registerLoading) closeRegister(); });
-  useBackClose(!!pendingAction, () => { if (!actionLoading) setPendingAction(null); });
 
   // ✅ 자재신청 등록 폼 초기화
   function resetRegisterForm() {
@@ -501,12 +574,12 @@ export default function MaterialPage() {
   // ✅ 자재신청 등록 처리 (team, contract_type은 선택한 현장에서 자동으로 가져옴)
   const handleRegister = async () => {
     if (!regSiteId || !regMaterial.trim()) {
-      showToast('현장과 자재명을 입력해주세요.', 'error');
+      toast.error('현장과 자재명을 입력해주세요.');
       return;
     }
     const qty = Number(regQuantity);
     if (!Number.isInteger(qty) || qty < 1) {
-      showToast('수량은 1 이상의 정수만 입력할 수 있습니다.', 'error');
+      toast.error('수량은 1 이상의 정수만 입력할 수 있습니다.');
       return;
     }
     setRegisterLoading(true);
@@ -537,10 +610,10 @@ export default function MaterialPage() {
       setRegisterModal(false);
       resetRegisterForm();
       await loadAll(undefined, undefined, { silent: true });
-      showToast(isPersonal ? '자재기록이 등록되었습니다.' : '자재신청이 등록되었습니다.');
+      toast.success(isPersonal ? '자재기록이 등록되었습니다.' : '자재신청이 등록되었습니다.');
     } catch (e) {
       console.error('등록 실패:', e);
-      showToast('자재신청 등록에 실패했습니다.', 'error');
+      toast.error('자재신청 등록에 실패했습니다.');
     } finally {
       setRegisterLoading(false);
     }
@@ -792,15 +865,6 @@ export default function MaterialPage() {
     return null;
   };
 
-  const detailHasActions = !!detailItem && (
-    (detailItem.status === '신청중' && canDispatch(detailItem)) ||
-    (detailItem.status === '접수' && canReceive(detailItem)) ||
-    (detailItem.status === '수령' && canReceive(detailItem)) ||
-    canUndoReplace(detailItem) ||
-    ((detailItem.status === '신청중' || detailItem.status === '접수') && canReject(detailItem)) ||
-    canDeleteItem(detailItem)
-  );
-
   const qtyInvalid = !Number.isInteger(Number(regQuantity)) || Number(regQuantity) < 1;
   // 개인은 반려 단계가 없다
   const visibleStatusKeys = isPersonal ? STATUS_KEYS.filter(k => k !== '반려') : STATUS_KEYS;
@@ -834,12 +898,8 @@ export default function MaterialPage() {
     exportPDF(); // 인쇄 창은 클릭 이벤트 안에서 동기로 연다(기존 동작 유지) · 모달은 exportPDF 가 닫는다
   };
 
-  const historySteps = detailItem ? [
-    { key: 'req', label: '신청', at: detailItem.request_at || detailItem.created_at },
-    { key: 'disp', label: '접수 · 분출', at: detailItem.dispatched_at },
-    { key: 'recv', label: '수령', at: detailItem.received_at },
-    { key: 'repl', label: '교체완료', at: detailItem.replaced_at },
-  ] : [];
+  const detailSteps = detailItem ? detailStepsOf(detailItem) : [];
+  const detailDoneCount = detailSteps.filter(st => st.cls === 'done').length;
 
   return (
     <div className="lf-mat" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
@@ -1029,73 +1089,146 @@ export default function MaterialPage() {
         )}
       </div>
 
-      {/* 상세 모달 */}
-      {detailItem && (
-        <div className="lf-mat-ov" onClick={e => { if (e.target === e.currentTarget) setDetailId(null); }}>
-          <div className="lf-mat-sheet" role="dialog" aria-modal="true" aria-labelledby="lf-mat-detail-title">
-            <div className="lf-mat-head">
-              <h2 id="lf-mat-detail-title">자재신청 상세</h2>
-              <button type="button" className="lf-mat-x" aria-label="닫기" onClick={() => setDetailId(null)}>×</button>
-            </div>
-            <div className="lf-mat-body">
-              <div style={{ marginBottom: 14 }}>
-                <span className={chipOf(detailItem.status)}>{labelOf(detailItem.status)}</span>
-              </div>
+      {/* 상세 모달 — 슬레이트 네이비 상세 시트 (.lf-mdt · 승인 시안 material-detail-redesign) */}
+      {detailItem && (() => {
+        const it = detailItem;
+        const siteLabel = requestSiteLabel(it);
+        const hogiLabel = formatHogi(it.hogi_no);
+        const reqAt = fmtKST(it.request_at || it.created_at, 'datetime');
+        const progText = it.status === '반려' ? '반려됨' : `${detailDoneCount} / 4 완료`;
+        const nextStatus: StatusKey | null = it.status === '신청중' ? '접수' : it.status === '접수' ? '수령' : it.status === '수령' ? '교체완료' : null;
+        const showNext = nextStatus !== null && (nextStatus === '접수' ? canDispatch(it) : canReceive(it));
+        const showUndo = canUndoReplace(it);
+        const showReject = (it.status === '신청중' || it.status === '접수') && canReject(it);
+        const showDelete = canDeleteItem(it);
+        const hasActions = showNext || showUndo || showReject || showDelete;
+        const rejAt = it.status === '반려' ? fmtKST(it.updated_at, 'datetime') : '';
+        return (
+          <div className="lf-mdt lf-mdt-ov" onClick={e => { if (e.target === e.currentTarget) setDetailId(null); }}>
+            <section className="dm-sheet" role="dialog" aria-modal="true" aria-labelledby="lf-mdt-title" aria-describedby="lf-mdt-sub">
+              <div className="dm-grab" aria-hidden="true" />
+              <header className="dm-head">
+                <span className="dm-ic" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 7.5l7.5 4 7.5-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /><path d="M4.8 7.4l6.5-3.1a1.6 1.6 0 0 1 1.4 0l6.5 3.1a1.5 1.5 0 0 1 .8 1.3v7.6c0 .9-.6 1.7-1.4 2l-5.8 2.2a1.6 1.6 0 0 1-1.6 0l-5.8-2.2a2.1 2.1 0 0 1-1.4-2V8.7c0-.6.3-1 .8-1.3z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
+                </span>
+                <div className="dm-tt">
+                  <h2 className="dm-title" id="lf-mdt-title">자재신청 상세</h2>
+                  <div className="dm-sub" id="lf-mdt-sub">신청 {reqAt} · {it.requester_name || '-'}</div>
+                </div>
+                <button type="button" className="dm-x" aria-label="닫기" onClick={() => setDetailId(null)}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
+                </button>
+              </header>
 
-              <div className="lf-mat-dgrid">
-                <div><span className="lf-mat-dl">현장</span><p className="lf-mat-dv">{requestSiteLabel(detailItem)}</p></div>
-                <div><span className="lf-mat-dl">호기</span><p className="lf-mat-dv">{formatHogi(detailItem.hogi_no)}</p></div>
-                <div><span className="lf-mat-dl">계약종류</span><p className="lf-mat-dv">{detailItem.contract_type || '-'}</p></div>
-                {!isPersonal && <div><span className="lf-mat-dl">팀</span><p className="lf-mat-dv">{detailItem.team || '-'}</p></div>}
-                <div><span className="lf-mat-dl">자재명</span><p className="lf-mat-dv">{detailItem.material_name}</p></div>
-                <div><span className="lf-mat-dl">수량</span><p className="lf-mat-dv">{detailItem.quantity}{detailItem.unit}</p></div>
-                {detailItem.spec && <div><span className="lf-mat-dl">규격</span><p className="lf-mat-dv">{detailItem.spec}</p></div>}
-                {detailItem.part_number && <div><span className="lf-mat-dl">파트넘버</span><p className="lf-mat-dv">{detailItem.part_number}</p></div>}
-                <div><span className="lf-mat-dl">신청자</span><p className="lf-mat-dv">{detailItem.requester_name || '-'}</p></div>
-                {detailItem.reason && <div className="lf-mat-dfull"><span className="lf-mat-dl">사유</span><p className="lf-mat-dv">{detailItem.reason}</p></div>}
-                {detailItem.note && (
-                  <div className="lf-mat-dfull">
-                    <span className="lf-mat-dl">{detailItem.status === '반려' ? '반려 사유' : '비고'}</span>
-                    <p className="lf-mat-dv">{detailItem.note}</p>
+              <div className="dm-body">
+                <section className="dm-hero" aria-label="요약">
+                  <div className="dm-herotop">
+                    <span className={`dm-chip ${STATUS_CHIP[it.status] || 'st-step'}`}><i aria-hidden="true" />{labelOf(it.status)}</span>
+                    <span className="dm-stateword">{stateWordOf(it.status)}</span>
+                  </div>
+                  <h3 className="dm-mat">{it.material_name}</h3>
+                  <p className="dm-where">{siteLabel}{hogiLabel && (<><span>·</span>{hogiLabel}</>)}</p>
+                  {(it.spec || it.part_number) && (
+                    <div className="dm-tags">
+                      {it.spec && <span className="dm-tag"><em>규격</em><b>{it.spec}</b></span>}
+                      {it.part_number && <span className="dm-tag"><em>P/N</em><b>{it.part_number}</b></span>}
+                    </div>
+                  )}
+                  <div className="dm-facts">
+                    <div className="dm-fact qty"><span>수량</span><b>{it.quantity}<small>{it.unit}</small></b></div>
+                    <div className="dm-fact"><span>계약종류</span><b>{it.contract_type || '-'}</b></div>
+                    <div className="dm-fact"><span>팀</span><b>{it.team || '-'}</b></div>
+                  </div>
+                </section>
+
+                <section className="dm-stepcard" aria-label="진행 단계">
+                  <div className="dm-sech"><h3>진행 단계</h3><span>{progText}</span></div>
+                  <ol className="dm-steps">
+                    {detailSteps.map(st => (
+                      <li key={st.key} className={`dm-step ${st.cls}${st.link ? ' link' : ''}`}>
+                        <span className="dm-node">
+                          {st.cls === 'done' && (
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2L18.5 7.8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                          )}
+                        </span>
+                        <span className="dm-steplbl">{st.label}</span>
+                        <span className="dm-steptime">{st.cls === 'done' ? shortStamp(st.at) : st.cls === 'cur' ? '대기' : '—'}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+
+                {it.status === '반려' && (
+                  <div className="dm-rej" role="note">
+                    <span className="dm-rej-ic" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 6.5v7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /><circle cx="12" cy="17.4" r="1.5" fill="currentColor" /></svg>
+                    </span>
+                    <span className="dm-rej-tx">
+                      <b>반려됨{rejAt && rejAt !== '-' ? ` · ${rejAt}` : ''}</b>
+                      <p>{it.note || '반려 사유가 기록되지 않았습니다.'}</p>
+                    </span>
                   </div>
                 )}
+
+                <section className="dm-sec" aria-label="신청 정보">
+                  <h3 className="dm-sec-h">신청 정보</h3>
+                  <dl className="dm-dl">
+                    <div className="dm-row"><dt>신청자</dt><dd>{it.requester_name || '-'}</dd></div>
+                    <div className="dm-row"><dt>신청일</dt><dd>{reqAt}</dd></div>
+                  </dl>
+                  <div className="dm-block"><span className="dm-block-l">신청 사유</span><p>{it.reason || '입력된 사유가 없습니다.'}</p></div>
+                  {it.note && it.status !== '반려' && (
+                    <div className="dm-block"><span className="dm-block-l">비고</span><p>{it.note}</p></div>
+                  )}
+                </section>
               </div>
 
-              <div className="lf-mat-hist">
-                <p className="lf-mat-hist-h">처리 이력</p>
-                {historySteps.map(step => (
-                  <div key={step.key} className={`lf-mat-hrow${step.at ? ' done' : ''}`}>
-                    <span className="lf-mat-hk"><span className="lf-mat-hdot" aria-hidden="true" />{step.label}</span>
-                    <span className="lf-mat-hv">{step.at ? fmtKST(step.at, 'datetime') : '-'}</span>
+              {hasActions && (
+                <footer className="dm-foot">
+                  <p className="dm-hint">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" /><path d="M12 11v5.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><circle cx="12" cy="7.8" r="1.25" fill="currentColor" /></svg>
+                    <span>{hintOf(it.status)}</span>
+                  </p>
+                  <div className="dm-actions">
+                    {showDelete && (
+                      <button type="button" className="dm-btn dangertext" data-act="delete" disabled={actionLoading} onClick={() => requestDelete(it)}>삭제</button>
+                    )}
+                    <span className="dm-spacer" />
+                    {showReject && (
+                      <button type="button" className="dm-btn dangerline" data-act="reject" disabled={actionLoading} onClick={() => requestStatusChange(it, '반려')}>반려 처리</button>
+                    )}
+                    {showNext && nextStatus && (
+                      <button type="button" className="dm-btn primary" data-act="next" disabled={actionLoading} onClick={() => requestStatusChange(it, nextStatus)}>
+                        <span>{nextStatus} 처리</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.5 12h12M12.5 6.5l5.5 5.5-5.5 5.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      </button>
+                    )}
+                    {showUndo && (
+                      <button type="button" className="dm-btn primary" data-act="undo" disabled={actionLoading} onClick={() => requestUndo(it)}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8.5 7.5L4.5 11.5l4 4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><path d="M4.8 11.5h8.7a5.5 5.5 0 0 1 0 11h-1.3" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+                        <span>교체완료 되돌리기</span>
+                      </button>
+                    )}
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {detailHasActions && (
-              <div className="lf-mat-foot lf-mat-stack">
-                {detailItem.status === '신청중' && canDispatch(detailItem) && (
-                  <button type="button" className="lf-mat-btn primary" disabled={actionLoading} onClick={() => requestStatusChange(detailItem, '접수')}>접수 처리</button>
-                )}
-                {detailItem.status === '접수' && canReceive(detailItem) && (
-                  <button type="button" className="lf-mat-btn primary" disabled={actionLoading} onClick={() => requestStatusChange(detailItem, '수령')}>수령 처리</button>
-                )}
-                {detailItem.status === '수령' && canReceive(detailItem) && (
-                  <button type="button" className="lf-mat-btn primary" disabled={actionLoading} onClick={() => requestStatusChange(detailItem, '교체완료')}>교체완료 처리</button>
-                )}
-                {canUndoReplace(detailItem) && (
-                  <button type="button" className="lf-mat-btn primary" disabled={actionLoading} onClick={() => requestUndo(detailItem)}>교체완료 되돌리기</button>
-                )}
-                {(detailItem.status === '신청중' || detailItem.status === '접수') && canReject(detailItem) && (
-                  <button type="button" className="lf-mat-btn soft-danger" disabled={actionLoading} onClick={() => requestStatusChange(detailItem, '반려')}>반려 처리</button>
-                )}
-                {canDeleteItem(detailItem) && (
-                  <button type="button" className="lf-mat-btn danger-ghost" disabled={actionLoading} onClick={() => requestDelete(detailItem)}>삭제</button>
-                )}
-              </div>
-            )}
+                </footer>
+              )}
+            </section>
           </div>
-        </div>
+        );
+      })()}
+
+      {/* 반려 사유 입력 시트 — P1-1 공통 시트 골격(.lf-fb-*) + 필수 사유 textarea */}
+      {rejectTarget && (
+        <RejectSheet
+          item={rejectTarget}
+          siteLabel={requestSiteLabel(rejectTarget)}
+          hogiLabel={formatHogi(rejectTarget.hogi_no)}
+          note={rejectNote}
+          busy={actionLoading}
+          onChange={setRejectNote}
+          onCancel={() => { if (!actionLoading) { setRejectTarget(null); setRejectNote(''); } }}
+          onConfirm={submitReject}
+        />
       )}
 
       {/* PDF 모달 */}
@@ -1426,57 +1559,136 @@ export default function MaterialPage() {
         </div>
       )}
 
-      {/* 확인(2단계) 다이얼로그 — 상태 변경·되돌리기·삭제 공통 */}
-      {pendingAction && (
-        <div className="lf-mat-ov top" onClick={e => { if (e.target === e.currentTarget && !actionLoading) setPendingAction(null); }}>
-          <div className="lf-mat-sheet sm" role="dialog" aria-modal="true" aria-labelledby="lf-mat-confirm-title">
-            <div className="lf-mat-head">
-              <h2 id="lf-mat-confirm-title">{pendingAction.title}</h2>
-              <button type="button" className="lf-mat-x" aria-label="닫기" disabled={actionLoading} onClick={() => setPendingAction(null)}>×</button>
-            </div>
-            <div className="lf-mat-body">
-              <p className="lf-mat-confirm-msg">{pendingAction.message}</p>
-              <div className="lf-mat-confirm-target">
-                {pendingAction.item.site_name} · {formatHogi(pendingAction.item.hogi_no)}<br />
-                {pendingAction.item.material_name} {pendingAction.item.quantity}{pendingAction.item.unit}
-              </div>
-              {pendingAction.requireNote && (
-                <div style={{ marginTop: 12 }}>
-                  <label className="lf-mat-lbl" htmlFor="lf-mat-reject-note">
-                    반려 사유 <span style={{ color: '#DC2626' }}>*</span>
-                  </label>
-                  <textarea
-                    id="lf-mat-reject-note"
-                    className="lf-mat-ta"
-                    rows={3}
-                    value={rejectNote}
-                    onChange={e => setRejectNote(e.target.value)}
-                    placeholder="반려 사유를 입력하세요 (비고에 저장됩니다)"
-                  />
-                </div>
-              )}
-            </div>
-            <div className="lf-mat-foot">
-              <button type="button" className="lf-mat-btn ghost" disabled={actionLoading} onClick={() => setPendingAction(null)}>취소</button>
-              <button
-                type="button"
-                className={`lf-mat-btn ${pendingAction.tone === 'danger' ? 'danger' : 'primary'}`}
-                disabled={actionLoading || (!!pendingAction.requireNote && !rejectNote.trim())}
-                onClick={executePending}
-              >
-                {actionLoading ? '처리 중...' : pendingAction.confirmLabel}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 토스트 안내 */}
-      {toast && (
-        <div className={`lf-mat-toast${toast.tone === 'error' ? ' err' : ''}`} role="status" aria-live="polite">{toast.msg}</div>
-      )}
-
       <TabBar active="material" />
+    </div>
+  );
+}
+
+// ── 반려 사유 입력 시트 ────────────────────────────────────────────────
+// P1-1 공통 확인 시트(.lf-fb-*)와 같은 골격 · 모바일 바텀시트 / PC 중앙 모달
+// · 위험(반려) 확인 → 첫 포커스 '취소' · 사유가 비면 확인 비활성(필수) · Esc/배경/X/뒤로 닫기
+function RejectSheet({
+  item, siteLabel, hogiLabel, note, busy, onChange, onCancel, onConfirm,
+}: {
+  item: MaterialRequest;
+  siteLabel: string;
+  hogiLabel: string;
+  note: string;
+  busy: boolean;
+  onChange: (value: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const titleId = useId();
+  const bodyId = useId();
+  const noteId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useBackClose(true, onCancel);
+  useBodyScrollLock(true);
+
+  // 첫 포커스: 위험 확인은 '취소'(오조작 방지) · 닫힐 때 이전 포커스 복원
+  useEffect(() => {
+    const prev = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null;
+    cancelRef.current?.focus({ preventScroll: true });
+    return () => {
+      try { prev?.focus?.({ preventScroll: true } as FocusOptions); } catch { /* noop */ }
+    };
+  }, []);
+
+  // Escape 닫기 + Tab 포커스 트랩 (상세 모달 Esc 보다 먼저 처리)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy) onCancel();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const root = panelRef.current;
+      if (!root) return;
+      const nodes = root.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      const list = Array.from(nodes).filter((el) => el.offsetParent !== null);
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [busy, onCancel]);
+
+  return (
+    <div
+      className="lf-fb-ov lf-mdt-cf"
+      data-lf-fb="reject"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
+    >
+      <div
+        ref={panelRef}
+        className="lf-fb-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
+      >
+        <div className="lf-fb-grab" aria-hidden="true" />
+        <div className="lf-fb-head">
+          <span className="lf-fb-ic is-danger" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 7h16M9.5 7V4.8c0-.4.3-.8.8-.8h3.4c.5 0 .8.4.8.8V7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M6.5 7l.9 12.2c.1.9.8 1.8 1.8 1.8h5.6c1 0 1.7-.9 1.8-1.8L17.5 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M10 11v6M14 11v6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </span>
+          <h2 id={titleId} className="lf-fb-title">반려 처리할까요?</h2>
+          <button type="button" className="lf-fb-x" aria-label="닫기" disabled={busy} onClick={onCancel}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+
+        <p id={bodyId} className="lf-fb-body">반려 사유를 입력하면 비고에 함께 저장됩니다.</p>
+
+        <dl className="lf-fb-details">
+          <div className="lf-fb-detail"><dt>현장</dt><dd>{siteLabel}{hogiLabel ? ` · ${hogiLabel}` : ''}</dd></div>
+          <div className="lf-fb-detail"><dt>자재</dt><dd>{item.material_name} {item.quantity}{item.unit}</dd></div>
+        </dl>
+
+        <div className="lf-fb-field">
+          <label className="lf-fb-label" htmlFor={noteId}>반려 사유 *</label>
+          <textarea
+            id={noteId}
+            className="lf-fb-input"
+            rows={3}
+            value={note}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="반려 사유를 입력하세요 (비고에 저장됩니다)"
+          />
+        </div>
+
+        <div className="lf-fb-actions">
+          <button ref={cancelRef} type="button" className="lf-fb-btn lf-fb-btn--ghost" disabled={busy} onClick={onCancel}>취소</button>
+          <button
+            type="button"
+            className="lf-fb-btn lf-fb-btn--danger"
+            disabled={busy || !note.trim()}
+            onClick={onConfirm}
+          >
+            {busy ? '처리 중...' : '반려 처리'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
