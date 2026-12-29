@@ -73,7 +73,7 @@ interface SiteItem {
   bizEmail?: string;
 }
 
-const SITE_BASE_COLS = 'id, name, address, lat, lng, elevator_count, phones, emergency_phones, contract_type, contract_start, contract_end, team, source, created_at, manager_name, memo, access_code, maintenance_fee';
+const SITE_BASE_COLS = 'id, name, site_name, address, lat, lng, elevator_count, phones, emergency_phones, contract_type, contract_start, contract_end, team, source, created_at, manager_name, memo, access_code, maintenance_fee';
 const SITE_BIZ_COLS = 'biz_no, biz_ceo, biz_branch_no, biz_uptae, biz_jongmok, biz_email';
 
 /** sites DB 행 → SiteItem (목록 재조회 · 일괄등록 신규 INSERT 응답 공용) */
@@ -581,7 +581,7 @@ export default function TeamSitesPage() {
     const realNos: Record<string, string[]> = {};
     // 승강기번호(숫자만) → 어느 현장에 이미 등록돼 있는지 (중복 등록 경고용)
     const siteNameById: Record<string, string> = {};
-    (sitesData || []).forEach((d: any) => { if (d?.id) siteNameById[d.id] = d.name || ''; });
+    (sitesData || []).forEach((d: any) => { if (d?.id) siteNameById[d.id] = d.name || d.site_name || ''; });
     const noIndex: Record<string, { siteId: string; siteName: string }> = {};
     for (let fromRow = 0; ; fromRow += 1000) {
       const { data: ev, error: evErr } = await supabase

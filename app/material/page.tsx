@@ -8,7 +8,9 @@ import PageHeader from '@/components/ui/PageHeader';
 import { accountTypeOf } from '@/lib/account';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
+import PdfmIcon from '@/components/ui/PdfmIcon';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
+import { displaySiteName, shortSiteId } from '@/lib/site-name';
 import { useBackClose } from '@/lib/useBackClose';
 import { notifyStatusChange } from '@/lib/statusPush';
 
@@ -36,6 +38,29 @@ function kstYearMonth(d: Date = new Date()): { year: number; month: number } {
   const get = (t: string) => parts.find(p => p.type === t)?.value ?? '';
   return { year: Number(get('year')), month: Number(get('month')) };
 }
+
+// ── 자재 신청 PDF 모달 — 기간 프리셋 (KST 날짜) ──
+type PdfPresetKey = 'month' | 'prev' | '3m' | 'all' | 'custom';
+const PDF_PRESETS: { key: 'month' | 'prev' | '3m' | 'all'; label: string }[] = [
+  { key: 'month', label: '이번 달' },
+  { key: 'prev', label: '지난 달' },
+  { key: '3m', label: '최근 3개월' },
+  { key: 'all', label: '전체' },
+];
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const daysInMonth = (y: number, m: number) => new Date(y, m, 0).getDate();
+const prevYm = (ym: { year: number; month: number }, back: number) => {
+  let y = ym.year, m = ym.month - back;
+  while (m < 1) { m += 12; y -= 1; }
+  return { year: y, month: m };
+};
+const pdfRangeOf = (key: string): { from: string; to: string } => {
+  const now = kstYearMonth();
+  if (key === 'month') return { from: `${now.year}-${pad2(now.month)}-01`, to: `${now.year}-${pad2(now.month)}-${pad2(daysInMonth(now.year, now.month))}` };
+  if (key === 'prev') { const p = prevYm(now, 1); return { from: `${p.year}-${pad2(p.month)}-01`, to: `${p.year}-${pad2(p.month)}-${pad2(daysInMonth(p.year, p.month))}` }; }
+  if (key === '3m') { const p = prevYm(now, 2); return { from: `${p.year}-${pad2(p.month)}-01`, to: `${now.year}-${pad2(now.month)}-${pad2(daysInMonth(now.year, now.month))}` }; }
+  return { from: '', to: '' };
+};
 
 type StatusKey = '신청중' | '접수' | '수령' | '교체완료' | '반려';
 
@@ -86,6 +111,7 @@ type MaterialRequest = {
 type Site = {
   id: string;
   site_name: string;
+  name?: string;
   company_id: string;
   team?: string;
   contract_type?: string;
@@ -155,6 +181,8 @@ export default function MaterialPage() {
   const [pdfStart, setPdfStart] = useState('');
   const [pdfEnd, setPdfEnd] = useState('');
   const [pdfStatus, setPdfStatus] = useState('전체');
+  const [pdfPreset, setPdfPreset] = useState<PdfPresetKey>('all');
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   // ✅ 자재신청 등록 모달 관련 상태
   const [registerModal, setRegisterModal] = useState(false);
@@ -190,7 +218,7 @@ export default function MaterialPage() {
       // 1. 내 회사 현장 목록 (team, contract_type 포함)
       const { data: siteData } = await supabase
         .from('sites')
-        .select('id, site_name, company_id, team, contract_type')
+        .select('id, site_name, name, company_id, team, contract_type')
         .eq('company_id', targetCid);
       setSites(siteData || []);
 
@@ -277,6 +305,14 @@ export default function MaterialPage() {
   const canReject = (item: MaterialRequest) => isAdmin && !isPersonal;
   const canUndoReplace = (item: MaterialRequest) => (isAdmin || isPersonal) && item.status === '교체완료';
   const canDeleteItem = (item: MaterialRequest) => isAdmin || isPersonal || (!!userInfo && item.requester_uid === userInfo.id && item.status === '신청중');
+
+  // 자재 신청 행의 현장명 — 스냅샷(site_name)이 비면 sites 행으로 보정
+  const requestSiteLabel = (r: { site_id: string; site_name?: string | null }) => {
+    const snap = String(r.site_name ?? '').trim();
+    if (snap) return snap;
+    const s = sites.find(x => x.id === r.site_id);
+    return s ? displaySiteName(s) : `(현장명 없음 · ID ${shortSiteId(r.site_id)})`;
+  };
 
   // 상세는 항상 requests 의 최신 행을 본다 (실시간/처리 후 자동 최신화)
   const detailItem = useMemo(
@@ -481,7 +517,7 @@ export default function MaterialPage() {
       const { error } = await supabase.from('material_requests').insert({
         company_id: userInfo?.company_id,
         site_id: regSiteId,
-        site_name: site?.site_name || '',
+        site_name: (site?.site_name || site?.name || '').trim(),
         team: isPersonal ? null : (site?.team || null),
         contract_type: site?.contract_type || null,
         hogi_no: regHogi,
@@ -515,12 +551,12 @@ export default function MaterialPage() {
     return sites.filter(s => isAdmin ? true : s.team === userInfo?.team);
   }, [sites, userInfo, isAdmin]);
 
-  // ✅ 입력한 검색어로 현장 목록 필터링 (site_name이 null인 경우 방어)
+  // ✅ 입력한 검색어로 현장 목록 필터링 — 표시명(site_name || name || 방어) 기준
   const filteredSiteOptions = useMemo(() => {
     const list = availableSites;
     if (!regSiteQuery.trim()) return list;
     const q = regSiteQuery.toLowerCase();
-    return list.filter(s => (s.site_name || '').toLowerCase().includes(q));
+    return list.filter(s => displaySiteName(s).toLowerCase().includes(q) || (s.name || '').toLowerCase().includes(q));
   }, [availableSites, regSiteQuery]);
 
   // ✅✅ 선택한 현장에 속한 호기 목록
@@ -572,7 +608,7 @@ export default function MaterialPage() {
     if (search.trim()) {
       const s = search.trim().toLowerCase();
       list = list.filter(r =>
-        r.site_name?.toLowerCase().includes(s) ||
+        requestSiteLabel(r).toLowerCase().includes(s) ||
         r.material_name?.toLowerCase().includes(s) ||
         r.hogi_no?.toLowerCase().includes(s) ||
         r.requester_name?.toLowerCase().includes(s)
@@ -640,7 +676,7 @@ export default function MaterialPage() {
       <tr>
         <td>${i + 1}</td>
         <td>${escHtml(dateOf(r) === '-' ? '' : dateOf(r))}</td>
-        <td>${escHtml(r.site_name)}</td>
+        <td>${escHtml(requestSiteLabel(r))}</td>
         <td>${escHtml(r.contract_type || '-')}</td>
         <td>${escHtml(formatHogi(r.hogi_no))}</td>
         <td>${escHtml(r.material_name)}${r.spec ? ` (${escHtml(r.spec)})` : ''}</td>
@@ -769,6 +805,35 @@ export default function MaterialPage() {
   // 개인은 반려 단계가 없다
   const visibleStatusKeys = isPersonal ? STATUS_KEYS.filter(k => k !== '반려') : STATUS_KEYS;
 
+  // ── 자재 신청 PDF 모달 — 기간·상태·현장 선택 기준 건수 ──
+  const matPdfDateOf = (r: MaterialRequest) => fmtKST(r.request_at || r.created_at, 'date');
+  const matPdfMatches = (r: MaterialRequest) => {
+    if (pdfSiteId && r.site_id !== pdfSiteId) return false;
+    const d = matPdfDateOf(r);
+    if (pdfStart && (d === '-' || d < pdfStart)) return false;
+    if (pdfEnd && (d === '-' || d > pdfEnd)) return false;
+    if (pdfStatus !== '전체' && r.status !== pdfStatus) return false;
+    return true;
+  };
+  const matPdfList = requests.filter(matPdfMatches);
+  const matPdfTotal = matPdfList.length;
+  const matPdfSiteCount = new Set(matPdfList.map(r => r.site_id)).size;
+  const matPdfPeriodLabel = (() => {
+    if (pdfPreset === 'month') { const ym = kstYearMonth(); return `${ym.year}년 ${ym.month}월`; }
+    if (pdfPreset === 'prev') { const p = prevYm(kstYearMonth(), 1); return `${p.year}년 ${p.month}월`; }
+    if (pdfPreset === '3m') return '최근 3개월';
+    if (pdfPreset === 'all') return '전체 기간';
+    if (!pdfStart && !pdfEnd) return '전체 기간';
+    return `${pdfStart || '시작'} ~ ${pdfEnd || '현재'}`;
+  })();
+  const matPdfSelectedSite = pdfSiteId ? sites.find(s => s.id === pdfSiteId) : null;
+  const matPdfCtaTitle = matPdfSelectedSite ? `${displaySiteName(matPdfSelectedSite)} 내보내기` : '전체 현장 내보내기';
+  const runMatExport = () => {
+    if (pdfBusy || matPdfTotal === 0) return;
+    setPdfBusy(true);
+    exportPDF(); // 인쇄 창은 클릭 이벤트 안에서 동기로 연다(기존 동작 유지) · 모달은 exportPDF 가 닫는다
+  };
+
   const historySteps = detailItem ? [
     { key: 'req', label: '신청', at: detailItem.request_at || detailItem.created_at },
     { key: 'disp', label: '접수 · 분출', at: detailItem.dispatched_at },
@@ -785,7 +850,7 @@ export default function MaterialPage() {
         title={isPersonal ? '자재기록' : '자재신청 관리'}
         right={
           <>
-            <UiButton variant="tonal" height={44} icon={Icon.fileText(14)} onClick={() => setPdfModal(true)}>PDF</UiButton>
+            <UiButton variant="tonal" height={44} icon={Icon.fileText(14)} onClick={() => { setPdfBusy(false); setPdfModal(true); }}>PDF</UiButton>
             <UiButton variant="primary" height={44} onClick={() => setRegisterModal(true)}>{isPersonal ? '+ 자재기록' : '+ 자재신청'}</UiButton>
           </>
         }
@@ -878,7 +943,7 @@ export default function MaterialPage() {
                 <tr key={item.id} className="lf-mat-row" onClick={() => setDetailId(item.id)}>
                   <td className="lf-mat-cell-date">{fmtKST(item.request_at || item.created_at, 'date')}</td>
                   <td>
-                    <div className="lf-mat-site">{item.site_name}</div>
+                    <div className="lf-mat-site">{requestSiteLabel(item)}</div>
                     <div className="lf-mat-sub">
                       <span>{formatHogi(item.hogi_no)}</span>
                       {item.team && <span>· {item.team}</span>}
@@ -907,7 +972,7 @@ export default function MaterialPage() {
               return (
                 <div key={item.id} className="lf-mat-card" onClick={() => setDetailId(item.id)}>
                   <div className="lf-mat-card-top">
-                    <span className="lf-mat-card-site">{item.site_name}</span>
+                    <span className="lf-mat-card-site">{requestSiteLabel(item)}</span>
                     <span className="lf-mat-card-hogi">{formatHogi(item.hogi_no)}</span>
                     <span className={chipOf(item.status)}>{labelOf(item.status)}</span>
                   </div>
@@ -978,7 +1043,7 @@ export default function MaterialPage() {
               </div>
 
               <div className="lf-mat-dgrid">
-                <div><span className="lf-mat-dl">현장</span><p className="lf-mat-dv">{detailItem.site_name}</p></div>
+                <div><span className="lf-mat-dl">현장</span><p className="lf-mat-dv">{requestSiteLabel(detailItem)}</p></div>
                 <div><span className="lf-mat-dl">호기</span><p className="lf-mat-dv">{formatHogi(detailItem.hogi_no)}</p></div>
                 <div><span className="lf-mat-dl">계약종류</span><p className="lf-mat-dv">{detailItem.contract_type || '-'}</p></div>
                 {!isPersonal && <div><span className="lf-mat-dl">팀</span><p className="lf-mat-dv">{detailItem.team || '-'}</p></div>}
@@ -1035,44 +1100,114 @@ export default function MaterialPage() {
 
       {/* PDF 모달 */}
       {pdfModal && (
-        <div className="lf-mat-ov" onClick={e => { if (e.target === e.currentTarget) setPdfModal(false); }}>
-          <div className="lf-mat-sheet md" role="dialog" aria-modal="true" aria-labelledby="lf-mat-pdf-title">
-            <div className="lf-mat-head">
-              <h2 id="lf-mat-pdf-title">PDF 출력 옵션</h2>
-              <button type="button" className="lf-mat-x" aria-label="닫기" onClick={() => setPdfModal(false)}>×</button>
+        <div className="lf-pdfm lf-pdfm-ov" onClick={e => { if (e.target === e.currentTarget) setPdfModal(false); }}>
+          <section className="lf-pdfm-sheet" role="dialog" aria-modal="true" aria-labelledby="lf-mat-pdf-title">
+            <div className="lf-pdfm-head">
+              <div className="lf-pdfm-ic" aria-hidden="true"><PdfmIcon name="sheet" size={20} /></div>
+              <div className="lf-pdfm-tt">
+                <div className="lf-pdfm-title" id="lf-mat-pdf-title">자재 신청 PDF</div>
+                <div className="lf-pdfm-sub">신청 {matPdfTotal}건 기준 · {matPdfPeriodLabel}</div>
+              </div>
+              <button type="button" className="lf-pdfm-x" aria-label="닫기" onClick={() => setPdfModal(false)}>
+                <PdfmIcon name="close" size={20} />
+              </button>
             </div>
-            <div className="lf-mat-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+
+            <div className="lf-pdfm-body">
               <div>
-                <label className="lf-mat-lbl" htmlFor="lf-mat-pdf-site">현장 선택 (선택 안 하면 전체)</label>
-                <select id="lf-mat-pdf-site" className="lf-mat-sel" value={pdfSiteId} onChange={e => setPdfSiteId(e.target.value)}>
+                <div className="lf-pdfm-dates">
+                  <div>
+                    <label className="lf-pdfm-lab" htmlFor="lf-mat-pdf-start">시작일</label>
+                    <div className="lf-pdfm-datewrap">
+                      <input id="lf-mat-pdf-start" type="date" aria-label="시작일" className="lf-pdfm-date" value={pdfStart} onChange={e => { setPdfStart(e.target.value); setPdfPreset('custom'); }} />
+                      <span className="lf-pdfm-cal" aria-hidden="true"><PdfmIcon name="calendar" size={17} /></span>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="lf-pdfm-lab" htmlFor="lf-mat-pdf-end">종료일</label>
+                    <div className="lf-pdfm-datewrap">
+                      <input id="lf-mat-pdf-end" type="date" aria-label="종료일" className="lf-pdfm-date" value={pdfEnd} onChange={e => { setPdfEnd(e.target.value); setPdfPreset('custom'); }} />
+                      <span className="lf-pdfm-cal" aria-hidden="true"><PdfmIcon name="calendar" size={17} /></span>
+                    </div>
+                  </div>
+                </div>
+                <div className="lf-pdfm-chips" role="group" aria-label="기간 빠른 선택">
+                  {PDF_PRESETS.map(p => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      className="lf-pdfm-chip"
+                      aria-pressed={pdfPreset === p.key}
+                      onClick={() => { const r = pdfRangeOf(p.key); setPdfStart(r.from); setPdfEnd(r.to); setPdfPreset(p.key); }}
+                    >{p.label}</button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="lf-pdfm-sec">
+                  <div className="lf-pdfm-sec-t"><span className="dot" aria-hidden="true" />상태 필터</div>
+                </div>
+                <div className="lf-pdfm-chips" role="group" aria-label="상태 필터" style={{ marginTop: 6 }}>
+                  {['전체', ...visibleStatusKeys].map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      className="lf-pdfm-chip sm"
+                      data-status={k}
+                      aria-pressed={pdfStatus === k}
+                      onClick={() => setPdfStatus(k)}
+                    >{labelOf(k)}</button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                id="lf-mat-pdf-cta"
+                className="lf-pdfm-cta"
+                onClick={runMatExport}
+                disabled={matPdfTotal === 0 || pdfBusy}
+                aria-busy={pdfBusy ? 'true' : undefined}
+              >
+                <span className="lf-pdfm-cta-ic" aria-hidden="true">
+                  {pdfBusy ? <span className="lf-pdfm-spin" /> : <PdfmIcon name="fileDown" size={21} />}
+                </span>
+                <span className="lf-pdfm-cta-tx">
+                  <span className="lf-pdfm-cta-t">{pdfBusy ? 'PDF 만드는 중…' : matPdfCtaTitle}</span>
+                  <span className="lf-pdfm-cta-s">
+                    {pdfBusy
+                      ? '잠시만 기다려 주세요'
+                      : matPdfTotal === 0
+                        ? '선택한 조건의 자재 신청이 없어요'
+                        : `자재 ${matPdfTotal}건 · ${matPdfPeriodLabel}`}
+                  </span>
+                </span>
+                {matPdfTotal > 0 && <span className="lf-pdfm-cta-badge">{matPdfTotal}건</span>}
+                <span className="lf-pdfm-cta-chev" aria-hidden="true"><PdfmIcon name="chevron" size={19} /></span>
+              </button>
+
+              <div className="lf-pdfm-sec">
+                <div className="lf-pdfm-sec-t"><span className="dot" aria-hidden="true" />현장별 내보내기</div>
+                <span className="lf-pdfm-count" id="lf-mat-pdf-count">{matPdfSiteCount}곳 · {matPdfTotal}건</span>
+              </div>
+
+              <div className="lf-pdfm-field">
+                <label className="lf-pdfm-lab" htmlFor="lf-mat-pdf-site">현장 선택 (선택 안 하면 전체)</label>
+                <select id="lf-mat-pdf-site" className="lf-pdfm-sel" value={pdfSiteId} onChange={e => setPdfSiteId(e.target.value)}>
                   <option value="">전체 현장</option>
-                  {sites.map(s => <option key={s.id} value={s.id}>{s.site_name}</option>)}
+                  {[...sites]
+                    .sort((a, b) => displaySiteName(a).localeCompare(displaySiteName(b), 'ko', { numeric: true }))
+                    .map(s => <option key={s.id} value={s.id}>{displaySiteName(s)}</option>)}
                 </select>
               </div>
-              <div className="lf-mat-grid2">
-                <div>
-                  <label className="lf-mat-lbl" htmlFor="lf-mat-pdf-start">시작일</label>
-                  <input id="lf-mat-pdf-start" type="date" className="lf-mat-inp" value={pdfStart} onChange={e => setPdfStart(e.target.value)} />
-                </div>
-                <div>
-                  <label className="lf-mat-lbl" htmlFor="lf-mat-pdf-end">종료일</label>
-                  <input id="lf-mat-pdf-end" type="date" className="lf-mat-inp" value={pdfEnd} onChange={e => setPdfEnd(e.target.value)} />
-                </div>
-              </div>
-              <p className="lf-mat-hint">&lsquo;신청일&rsquo; 기준 기간은 한국 시간(KST) 날짜로 적용됩니다.</p>
-              <div>
-                <label className="lf-mat-lbl" htmlFor="lf-mat-pdf-status">상태 필터</label>
-                <select id="lf-mat-pdf-status" className="lf-mat-sel" value={pdfStatus} onChange={e => setPdfStatus(e.target.value)}>
-                  <option value="전체">전체 상태</option>
-                  {visibleStatusKeys.map(k => <option key={k} value={k}>{labelOf(k)}</option>)}
-                </select>
-              </div>
+
+              <p className="lf-pdfm-note">
+                <PdfmIcon name="info" size={15} />
+                <span>신청일 기준 한국 시간(KST) 날짜로 적용됩니다.</span>
+              </p>
             </div>
-            <div className="lf-mat-foot">
-              <button type="button" className="lf-mat-btn ghost" onClick={() => setPdfModal(false)}>취소</button>
-              <button type="button" className="lf-mat-btn primary" onClick={exportPDF}>PDF 출력</button>
-            </div>
-          </div>
+          </section>
         </div>
       )}
 
@@ -1121,13 +1256,13 @@ export default function MaterialPage() {
                           aria-selected={regSiteId === s.id}
                           onMouseDown={() => {
                             setRegSiteId(s.id);
-                            setRegSiteQuery(s.site_name || '');
+                            setRegSiteQuery(displaySiteName(s));
                             setRegSiteOpen(false);
                             setRegHogi('');
                           }}
                           className="lf-mat-combo-item"
                         >
-                          {s.site_name || '(이름 없음)'}
+                          {displaySiteName(s)}
                         </div>
                       ))}
                     </div>

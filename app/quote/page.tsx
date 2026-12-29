@@ -10,6 +10,8 @@ import { fetchUserProfile } from '@/lib/account';
 import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
+import PdfmIcon from '@/components/ui/PdfmIcon';
+import { shortSiteId } from '@/lib/site-name';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import QuoteDocV2 from './quote-doc-v2';
 import { HometaxToolbar, HometaxExportDialog } from './HometaxExportPanel';
@@ -740,6 +742,18 @@ ${docHTML}
   const detailRemarks = String(selectedQuote?.items?.remarks ?? selectedQuote?.remarks ?? '').trim();
   const closeDetailModal = () => { setSelectedQuote(null); setShowRejectInput(false); };
 
+  // ── 상세 모달 상단 내보내기 바 (lf-pdfm) — 요약·견적서 인쇄 CTA·홈택스 카드 ──
+  const qItems = selectedQuote?.items || {};
+  const qTitleSplit = String(selectedQuote?.title || '').match(/^\[(.+?)\]\s*(.*)$/);
+  const qSiteName = String(qItems.site_name || '').trim()
+    || String(qItems.client_name || '').replace(/\s*귀중$/, '').trim()
+    || (qTitleSplit ? qTitleSplit[1] : '')
+    || (selectedQuote ? `(현장명 없음 · ID ${shortSiteId(selectedQuote.site_id || selectedQuote.id)})` : '');
+  const qProjectName = String(qItems.title || '').trim() || (qTitleSplit ? qTitleSplit[2] : '') || String(selectedQuote?.title || '').trim();
+  const qDateLabel = fmtDate(selectedQuote?.approved_at || selectedQuote?.created_at || '');
+  const qPrintEnabled = selectedQuote?.status === '승인';
+  const qStatusCls = selectedQuote?.status === '승인' ? 'lf-pdfm-ok' : selectedQuote?.status === '반려' ? 'lf-pdfm-rejb' : 'lf-pdfm-warnb';
+
     return (
     <>
       <div style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
@@ -1366,45 +1380,84 @@ ${docHTML}
       {/* ===== 상세 / 인쇄 모달 ===== */}
       {selectedQuote && (
         <div className="modal-overlay qv2-modal" onClick={(e) => { if (e.target === e.currentTarget) closeDetailModal(); }}>
-          <div className="modal-box qv2-modal-box" role="dialog" aria-modal="true" aria-label="견적서 상세" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-box qv2-modal-box lf-pdfm lf-pdfm-quote" role="dialog" aria-modal="true" aria-label="견적서 상세" onClick={(e) => e.stopPropagation()}>
 
-            {/* 상단 고정 바: 상태 · 액션 · 닫기 (스크롤해도 유지) */}
-            <div className="qv2-modal-bar">
-              <div className="qv2-modal-status">
-                <span className={`status-badge ${selectedQuote.status === '승인' ? 'status-ok' : selectedQuote.status === '반려' ? 'status-rej' : 'status-pend'}`}>
-                  {selectedQuote.status}
+            {/* 상단 고정 내보내기 바: 헤더 · 요약 · 견적서 인쇄 CTA · 홈택스 카드 (스크롤해도 유지) */}
+            <div className="lf-pdfm-qbar">
+              <div className="lf-pdfm-head flat">
+                <div className="lf-pdfm-ic" aria-hidden="true"><PdfmIcon name="fileText" size={20} /></div>
+                <div className="lf-pdfm-tt">
+                  <div className="lf-pdfm-title" id="lf-quote-detail-title">{qSiteName} 견적서</div>
+                  <div className="lf-pdfm-subrow">
+                    <span className={qStatusCls}>
+                      {selectedQuote.status === '승인' && <PdfmIcon name="check" size={13} />}
+                      {selectedQuote.status}
+                    </span>
+                    <span className="lf-pdfm-sub">
+                      {selectedQuote.approved_by ? `${selectedQuote.approved_by} · ` : ''}{qDateLabel} · {won(selectedQuote.amount || 0)}원
+                    </span>
+                  </div>
+                </div>
+                <button type="button" className="lf-pdfm-x" aria-label="닫기" onClick={closeDetailModal}>
+                  <PdfmIcon name="close" size={20} />
+                </button>
+              </div>
+
+              <div className="lf-pdfm-info" aria-label="견적서 요약">
+                <div className="ir"><span>현장</span><b>{qSiteName}</b></div>
+                <div className="ir"><span>공사명</span><b>{qProjectName || '-'}</b></div>
+                <div className="ir"><span>작성</span><b>{qDateLabel || '-'}</b></div>
+                <div className="ir"><span>합계</span><b>{won(selectedQuote.amount || 0)}원 (부가세 포함)</b></div>
+              </div>
+
+              <button
+                type="button"
+                id="lf-quote-print-cta"
+                className="lf-pdfm-cta"
+                onClick={handlePrint}
+                disabled={pdfLoading || !qPrintEnabled}
+                aria-busy={pdfLoading ? 'true' : undefined}
+              >
+                <span className="lf-pdfm-cta-ic" aria-hidden="true">
+                  {pdfLoading ? <span className="lf-pdfm-spin" /> : <PdfmIcon name="print" size={21} />}
                 </span>
-                {selectedQuote.status !== '승인대기' && (
-                  <span className="qv2-modal-meta">
-                    {selectedQuote.approved_by} · {(selectedQuote.approved_at || '').slice(0, 16).replace('T', ' ')}
+                <span className="lf-pdfm-cta-tx">
+                  <span className="lf-pdfm-cta-t">{pdfLoading ? '인쇄 준비 중…' : '견적서 PDF로 인쇄'}</span>
+                  <span className="lf-pdfm-cta-s">
+                    {pdfLoading
+                      ? '문서를 준비하고 있어요'
+                      : !qPrintEnabled
+                        ? '승인된 견적서만 인쇄할 수 있어요'
+                        : 'A4 · 벡터 인쇄 · 브라우저 인쇄 창에서 PDF 저장'}
                   </span>
-                )}
-              </div>
-              <div className="qv2-modal-actions">
-                {isAdmin && selectedQuote.status === '승인' && (
-                  <button
-                    type="button"
-                    className="btn-secondary qv2-modal-btn lf-hx-modalbtn"
-                    onClick={() => setHxDialogIds([selectedQuote.id])}
-                    aria-label="홈택스 엑셀 받기"
-                  >
-                    <svg className="lf-hx-modalicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 3v11" /><path d="m7.5 10 4.5 4.5L16.5 10" /><path d="M4.5 19.5h15" />
-                    </svg>
-                    <span className="lf-hx-btn-full">홈택스 엑셀 받기</span>
-                    <span className="lf-hx-btn-short">엑셀</span>
-                  </button>
-                )}
-                {selectedQuote.status === '승인' && (
-                  <button className="btn-secondary qv2-modal-btn" onClick={handlePrint} disabled={pdfLoading}>
-                    {pdfLoading ? 'PDF 생성 중...' : '🖨 인쇄'}
-                  </button>
-                )}
-                {canEdit(selectedQuote) && (
-                  <button className="btn-secondary qv2-modal-btn" onClick={() => openEdit(selectedQuote)}>✏ 수정</button>
-                )}
-              </div>
-              <button className="modal-close qv2-modal-close" aria-label="닫기" onClick={closeDetailModal}>✕</button>
+                </span>
+                {qPrintEnabled && <span className="lf-pdfm-cta-badge">PDF</span>}
+                <span className="lf-pdfm-cta-chev" aria-hidden="true"><PdfmIcon name="chevron" size={19} /></span>
+              </button>
+
+              {isAdmin && qPrintEnabled && (
+                <button
+                  type="button"
+                  id="lf-quote-hometax"
+                  className="lf-pdfm-row"
+                  onClick={() => setHxDialogIds([selectedQuote.id])}
+                >
+                  <span className="lf-pdfm-row-main">
+                    <span className="lf-pdfm-row-name">홈택스용 거래처 엑셀 받기</span>
+                    <span className="lf-pdfm-row-sub">사업자번호·주소·이메일 포함 · .xlsx</span>
+                  </span>
+                  <span className="lf-pdfm-row-right">
+                    <span className="lf-pdfm-badge">승인 건</span>
+                    <span className="lf-pdfm-row-ic" aria-hidden="true"><PdfmIcon name="sheet" size={18} /></span>
+                  </span>
+                </button>
+              )}
+
+              {canEdit(selectedQuote) && (
+                <div className="lf-pdfm-qactions">
+                  <button type="button" className="lf-pdfm-mini" onClick={() => openEdit(selectedQuote)}>✏ 수정</button>
+                </div>
+              )}
             </div>
 
             {selectedQuote.status === '반려' && selectedQuote.rejected_reason && (
@@ -1414,9 +1467,9 @@ ${docHTML}
             )}
 
             {detailRemarks && (
-              <div className="qv2-modal-note" role="note" aria-label="특이사항">
-                <span className="qv2-modal-note-lbl">특이사항</span>
-                <span className="qv2-modal-note-val">{detailRemarks}</span>
+              <div className="lf-pdfm-remark" role="note" aria-label="특이사항">
+                <b>특이사항</b>
+                <span>{detailRemarks}</span>
               </div>
             )}
 

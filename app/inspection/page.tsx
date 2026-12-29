@@ -10,6 +10,8 @@ import PageHeader from '@/components/ui/PageHeader';
 import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
+import PdfmIcon from '@/components/ui/PdfmIcon';
+import { displaySiteName } from '@/lib/site-name';
 import { LF, LFH } from '@/lib/ui-tokens';
 import { NV, todayStr } from '@/components/inspection-calendar/util';
 import { useBackClose } from '@/lib/useBackClose';
@@ -60,6 +62,16 @@ interface UnitInspection {
 interface NoteRow {
   note: string;
   inspectionDate?: string;
+}
+
+/** 리포트 미리보기 모달에 보여줄 현장별 행 */
+interface ReportTarget {
+  id: string;
+  name: string;
+  address: string;
+  done: number;
+  total: number;
+  note: string;
 }
 
 // 헤더 월 이동 버튼 — 터치 타깃 44px
@@ -140,6 +152,9 @@ export default function InspectionPage() {
   const [reportPreviewImg, setReportPreviewImg] = useState('');
   const [reportPreviewCanvasSize, setReportPreviewCanvasSize] = useState({ width: 0, height: 0 });
   const [reportPreviewMonthLabel, setReportPreviewMonthLabel] = useState({ year: 0, month: 0 });
+  const [reportTargets, setReportTargets] = useState<ReportTarget[]>([]);
+  const [reportSaving, setReportSaving] = useState(false);
+  const [reportSwitching, setReportSwitching] = useState(false);
 
   // ✅ 같은 위치(좌표/근접 픽셀)에 여러 현장이 묶여 있을 때 선택 목록으로 띄울 state
   const [siteGroupChoices, setSiteGroupChoices] = useState<SiteRow[] | null>(null);
@@ -706,14 +721,11 @@ export default function InspectionPage() {
     setPanelUnits(prev => prev.map(u => ({ ...u, completed: value })));
   };
 
-  // ── 이번 달 특이사항이 있는 현장만 모아 PDF 리포트 생성 ──
-  const generateReport = async () => {
-    const targets = filteredSites.filter(s => (noteMap[s.id]?.note || '').trim() !== '');
-    if (targets.length === 0) {
-      alert(`${year}년 ${month}월에는 특이사항이 등록된 현장이 없어요.`);
-      return;
-    }
+  // 현장 표시명 — name || site_name || (현장명 없음 · ID …)
+  const siteLabel = (s: SiteRow) => displaySiteName({ site_name: s.name, id: s.id });
 
+  // ── 리포트 미리보기 생성(공통) — html2canvas → 미리보기 이미지 준비(기존 방식 유지) ──
+  const buildReportPreview = async (ty: number, tm: number, targets: ReportTarget[]) => {
     setReportGenerating(true);
     try {
       const { default: html2canvas } = await import('html2canvas');
@@ -727,20 +739,17 @@ export default function InspectionPage() {
       wrapper.style.padding = '32px';
       wrapper.style.fontFamily = "'Pretendard','Malgun Gothic',sans-serif";
 
-      const rows = targets.map(site => {
-        const units = inspectionUnitsMap[site.id] || [];
-        const total = units.length;
-        const done = units.filter(u => u.completed).length;
-        const note = (noteMap[site.id]?.note || '')
+      const rows = targets.map(t => {
+        const note = t.note
           .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
           .replace(/\n/g, '<br/>');
         return `
           <div style="border:1px solid #e5e7eb;border-radius:12px;padding:16px 20px;margin-bottom:14px;">
             <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
-              <span style="font-size:16px;font-weight:800;color:#1f2937;">${site.name}</span>
-              <span style="font-size:12px;color:#6b7280;">${month}월 점검 · ${done}/${total}호기 완료</span>
+              <span style="font-size:16px;font-weight:800;color:#1f2937;">${t.name}</span>
+              <span style="font-size:12px;color:#6b7280;">${tm}월 점검 · ${t.done}/${t.total}호기 완료</span>
             </div>
-            <div style="font-size:12px;color:#9ca3af;margin-bottom:8px;">${site.address || ''}</div>
+            <div style="font-size:12px;color:#9ca3af;margin-bottom:8px;">${t.address || ''}</div>
             <div style="font-size:13px;color:#374151;line-height:1.6;">${note}</div>
           </div>
         `;
@@ -748,7 +757,7 @@ export default function InspectionPage() {
 
       wrapper.innerHTML = `
         <div style="text-align:center;margin-bottom:24px;">
-          <h1 style="font-size:20px;font-weight:900;color:#111827;margin:0 0 4px;">${year}년 ${month}월 특이사항 점검 리포트</h1>
+          <h1 style="font-size:20px;font-weight:900;color:#111827;margin:0 0 4px;">${ty}년 ${tm}월 특이사항 점검 리포트</h1>
           <p style="font-size:12px;color:#9ca3af;margin:0;">총 ${targets.length}개 현장</p>
         </div>
         ${rows}
@@ -761,7 +770,8 @@ export default function InspectionPage() {
       // ✅ 바로 저장하지 않고, 미리보기만 준비해서 모달로 띄운다
       setReportPreviewImg(canvas.toDataURL('image/png'));
       setReportPreviewCanvasSize({ width: canvas.width, height: canvas.height });
-      setReportPreviewMonthLabel({ year, month });
+      setReportPreviewMonthLabel({ year: ty, month: tm });
+      setReportTargets(targets);
       setReportPreviewOpen(true);
     } catch (e: any) {
       alert('리포트 생성 실패: ' + e.message);
@@ -770,9 +780,83 @@ export default function InspectionPage() {
     }
   };
 
+  // ── 이번 달 특이사항이 있는 현장만 모아 PDF 리포트 생성 ──
+  const generateReport = async () => {
+    const targets: ReportTarget[] = filteredSites
+      .filter(s => (noteMap[s.id]?.note || '').trim() !== '')
+      .map(s => {
+        const units = inspectionUnitsMap[s.id] || [];
+        return {
+          id: s.id,
+          name: siteLabel(s),
+          address: s.address || '',
+          done: units.filter(u => u.completed).length,
+          total: units.length,
+          note: (noteMap[s.id]?.note || '').trim(),
+        };
+      });
+    if (targets.length === 0) {
+      alert(`${year}년 ${month}월에는 특이사항이 등록된 현장이 없어요.`);
+      return;
+    }
+    await buildReportPreview(year, month, targets);
+  };
+
+  // ── 리포트 미리보기 모달의 기간 프리셋 — 이번 달 / 지난 달 (그 달 데이터로 다시 생성) ──
+  const switchReportMonth = async (kind: 'month' | 'prev') => {
+    if (reportSwitching || reportGenerating || reportSaving) return;
+    const now = new Date();
+    const ty = kind === 'month' ? now.getFullYear() : (now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear());
+    const tm = kind === 'month' ? now.getMonth() + 1 : (now.getMonth() === 0 ? 12 : now.getMonth());
+    if (ty === year && tm === month) { await generateReport(); return; }
+    if (!userInfo) return;
+    setReportSwitching(true);
+    try {
+      const PAGE = 1000;
+      const fetchAll = async (build: () => any) => {
+        const rows: any[] = [];
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await build().range(from, from + PAGE - 1);
+          if (error) { console.error(error); break; }
+          rows.push(...(data || []));
+          if (!data || data.length < PAGE) break;
+        }
+        return rows;
+      };
+      const [noteRows, unitRows] = await Promise.all([
+        fetchAll(() => supabase.from('site_inspections').select('site_id, note')
+          .eq('company_id', userInfo.companyId).eq('year', ty).eq('month', tm).order('site_id')),
+        fetchAll(() => supabase.from('site_inspection_units').select('site_id, completed')
+          .eq('company_id', userInfo.companyId).eq('year', ty).eq('month', tm)),
+      ]);
+      const noteBySite: Record<string, string> = {};
+      noteRows.forEach((r: any) => { const n = String(r.note || '').trim(); if (r.site_id && n) noteBySite[r.site_id] = n; });
+      const doneBySite: Record<string, number> = {};
+      unitRows.forEach((r: any) => { if (r.completed === true && r.site_id) doneBySite[r.site_id] = (doneBySite[r.site_id] || 0) + 1; });
+      const targets: ReportTarget[] = filteredSites
+        .filter(s => !!noteBySite[s.id])
+        .map(s => {
+          const total = (siteUnitsBase[s.id] || []).length;
+          const done = Math.min(doneBySite[s.id] || 0, total);
+          return { id: s.id, name: siteLabel(s), address: s.address || '', done, total, note: noteBySite[s.id] };
+        });
+      if (targets.length === 0) {
+        showToast(`${ty}년 ${tm}월에는 특이사항이 등록된 현장이 없어요.`);
+        return;
+      }
+      await buildReportPreview(ty, tm, targets);
+    } catch (e: any) {
+      alert('리포트 생성 실패: ' + (e?.message || e));
+    } finally {
+      setReportSwitching(false);
+    }
+  };
+
   // ── 미리보기에서 "저장" 눌렀을 때 실제 PDF 다운로드 ──
   const confirmSaveReport = async () => {
+    if (reportSaving) return;
     if (!reportPreviewImg || reportPreviewCanvasSize.width === 0) return;
+    setReportSaving(true);
     try {
       const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF('p', 'mm', 'a4');
@@ -798,6 +882,8 @@ export default function InspectionPage() {
       setReportPreviewOpen(false);
     } catch (e: any) {
       alert('저장 실패: ' + e.message);
+    } finally {
+      setReportSaving(false);
     }
   };
 
@@ -874,6 +960,16 @@ export default function InspectionPage() {
   }
 
   const statusDot = (complete: boolean, some: boolean) => (complete ? NV.ok : some ? NV.warn : NV.line);
+
+  // 리포트 모달 — 기간 프리셋 표시용(이번 달 / 지난 달)
+  const repNow = new Date();
+  const repThis = { y: repNow.getFullYear(), m: repNow.getMonth() + 1 };
+  const repPrevD = new Date(repNow.getFullYear(), repNow.getMonth() - 1, 1);
+  const repPrev = { y: repPrevD.getFullYear(), m: repPrevD.getMonth() + 1 };
+  const repIsThis = reportPreviewMonthLabel.year === repThis.y && reportPreviewMonthLabel.month === repThis.m;
+  const repIsPrev = reportPreviewMonthLabel.year === repPrev.y && reportPreviewMonthLabel.month === repPrev.m;
+  const repNoteTotal = reportTargets.length;
+  const repBusy = reportSaving || reportSwitching;
 
   return (
     <div className="lf-insp" style={{ minHeight: '100vh', background: LF.bg, color: LF.text, paddingBottom: 120 }}>
@@ -1184,24 +1280,105 @@ export default function InspectionPage() {
       )}
 
       {reportPreviewOpen && (
-        <div className="lf-insp-ov" style={{ zIndex: 60 }} onClick={() => setReportPreviewOpen(false)}>
-          <div className="lf-insp-sheet" style={{ maxWidth: 672 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="리포트 미리보기">
-            <div className="lf-insp-head" style={{ alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: NV.ink }}>
-                {reportPreviewMonthLabel.year}년 {reportPreviewMonthLabel.month}월 특이사항 리포트 미리보기
-              </h3>
-              <button type="button" onClick={() => setReportPreviewOpen(false)} className="lf-insp-x" aria-label="닫기">✕</button>
+        <div className="lf-pdfm lf-pdfm-ov" onClick={() => setReportPreviewOpen(false)}>
+          <section
+            className="lf-pdfm-sheet lf-pdfm-sheet-wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lf-insp-report-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="lf-pdfm-head">
+              <div className="lf-pdfm-ic" aria-hidden="true"><PdfmIcon name="fileText" size={20} /></div>
+              <div className="lf-pdfm-tt">
+                <div className="lf-pdfm-title" id="lf-insp-report-title">특이사항 점검 리포트</div>
+                <div className="lf-pdfm-sub">
+                  특이사항 있는 현장 {reportTargets.length}곳 · {reportPreviewMonthLabel.year}년 {reportPreviewMonthLabel.month}월
+                </div>
+              </div>
+              <button type="button" className="lf-pdfm-x" aria-label="닫기" onClick={() => setReportPreviewOpen(false)}>
+                <PdfmIcon name="close" size={20} />
+              </button>
             </div>
-            <div className="lf-insp-body" style={{ background: LF.bg }}>
-              {reportPreviewImg && (
-                <img src={reportPreviewImg} alt="리포트 미리보기" style={{ width: '100%', borderRadius: 10, boxShadow: '0 1px 4px rgba(15,23,42,.12)', border: `1px solid ${NV.border}`, display: 'block' }} />
-              )}
+
+            <div className="lf-pdfm-body">
+              <div className="lf-pdfm-chips" role="group" aria-label="기간 빠른 선택" style={{ marginTop: 0 }}>
+                <button
+                  type="button"
+                  className="lf-pdfm-chip"
+                  data-preset="month"
+                  aria-pressed={repIsThis}
+                  disabled={repBusy}
+                  onClick={() => switchReportMonth('month')}
+                >이번 달</button>
+                <button
+                  type="button"
+                  className="lf-pdfm-chip"
+                  data-preset="prev"
+                  aria-pressed={repIsPrev}
+                  disabled={repBusy}
+                  onClick={() => switchReportMonth('prev')}
+                >지난 달</button>
+              </div>
+
+              <button
+                type="button"
+                id="lf-insp-report-cta"
+                className="lf-pdfm-cta"
+                onClick={confirmSaveReport}
+                disabled={repBusy || !reportPreviewImg || reportPreviewCanvasSize.width === 0}
+                aria-busy={repBusy ? 'true' : undefined}
+              >
+                <span className="lf-pdfm-cta-ic" aria-hidden="true">
+                  {repBusy ? <span className="lf-pdfm-spin" /> : <PdfmIcon name="fileDown" size={21} />}
+                </span>
+                <span className="lf-pdfm-cta-tx">
+                  <span className="lf-pdfm-cta-t">
+                    {reportSaving ? '리포트 만드는 중…' : reportSwitching ? '리포트 다시 만드는 중…' : '리포트 PDF로 저장'}
+                  </span>
+                  <span className="lf-pdfm-cta-s">
+                    {repBusy
+                      ? '잠시만 기다려 주세요'
+                      : `${reportTargets.length}곳 · 특이사항 ${repNoteTotal}건 · ${reportPreviewMonthLabel.year}년 ${reportPreviewMonthLabel.month}월`}
+                  </span>
+                </span>
+                {!repBusy && reportTargets.length > 0 && <span className="lf-pdfm-cta-badge">{reportTargets.length}곳</span>}
+                <span className="lf-pdfm-cta-chev" aria-hidden="true"><PdfmIcon name="chevron" size={19} /></span>
+              </button>
+
+              <div className="lf-pdfm-sec">
+                <div className="lf-pdfm-sec-t"><span className="dot" aria-hidden="true" />현장별 특이사항</div>
+                <span className="lf-pdfm-count">{reportTargets.length}곳 · {repNoteTotal}건</span>
+              </div>
+
+              <div className="lf-pdfm-list short" id="lf-insp-report-list">
+                {reportTargets.map(t => (
+                  <div key={t.id} className="lf-pdfm-row static">
+                    <span className="lf-pdfm-row-main">
+                      <span className="lf-pdfm-row-name">{t.name}</span>
+                      <span className="lf-pdfm-row-sub">{t.note}</span>
+                    </span>
+                    <span className="lf-pdfm-row-right">
+                      <span className="lf-pdfm-badge">{t.total > 0 ? `${t.done}/${t.total}호기` : '호기 미등록'}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="lf-pdfm-sec">
+                <div className="lf-pdfm-sec-t"><span className="dot" aria-hidden="true" />미리보기</div>
+                <span className="lf-pdfm-count">{reportPreviewMonthLabel.year}년 {reportPreviewMonthLabel.month}월</span>
+              </div>
+              <div className="lf-pdfm-preview">
+                {reportPreviewImg && <img src={reportPreviewImg} alt="리포트 미리보기" />}
+              </div>
+
+              <p className="lf-pdfm-note">
+                <PdfmIcon name="info" size={15} />
+                <span>리포트는 A4 세로 · 특이사항이 있는 현장만 묶어서 저장합니다. 저장을 누르면 PDF 파일로 바로 내려받아요.</span>
+              </p>
             </div>
-            <div className="lf-insp-foot">
-              <button type="button" onClick={() => setReportPreviewOpen(false)} className="lf-insp-btn ghost">취소</button>
-              <button type="button" onClick={confirmSaveReport} className="lf-insp-btn primary">PDF로 저장</button>
-            </div>
-          </div>
+          </section>
         </div>
       )}
 

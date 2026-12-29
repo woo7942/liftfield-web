@@ -24,6 +24,8 @@ import {
 } from '@/lib/fault-taxonomy';
 import ChipAccordion from '@/components/fault/ChipAccordion';
 import ErrorCodeList from '@/components/fault/ErrorCodeList';
+import PdfmIcon from '@/components/ui/PdfmIcon';
+import { displaySiteName, siteNameKind, shortSiteId } from '@/lib/site-name';
 import { FAULT_SPEECH, playVoice, VOICE_FILES, unlockVoices, unlockSpeech } from '@/components/FaultAlerts';
 import MakerModelPicker, { normalizeMaker } from '@/components/fault/MakerModelPicker';
 import FaultInsight from '@/components/fault/FaultInsight';
@@ -83,6 +85,23 @@ const toDateObj = (v: string | null): Date => {
   return isNaN(d.getTime()) ? new Date() : d;
 };
 const formatKoDate = (d: Date) => `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일`;
+
+// ── 고장처리 내역 PDF 모달 — 기간 프리셋 ──
+type PdfPresetKey = 'month' | 'prev' | '3m' | 'all' | 'custom';
+const PDF_PRESETS: { key: 'month' | 'prev' | '3m' | 'all'; label: string }[] = [
+  { key: 'month', label: '이번 달' },
+  { key: 'prev', label: '지난 달' },
+  { key: '3m', label: '최근 3개월' },
+  { key: 'all', label: '전체' },
+];
+const ymdLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const pdfRangeOf = (key: PdfPresetKey): { from: string; to: string } => {
+  const n = new Date();
+  if (key === 'month') return { from: ymdLocal(new Date(n.getFullYear(), n.getMonth(), 1)), to: ymdLocal(new Date(n.getFullYear(), n.getMonth() + 1, 0)) };
+  if (key === 'prev') return { from: ymdLocal(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: ymdLocal(new Date(n.getFullYear(), n.getMonth(), 0)) };
+  if (key === '3m') return { from: ymdLocal(new Date(n.getFullYear(), n.getMonth() - 2, 1)), to: ymdLocal(new Date(n.getFullYear(), n.getMonth() + 1, 0)) };
+  return { from: '', to: '' };
+};
 const formatShort = (v: string | null): string => {
   if (!v) return '-';
   const d = new Date(v);
@@ -155,6 +174,11 @@ export default function FaultPage() {
   const [pdfSiteSearch, setPdfSiteSearch] = useState('');
   const [pdfDateFrom, setPdfDateFrom] = useState('');
   const [pdfDateTo, setPdfDateTo] = useState('');
+  const [pdfPreset, setPdfPreset] = useState<PdfPresetKey>('all');
+  const [pdfSort, setPdfSort] = useState<'name' | 'count'>('name');
+  const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  const [pdfToast, setPdfToast] = useState('');
+  const pdfToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [soundOn, setSoundOn] = useState(false);
   const [unseenCount, setUnseenCount] = useState(0);
@@ -633,6 +657,14 @@ export default function FaultPage() {
 </body></html>`);
   };
 
+  // 현장명 보정 — 스냅샷(site_name)이 비면 sites.name 으로, 둘 다 없으면 방어 문구
+  const faultSiteLabel = (f: { site_id: string; site_name?: string | null }) => {
+    const snap = String(f.site_name ?? '').trim();
+    if (snap) return snap;
+    const s = sites.find(x => x.id === f.site_id);
+    return s ? displaySiteName(s) : `(현장명 없음 · ID ${shortSiteId(f.site_id)})`;
+  };
+
   const exportListPDF = (siteId?: string) => {
     let targetFaults = siteId
       ? faults.filter(f => f.site_id === siteId && f.status === '완료')
@@ -647,12 +679,14 @@ export default function FaultPage() {
     }
     if (targetFaults.length === 0) return alert('해당 기간에 완료된 고장신고가 없습니다');
 
-    const siteName = siteId ? sites.find(s => s.id === siteId)?.site_name || '' : '전체 현장';
+    const targetSite = siteId ? (sites.find(s => s.id === siteId) || { id: siteId }) : null;
+    const siteName = targetSite ? displaySiteName(targetSite) : '전체 현장';
     const todayStr = formatKoDate(new Date());
     const now = new Date();
     const docNo = `LF-LIST-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
     const periodStr = pdfDateFrom || pdfDateTo ? `${pdfDateFrom||'시작'} ~ ${pdfDateTo||'현재'}` : '전체 기간';
-    const docTitle = safeFileTitle(`${siteName} 고장처리내역서`);
+    const titleBase = targetSite && siteNameKind(targetSite) === 'defense' ? '' : siteName;
+    const docTitle = safeFileTitle(`${titleBase} 고장처리내역서`.trim());
 
     const rows = targetFaults.map((f, idx) => `
       <tr>
@@ -661,7 +695,7 @@ export default function FaultPage() {
         <td class="c nw">${formatShort(f.received_at)}</td>
         <td class="c nw">${formatShort(f.arrived_at)}</td>
         <td class="c nw">${formatShort(f.completed_at)}</td>
-        <td class="l">${f.site_name||'-'}</td>
+        <td class="l">${faultSiteLabel(f)||'-'}</td>
         <td class="c">${f.hogi_no||'-'}</td>
         <td class="l">${(f.content||'-').replace(/\n/g,'<br/>')}</td>
         <td class="l">${(f.fault_cause||'-').replace(/\n/g,'<br/>')}</td>
@@ -956,10 +990,63 @@ const groupedElevators = useMemo(() => {
     ? ESCALATOR_CAUSE_GROUPS
     : ELEVATOR_CAUSE_GROUPS;
 
-  const getCompletedCount = (siteId: string) => faults.filter(f => f.site_id === siteId && f.status === '완료').length;
-  const sitesForPdf = sites.filter(s => getCompletedCount(s.id) > 0)
-    .filter(s => !pdfSiteSearch.trim() || s.site_name?.toLowerCase().includes(pdfSiteSearch.toLowerCase()));
-  const totalCompleted = faults.filter(f => f.status === '완료').length;
+  // ── 고장처리 내역 PDF 모달 — 기간·정렬·검색(표시명 기준)·건수 ──
+  const pdfFromDate = pdfDateFrom ? new Date(`${pdfDateFrom}T00:00:00`) : null;
+  const pdfToDate = pdfDateTo ? new Date(`${pdfDateTo}T23:59:59.999`) : null;
+  const pdfInRange = (v: string | null) => {
+    const d = toDateObj(v);
+    if (pdfFromDate && d < pdfFromDate) return false;
+    if (pdfToDate && d > pdfToDate) return false;
+    return true;
+  };
+  const pdfCompleted = faults.filter(f => f.status === '완료' && pdfInRange(f.created_at));
+  const pdfTotalCompleted = pdfCompleted.length;
+  const pdfCountBySite: Record<string, number> = {};
+  pdfCompleted.forEach(f => { pdfCountBySite[f.site_id] = (pdfCountBySite[f.site_id] || 0) + 1; });
+  const pdfSiteRows = sites
+    .map(s => ({ s, name: displaySiteName(s), kind: siteNameKind(s), count: pdfCountBySite[s.id] || 0 }))
+    .filter(r => r.count > 0)
+    .filter(r => {
+      const q = pdfSiteSearch.trim().toLowerCase();
+      if (!q) return true;
+      return r.name.toLowerCase().includes(q)
+        || String(r.s.site_name || '').toLowerCase().includes(q)
+        || String(r.s.name || '').toLowerCase().includes(q);
+    });
+  const pdfShownSites = [...pdfSiteRows].sort((a, b) => pdfSort === 'count'
+    ? (b.count - a.count || a.name.localeCompare(b.name, 'ko', { numeric: true }))
+    : a.name.localeCompare(b.name, 'ko', { numeric: true }));
+  const pdfPeriodLabel = (() => {
+    if (pdfPreset === 'month') return `${nowD.getFullYear()}년 ${nowD.getMonth() + 1}월`;
+    if (pdfPreset === 'prev') { const d = new Date(nowD.getFullYear(), nowD.getMonth() - 1, 1); return `${d.getFullYear()}년 ${d.getMonth() + 1}월`; }
+    if (pdfPreset === '3m') return '최근 3개월';
+    if (pdfPreset === 'all') return '전체 기간';
+    if (!pdfDateFrom && !pdfDateTo) return '전체 기간';
+    return `${pdfDateFrom || '시작'} ~ ${pdfDateTo || '현재'}`;
+  })();
+  const showPdfToast = (msg: string) => {
+    setPdfToast(msg);
+    if (pdfToastTimer.current) clearTimeout(pdfToastTimer.current);
+    pdfToastTimer.current = setTimeout(() => setPdfToast(''), 2200);
+  };
+  // 인쇄 창은 클릭 이벤트 안에서 바로 열어야 팝업 차단에 걸리지 않는다 → exportListPDF 동기 호출 유지
+  const runListExport = (siteId?: string) => {
+    if (pdfBusy) return;
+    const cnt = siteId ? (pdfCountBySite[siteId] || 0) : pdfTotalCompleted;
+    if (cnt === 0) return;
+    setPdfBusy(siteId || 'all');
+    exportListPDF(siteId);
+    if (pdfToastTimer.current) clearTimeout(pdfToastTimer.current);
+    pdfToastTimer.current = setTimeout(() => {
+      setPdfBusy(null);
+      if (siteId) {
+        const s = sites.find(x => x.id === siteId) || { id: siteId };
+        showPdfToast(`현장 PDF 준비 완료 · ${displaySiteName(s)}`);
+      } else {
+        showPdfToast(`전체 현장 PDF 준비 완료 · ${cnt}건`);
+      }
+    }, 900);
+  };
 
   const stats = [
     { label: '전체', count: monthFaults.length, color: C.inkDim },
@@ -1009,7 +1096,7 @@ const groupedElevators = useMemo(() => {
             <UiButton
               variant="tonal"
               height={34}
-              onClick={() => setPdfModal(true)}
+              onClick={() => { setPdfBusy(null); setPdfModal(true); }}
               icon={Icon.fileText(14)}
               aria-label="고장 보고서 PDF"
             >
@@ -1900,70 +1987,172 @@ const composedHogi = hogiDisplay.trim();
 
       {/* ===================== PDF 내보내기 모달 ===================== */}
       {pdfModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md max-h-[calc(90vh-90px)] overflow-y-auto">
-            <div className="sticky top-0 bg-white border-b px-5 py-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold">고장처리 내역 PDF</h2>
-              <button onClick={() => setPdfModal(false)} className="text-gray-400 text-xl">✕</button>
+        <div
+          className="lf-pdfm lf-pdfm-ov"
+          onClick={(e) => { if (e.target === e.currentTarget) setPdfModal(false); }}
+        >
+          <section className="lf-pdfm-sheet" role="dialog" aria-modal="true" aria-labelledby="lf-fault-pdf-title">
+            <div className="lf-pdfm-head">
+              <div className="lf-pdfm-ic" aria-hidden="true"><PdfmIcon name="fileText" size={20} /></div>
+              <div className="lf-pdfm-tt">
+                <div className="lf-pdfm-title" id="lf-fault-pdf-title">고장처리 내역 PDF</div>
+                <div className="lf-pdfm-sub">완료 {pdfTotalCompleted}건 기준 · {pdfPeriodLabel}</div>
+              </div>
+              <button type="button" className="lf-pdfm-x" aria-label="닫기" onClick={() => setPdfModal(false)}>
+                <PdfmIcon name="close" size={20} />
+              </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs font-semibold text-gray-500 mb-1 block">시작일</label>
-                  <input
-                    type="date"
-                    value={pdfDateFrom}
-                    onChange={(e) => setPdfDateFrom(e.target.value)}
-                    className="w-full px-2 py-2 border rounded-lg text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-500 mb-1 block">종료일</label>
-                  <input
-                    type="date"
-                    value={pdfDateTo}
-                    onChange={(e) => setPdfDateTo(e.target.value)}
-                    className="w-full px-2 py-2 border rounded-lg text-sm"
-                  />
-                </div>
-              </div>
-
-              <button
-                onClick={() => exportListPDF()}
-                className="w-full py-2.5 bg-gray-800 hover:bg-gray-900 text-white rounded-lg font-bold text-sm"
-              >
-                전체 현장 내보내기 (완료 {totalCompleted}건)
-              </button>
-
+            <div className="lf-pdfm-body">
               <div>
-                <label className="text-sm font-semibold text-gray-700 mb-1 block">현장별 내보내기</label>
-                <input
-                  value={pdfSiteSearch}
-                  onChange={(e) => setPdfSiteSearch(e.target.value)}
-                  placeholder="현장명 검색"
-                  className="w-full px-3 py-2 border rounded-lg text-sm mb-2 outline-none focus:border-blue-400"
-                />
-                <div className="max-h-56 overflow-y-auto border rounded-lg divide-y">
-                  {sitesForPdf.length === 0 && (
-                    <div className="text-center text-gray-400 text-sm py-6">완료된 고장처리 내역이 있는 현장이 없습니다</div>
-                  )}
-                  {sitesForPdf.map((s) => (
+                <div className="lf-pdfm-dates">
+                  <div>
+                    <label className="lf-pdfm-lab" htmlFor="lf-fault-pdf-from">시작일</label>
+                    <div className="lf-pdfm-datewrap">
+                      <input
+                        id="lf-fault-pdf-from"
+                        type="date"
+                        aria-label="시작일"
+                        value={pdfDateFrom}
+                        onChange={(e) => { setPdfDateFrom(e.target.value); setPdfPreset('custom'); }}
+                        className="lf-pdfm-date"
+                      />
+                      <span className="lf-pdfm-cal" aria-hidden="true"><PdfmIcon name="calendar" size={17} /></span>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="lf-pdfm-lab" htmlFor="lf-fault-pdf-to">종료일</label>
+                    <div className="lf-pdfm-datewrap">
+                      <input
+                        id="lf-fault-pdf-to"
+                        type="date"
+                        aria-label="종료일"
+                        value={pdfDateTo}
+                        onChange={(e) => { setPdfDateTo(e.target.value); setPdfPreset('custom'); }}
+                        className="lf-pdfm-date"
+                      />
+                      <span className="lf-pdfm-cal" aria-hidden="true"><PdfmIcon name="calendar" size={17} /></span>
+                    </div>
+                  </div>
+                </div>
+                <div className="lf-pdfm-chips" role="group" aria-label="기간 빠른 선택">
+                  {PDF_PRESETS.map(p => (
                     <button
-                      key={s.id}
-                      onClick={() => exportListPDF(s.id)}
-                      className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-gray-50 text-sm"
+                      key={p.key}
+                      type="button"
+                      className="lf-pdfm-chip"
+                      aria-pressed={pdfPreset === p.key}
+                      onClick={() => { const r = pdfRangeOf(p.key); setPdfDateFrom(r.from); setPdfDateTo(r.to); setPdfPreset(p.key); }}
                     >
-                      <span className="font-medium">{s.site_name}</span>
-                      <span className="text-xs text-gray-400">완료 {getCompletedCount(s.id)}건</span>
+                      {p.label}
                     </button>
                   ))}
                 </div>
               </div>
+
+              <button
+                type="button"
+                id="lf-fault-pdf-cta"
+                className="lf-pdfm-cta"
+                onClick={() => runListExport()}
+                disabled={pdfTotalCompleted === 0 || !!pdfBusy}
+                aria-busy={pdfBusy === 'all' ? 'true' : undefined}
+              >
+                <span className="lf-pdfm-cta-ic" aria-hidden="true">
+                  {pdfBusy === 'all' ? <span className="lf-pdfm-spin" /> : <PdfmIcon name="fileDown" size={21} />}
+                </span>
+                <span className="lf-pdfm-cta-tx">
+                  <span className="lf-pdfm-cta-t">{pdfBusy === 'all' ? 'PDF 만드는 중…' : '전체 현장 내보내기'}</span>
+                  <span className="lf-pdfm-cta-s">
+                    {pdfBusy === 'all'
+                      ? '잠시만 기다려 주세요'
+                      : pdfTotalCompleted === 0
+                        ? '선택한 기간에 완료된 고장이 없어요'
+                        : `완료 ${pdfTotalCompleted}건 · ${pdfPeriodLabel}`}
+                  </span>
+                </span>
+                {pdfTotalCompleted > 0 && <span className="lf-pdfm-cta-badge">{pdfTotalCompleted}건</span>}
+                <span className="lf-pdfm-cta-chev" aria-hidden="true"><PdfmIcon name="chevron" size={19} /></span>
+              </button>
+
+              <div className="lf-pdfm-sec">
+                <div className="lf-pdfm-sec-t"><span className="dot" aria-hidden="true" />현장별 내보내기</div>
+                <div className="lf-pdfm-sec-r">
+                  <button
+                    type="button"
+                    className="lf-pdfm-mini"
+                    id="lf-fault-pdf-sort"
+                    aria-label="정렬 변경"
+                    onClick={() => setPdfSort(prev => prev === 'name' ? 'count' : 'name')}
+                  >
+                    <PdfmIcon name="sort" size={14} /> {pdfSort === 'count' ? '완료 많은 순' : '이름순'}
+                  </button>
+                  <span className="lf-pdfm-count" id="lf-fault-pdf-count">{pdfSiteRows.length}곳 · {pdfTotalCompleted}건</span>
+                </div>
+              </div>
+
+              <div className="lf-pdfm-search">
+                <span className="s-ic" aria-hidden="true"><PdfmIcon name="search" size={18} /></span>
+                <input
+                  type="search"
+                  inputMode="search"
+                  autoComplete="off"
+                  placeholder="현장명 검색"
+                  aria-label="현장명 검색"
+                  value={pdfSiteSearch}
+                  onChange={(e) => setPdfSiteSearch(e.target.value)}
+                />
+                {pdfSiteSearch !== '' && (
+                  <button type="button" className="s-x" aria-label="검색어 지우기" onClick={() => setPdfSiteSearch('')}>
+                    <PdfmIcon name="close" size={17} />
+                  </button>
+                )}
+              </div>
+
+              <div className="lf-pdfm-list" id="lf-fault-pdf-list">
+                {pdfShownSites.length === 0 ? (
+                  <div className="lf-pdfm-empty">
+                    <PdfmIcon name="searchEmpty" size={26} />
+                    <b>{pdfSiteSearch.trim() ? `‘${pdfSiteSearch.trim()}’ 검색 결과가 없어요` : '이 기간에 완료된 고장이 없어요'}</b>
+                    <span>{pdfSiteSearch.trim() ? '다른 현장명으로 검색하거나 검색어를 지워 보세요.' : '기간을 넓혀서 다시 확인해 주세요.'}</span>
+                    {pdfSiteSearch.trim() !== '' && (
+                      <button type="button" onClick={() => setPdfSiteSearch('')}>검색어 지우기</button>
+                    )}
+                  </div>
+                ) : pdfShownSites.map(({ s, name, kind, count }) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    data-row={s.id}
+                    data-kind={kind}
+                    className={`lf-pdfm-row${kind === 'mapped' ? ' mapped' : kind === 'defense' ? ' defense' : ''}`}
+                    aria-busy={pdfBusy === s.id ? 'true' : undefined}
+                    onClick={() => runListExport(s.id)}
+                  >
+                    <span className="lf-pdfm-row-main">
+                      <span className="lf-pdfm-row-name">{name}</span>
+                      {kind === 'mapped' && <span className="lf-pdfm-row-sub">이름 자동 보정 · sites.name</span>}
+                      {kind === 'defense' && <span className="lf-pdfm-row-sub">현장명을 등록하면 여기에 표시돼요</span>}
+                    </span>
+                    <span className="lf-pdfm-row-right">
+                      <span className="lf-pdfm-badge">완료 {count}건</span>
+                      <span className="lf-pdfm-row-ic" aria-hidden="true">
+                        {pdfBusy === s.id ? <span className="lf-pdfm-spin sm" /> : <PdfmIcon name="fileDown" size={18} />}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <p className="lf-pdfm-note">
+                <PdfmIcon name="info" size={15} />
+                <span>기간은 접수일(created_at) 기준 · 현장명이 비어 있으면 <b>sites.name</b>에서 찾고, 둘 다 없으면 <b>(현장명 없음 · ID …)</b>로 표시합니다.</span>
+              </p>
             </div>
-          </div>
+          </section>
         </div>
       )}
+      {pdfToast && <div className="lf-pdfm-toast show" role="status">{pdfToast}</div>}
 
       <TabBar active="fault" />
     </div>
