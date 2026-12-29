@@ -495,7 +495,8 @@ export function resolveQuickEffective(p: QuickParse, choice: QuickChoice | null,
   };
 
   if (p.state === 'ambiguous') {
-    if (ch && ch.kind === 'site') {
+    // 후보 현장 선택(kind 'site') 뒤 그 현장의 호기 칩/직접 입력을 골라도 현장 선택이 유지되도록
+    if (ch && (ch.kind === 'site' || ch.kind === 'unit' || ch.kind === 'manual')) {
       const s = siteById(ch.siteId);
       if (s) return fromSite(s);
     }

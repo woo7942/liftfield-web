@@ -8052,3 +8052,4 @@ button.d2-kpi:active { background: #FAFBFC; }
 /* 접수 모달(다크) 안의 기존 수동 목록 보조 글자 — bg-blue-50(#1E3A5F) 위 #94A3B8 이 4.49:1 로 AA 턱걸이 → 모달 안에서만 한 단계 밝게 */
 :root[data-theme="dark"] .lf-qk-scope .text-gray-500,
 :root[data-theme="dark"] .lf-qk-scope .text-gray-400 { color: #CBD5E1; }
+.lf-qk-u-chip:hover span, .lf-qk-u-chip.sel span { color: var(--lf-text-soft); }
