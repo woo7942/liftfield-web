@@ -20,6 +20,7 @@ import UiButton from '@/components/ui/UiButton';
 import UiCard from '@/components/ui/UiCard';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { kstToday } from '@/lib/examAlerts';
+import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 /** ISO 시각 → Asia/Seoul 기준 'YYYY-MM' — 저장(updatedAt)은 UTC ISO 라 월초 00~09시(KST) 건이 전월로 묶이지 않게 */
 const kstMonthOf = (iso?: string | null): string => {
@@ -511,6 +512,7 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
 }
 
 export default function DocsPage() {
+  const confirm = useConfirm();
   const [docs, setDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'edit' | 'batch'>('list');
@@ -578,7 +580,12 @@ export default function DocsPage() {
   };
 
   const del = async (d: Doc) => {
-    if (!window.confirm(`"${docTitle(d)}" 서류를 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`)) return;
+    if (!(await confirm({
+      title: '서류를 삭제할까요?',
+      body: `"${docTitle(d)}" 서류를 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     await removeDoc(d.id, d.type);
     await refresh();
     if (doc && doc.id === d.id) { setDoc(null); setView('list'); }

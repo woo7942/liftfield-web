@@ -6,6 +6,7 @@ import AgendaList from './AgendaList';
 import EventSheet from './EventSheet';
 import { holidaysInMonth } from './holidays';
 import { NV, expandOccurrences, monthRange, monthWeeks, todayStr, toDate } from './util';
+import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 // ─────────────────────────────────────────────
 // 점검 탭 · 일정(캘린더) — 슬레이트 네이비(#2B4257)
@@ -134,6 +135,7 @@ export default function ScheduleTab(props: {
 }) {
   const { userInfo, elevators, sites, companyTeams, initYear, initMonth, onCalChange } = props;
   const { toast, node: toastNode } = useToast();
+  const confirm = useConfirm();
   const isAdmin = userInfo?.role === 'admin' || userInfo?.superAdmin === true;
 
   const now = new Date();
@@ -364,7 +366,12 @@ export default function ScheduleTab(props: {
 
   const remove = async (form: any) => {
     if (!form.id) { toast('삭제할 일정을 찾지 못했어요'); return; }
-    if (!confirm('이 일정을 삭제할까요?\n날짜별로 나뉜 일정은 전체가 함께 삭제됩니다.')) return;
+    if (!(await confirm({
+      title: '이 일정을 삭제할까요?',
+      body: '날짜별로 나뉜 일정은 전체가 함께 삭제됩니다.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
 
     // 날짜별로 묶인 일정(group_key)은 id 가 uuid 가 아니라 그룹키라서
     // id 로 지우면 DB가 거부한다 → group_key 로 지운다.

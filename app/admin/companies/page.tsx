@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 interface UserDoc {
   id: string;
@@ -45,6 +46,8 @@ function formatDate(v?: string | null): string {
 
 export default function AdminCompaniesPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [search, setSearch] = useState('');
@@ -110,7 +113,11 @@ export default function AdminCompaniesPage() {
   };
 
   const handleActivate = async (admin: UserDoc) => {
-    if (!confirm(`"${admin.company_display_name}" 회사를 결제완료(1년) 상태로 변경할까요?`)) return;
+    if (!(await confirm({
+      title: '결제완료(1년) 상태로 변경할까요?',
+      body: `"${admin.company_display_name}" 회사를 결제완료(1년) 상태로 변경할까요?`,
+      confirmLabel: '변경',
+    }))) return;
     setBusyId(admin.id);
     const oneYearLater = new Date();
     oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
@@ -121,7 +128,7 @@ export default function AdminCompaniesPage() {
       p_end_date: oneYearLater.toISOString(),
       p_max_members: admin.max_members || 5,
     });
-    if (error) alert('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + error.message);
     await loadUsers();
     setBusyId(null);
   };
@@ -137,14 +144,19 @@ export default function AdminCompaniesPage() {
       p_end_date: newEnd.toISOString(),
       p_max_members: admin.max_members || 5,
     });
-    if (error) alert('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + error.message);
     await loadUsers();
     setBusyId(null);
   };
 
   const handleSuspend = async (admin: UserDoc) => {
     const willSuspend = admin.subscription_status !== 'cancelled';
-    if (!confirm(`"${admin.company_display_name}" 회사를 ${willSuspend ? '정지' : '정지 해제'}할까요?`)) return;
+    if (!(await confirm({
+      title: willSuspend ? '회사를 정지할까요?' : '회사 정지를 해제할까요?',
+      body: `"${admin.company_display_name}" 회사를 ${willSuspend ? '정지' : '정지 해제'}할까요?`,
+      confirmLabel: willSuspend ? '정지' : '해제',
+      danger: willSuspend,
+    }))) return;
     setBusyId(admin.id);
     const { error } = await supabase.rpc('update_company_subscription', {
       p_admin_id: admin.id,
@@ -153,19 +165,24 @@ export default function AdminCompaniesPage() {
       p_end_date: admin.subscription_end_date || null,
       p_max_members: admin.max_members || 5,
     });
-    if (error) alert('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + error.message);
     await loadUsers();
     setBusyId(null);
   };
 
   const handleScheduleDeletion = async (admin: UserDoc, days: number) => {
-    if (!confirm(`"${admin.company_display_name}" 회사를 ${days}일 후 삭제 예정으로 지정할까요?`)) return;
+    if (!(await confirm({
+      title: `${days}일 후 삭제 예정으로 지정할까요?`,
+      body: `"${admin.company_display_name}" 회사를 ${days}일 후 삭제 예정으로 지정할까요?`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     setBusyId(admin.id);
     const { error } = await supabase.rpc('schedule_company_deletion', {
       p_admin_id: admin.id,
       p_days: days,
     });
-    if (error) alert('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + error.message);
     await loadUsers();
     setBusyId(null);
   };
@@ -173,7 +190,7 @@ export default function AdminCompaniesPage() {
   const handleCancelDeletion = async (admin: UserDoc) => {
     setBusyId(admin.id);
     const { error } = await supabase.rpc('cancel_company_deletion', { p_admin_id: admin.id });
-    if (error) alert('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + error.message);
     await loadUsers();
     setBusyId(null);
   };
@@ -181,7 +198,7 @@ export default function AdminCompaniesPage() {
   const handlePermanentDelete = async () => {
     if (!deleteTarget) return;
     if (deleteConfirmText !== deleteTarget.company_name) {
-      alert('회사명을 정확히 입력해주세요.');
+      toast.info('회사명을 정확히 입력해주세요.');
       return;
     }
     setDeleteLoading(true);
@@ -190,13 +207,13 @@ export default function AdminCompaniesPage() {
     });
     setDeleteLoading(false);
     if (error) {
-      alert('삭제 실패: ' + error.message);
+      toast.error('삭제 실패: ' + error.message);
       return;
     }
     setDeleteTarget(null);
     setDeleteConfirmText('');
     await loadUsers();
-    alert('삭제가 완료됐어요.');
+    toast.success('삭제가 완료됐어요.');
   };
 
   if (!authReady) {

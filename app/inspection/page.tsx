@@ -15,6 +15,7 @@ import { displaySiteName } from '@/lib/site-name';
 import { LF, LFH } from '@/lib/ui-tokens';
 import { NV, todayStr } from '@/components/inspection-calendar/util';
 import { useBackClose } from '@/lib/useBackClose';
+import { useToast } from '@/components/ui/UiFeedbackProvider';
 
 interface UserInfo {
   uid: string;
@@ -85,6 +86,7 @@ const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','
 
 export default function InspectionPage() {
   const router = useRouter();
+  const lfToast = useToast();
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -711,7 +713,7 @@ export default function InspectionPage() {
       showToast(`저장했어요 · ${selectedSite.name} ${doneN}/${panelUnits.length}호기 완료`);
       setSelectedSite(null);
     } catch (e: any) {
-      alert('저장 실패: ' + (e?.message || e));
+      lfToast.error('저장 실패: ' + (e?.message || e));
     } finally {
       setPanelSaving(false);
     }
@@ -774,7 +776,7 @@ export default function InspectionPage() {
       setReportTargets(targets);
       setReportPreviewOpen(true);
     } catch (e: any) {
-      alert('리포트 생성 실패: ' + e.message);
+      lfToast.error('리포트 생성 실패: ' + e.message);
     } finally {
       setReportGenerating(false);
     }
@@ -796,7 +798,7 @@ export default function InspectionPage() {
         };
       });
     if (targets.length === 0) {
-      alert(`${year}년 ${month}월에는 특이사항이 등록된 현장이 없어요.`);
+      lfToast.info(`${year}년 ${month}월에는 특이사항이 등록된 현장이 없어요.`);
       return;
     }
     await buildReportPreview(year, month, targets);
@@ -846,7 +848,7 @@ export default function InspectionPage() {
       }
       await buildReportPreview(ty, tm, targets);
     } catch (e: any) {
-      alert('리포트 생성 실패: ' + (e?.message || e));
+      lfToast.error('리포트 생성 실패: ' + (e?.message || e));
     } finally {
       setReportSwitching(false);
     }
@@ -881,7 +883,7 @@ export default function InspectionPage() {
 
       setReportPreviewOpen(false);
     } catch (e: any) {
-      alert('저장 실패: ' + e.message);
+      lfToast.error('저장 실패: ' + e.message);
     } finally {
       setReportSaving(false);
     }

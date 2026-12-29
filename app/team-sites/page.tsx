@@ -30,6 +30,7 @@ import { splitPhoneList, phoneTel } from '@/lib/phone';
 import { getDefaultTeamScope } from '@/lib/userPrefs';
 import SiteTimeline from '@/components/SiteTimeline';
 import { displaySiteName, rawSiteName } from '@/lib/site-name';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -313,9 +314,9 @@ function assignDongHogi(
   return out;
 }
 
-function openNavigation(site: { name?: string; address?: string; lat?: number; lng?: number }) {
+function openNavigation(site: { name?: string; address?: string; lat?: number; lng?: number }, notify?: (message: string) => void) {
   if (!site.address && !(site.lat && site.lng)) {
-    alert('주소 정보가 없습니다.');
+    notify?.('주소 정보가 없습니다.');
     return;
   }
   const label = encodeURIComponent(site.name || '목적지');
@@ -334,6 +335,8 @@ const getHogiNum = (h?: string) => parseInt((h || '').replace(/[^0-9]/g, '') || 
 
 export default function TeamSitesPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -370,7 +373,7 @@ export default function TeamSitesPage() {
     return hit;
   };
   // 저장 전 중복 승강기번호 confirm — 하나라도 있으면 사용자 확인을 받는다
-  function confirmDuplicates(rows: CacheRow[]): boolean {
+  async function confirmDuplicates(rows: CacheRow[]): Promise<boolean> {
     const dups: { no: string; siteName: string }[] = [];
     const seen = new Set<string>();
     rows.forEach(r => {
@@ -384,7 +387,12 @@ export default function TeamSitesPage() {
     if (dups.length === 0) return true;
     const lines = dups.slice(0, 8).map(d => `· ${d.no} → ${d.siteName}`);
     const more = dups.length > 8 ? `\n… 외 ${dups.length - 8}대` : '';
-    return confirm(`이미 다른 현장에 등록된 승강기번호가 ${dups.length}대 있어요.\n같은 승강기가 두 현장에 중복 등록될 수 있어요.\n\n${lines.join('\n')}${more}\n\n그래도 저장할까요?`);
+    const ok = await confirm({
+      title: `중복 등록된 승강기가 ${dups.length}대 있어요`,
+      body: `이미 다른 현장에 등록된 승강기번호예요.\n같은 승강기가 두 현장에 중복 등록될 수 있어요.\n\n${lines.join('\n')}${more}\n\n그래도 저장할까요?`,
+      confirmLabel: '저장',
+    });
+    return ok;
   }
   const [selectedSite, setSelectedSite] = useState<SiteItem | null>(null);
   // 현장 상세 모달 탭 — info(기존 정보·연락처·호기·계약) / timeline(이력 — 누를 때만 lazy 조회)
@@ -779,7 +787,7 @@ export default function TeamSitesPage() {
   ): Promise<CacheRow[]> {
     const rawQ = (overrideQuery ?? addForm.address ?? '').trim();
     if (!rawQ && !exactRoad) {
-      alert('먼저 주소나 건물명을 입력해주세요.');
+      toast.info('먼저 주소나 건물명을 입력해주세요.');
       return [];
     }
 
@@ -906,14 +914,14 @@ export default function TeamSitesPage() {
       setAddForm(prev => ({ ...prev, elevatorCount: autoSelected.size || 0 }));
 
       if (rows.length === 0) {
-        alert('일치하는 승강기 정보를 찾지 못했어요. 주소나 건물명을 다시 확인해주세요.');
+        toast.info('일치하는 승강기 정보를 찾지 못했어요. 주소나 건물명을 다시 확인해주세요.');
       } else if (autoSelected.size === 0) {
-        alert(`${rows.length}대가 조회됐어요. 이 중 우리 회사가 관리하는 호기만 체크한 뒤 저장해주세요. (같은 주소에 다른 관리업체 승강기가 섞여 있을 수 있어요)`);
+        toast.info(`${rows.length}대가 조회됐어요. 이 중 우리 회사가 관리하는 호기만 체크한 뒤 저장해주세요. (같은 주소에 다른 관리업체 승강기가 섞여 있을 수 있어요)`);
       }
       return rows;
     } catch (e: any) {
       console.error(e);
-      alert(`조회 중 오류가 발생했어요\n\n[디버그] ${e?.message || e?.details || e?.hint || JSON.stringify(e)}`);
+      toast.error(`조회 중 오류가 발생했어요\n\n[디버그] ${e?.message || e?.details || e?.hint || JSON.stringify(e)}`);
       return [];
     } finally {
       setCacheSearching(false);
@@ -925,7 +933,7 @@ export default function TeamSitesPage() {
   async function searchByElevatorNo(overrideNo?: string, opts?: { force?: boolean }) {
     const norm = normalizeElevatorNo(overrideNo ?? elevatorNoSearch);
     if (!norm) {
-      alert('승강기 번호 7자리를 정확히 입력해주세요. (예: 1234567 또는 1234-567)');
+      toast.info('승강기 번호 7자리를 정확히 입력해주세요. (예: 1234567 또는 1234-567)');
       return;
     }
     const forceNo = opts?.force ? norm.plain : null;
@@ -944,7 +952,7 @@ export default function TeamSitesPage() {
       if (error) throw error;
 
       if (!data || data.length === 0) {
-        alert('해당 번호의 승강기를 찾지 못했어요. 번호를 다시 확인해주세요.');
+        toast.info('해당 번호의 승강기를 찾지 못했어요. 번호를 다시 확인해주세요.');
         return;
       }
 
@@ -955,7 +963,7 @@ export default function TeamSitesPage() {
       }
     } catch (e) {
       console.error(e);
-      alert('조회 중 오류가 발생했어요.');
+      toast.error('조회 중 오류가 발생했어요.');
     } finally {
       setElevatorNoSearching(false);
     }
@@ -1213,11 +1221,11 @@ export default function TeamSitesPage() {
     if (editingSiteId) return handleEditViaModal();
     if (!userInfo?.companyId) return;
     if (!addForm.name?.trim()) {
-      alert('현장명을 입력해주세요.');
+      toast.info('현장명을 입력해주세요.');
       return;
     }
     if (!canEdit && !userInfo?.team) {
-      alert('배정된 팀이 없어 현장을 추가할 수 없어요. 관리자에게 팀 배정을 요청해주세요.');
+      toast.error('배정된 팀이 없어 현장을 추가할 수 없어요. 관리자에게 팀 배정을 요청해주세요.');
       return;
     }
     setAddLoading(true);
@@ -1226,12 +1234,12 @@ export default function TeamSitesPage() {
 
       // 승강기를 조회해서 1대 이상 체크해야 등록 가능 (호기 없는 현장 방지)
       if (selectedRows.length === 0) {
-        alert('승강기를 조회해서 우리 회사가 관리하는 호기를 1대 이상 체크해야 등록할 수 있어요.\n\n승강기 번호 또는 주소로 먼저 조회해 주세요.');
+        toast.info('승강기를 조회해서 우리 회사가 관리하는 호기를 1대 이상 체크해야 등록할 수 있어요.\n\n승강기 번호 또는 주소로 먼저 조회해 주세요.');
         return;
       }
 
       // 회사 내 다른 현장에 이미 등록된 승강기번호가 있으면 현장명과 함께 경고 후 확인
-      if (!confirmDuplicates(selectedRows)) return;
+      if (!(await confirmDuplicates(selectedRows))) return;
 
       // 자동완성으로 받은 좌표가 있으면 그대로 저장, 없으면 주소로 지오코딩
       const coords = selectedCoords ?? (addForm.address ? await geocodeAddress(addForm.address) : null);
@@ -1283,7 +1291,7 @@ export default function TeamSitesPage() {
         const { error: elevError } = await supabase.from('elevators').insert(elevatorRows);
         if (elevError) {
           console.error('호기 자동 저장 오류:', elevError);
-          alert('현장은 저장됐지만 호기 정보 자동 저장 중 오류가 있었어요.');
+          toast.error('현장은 저장됐지만 호기 정보 자동 저장 중 오류가 있었어요.');
         }
       }
 
@@ -1316,7 +1324,7 @@ export default function TeamSitesPage() {
       await reloadSites();
     } catch (e: any) {
       console.error(e);
-      alert('현장 등록에 실패했어요.\n' + (e?.message || e));
+      toast.error('현장 등록에 실패했어요.\n' + (e?.message || e));
     } finally {
       setAddLoading(false);
     }
@@ -1368,7 +1376,7 @@ export default function TeamSitesPage() {
   async function handleEditViaModal() {
     if (!editingSiteId || !userInfo?.companyId) return;
     if (!addForm.name?.trim()) {
-      alert('현장명을 입력해주세요.');
+      toast.info('현장명을 입력해주세요.');
       return;
     }
     const siteName = addForm.name.trim();
@@ -1383,7 +1391,7 @@ export default function TeamSitesPage() {
 
       const newRows = cacheResults.filter((r, idx) => selectedCacheKeys.has(cacheRowKey(r, idx)) && !isRegistered(r));
       // 새로 추가할 호기 중 다른 현장에 이미 등록된 번호가 있으면 확인
-      if (newRows.length > 0 && !confirmDuplicates(newRows)) return;
+      if (newRows.length > 0 && !(await confirmDuplicates(newRows))) return;
       const totalElev = existingElevs.length + newRows.length;
       const teamValue = isPersonal ? '' : (canEdit ? (addForm.teamName || '') : undefined);
       const nextElevCount = totalElev || addForm.elevatorCount || 0;
@@ -1415,7 +1423,7 @@ export default function TeamSitesPage() {
         .select('id');
       if (error) throw error;
       if (!updatedRows || updatedRows.length === 0) {
-        alert('수정 내용이 저장되지 않았어요.\n이 현장을 수정할 권한이 없거나 연결에 문제가 있을 수 있어요.');
+        toast.error('수정 내용이 저장되지 않았어요.\n이 현장을 수정할 권한이 없거나 연결에 문제가 있을 수 있어요.');
         return;
       }
 
@@ -1445,7 +1453,7 @@ export default function TeamSitesPage() {
         const { error: elevError } = await supabase.from('elevators').insert(buildElevatorRows(fixed, editingSiteId));
         if (elevError) {
           console.error('호기 추가 오류:', elevError);
-          alert('현장 정보는 저장됐지만 호기 추가 중 오류가 있었어요.');
+          toast.error('현장 정보는 저장됐지만 호기 추가 중 오류가 있었어요.');
         }
       }
 
@@ -1453,7 +1461,7 @@ export default function TeamSitesPage() {
       await reloadSites();
     } catch (e: any) {
       console.error(e);
-      alert('저장 실패: ' + (e?.message || e));
+      toast.error('저장 실패: ' + (e?.message || e));
     } finally {
       setAddLoading(false);
     }
@@ -1517,7 +1525,16 @@ export default function TeamSitesPage() {
   // ─── 현장 삭제 ───
   async function handleDeleteSite(siteId: string) {
     if (!userInfo?.companyId) return;
-    if (!confirm('현장을 삭제할까요?')) return;
+    const targetSite = sites.find(s => s.id === siteId);
+    const ok = await confirm({
+      title: '현장을 삭제할까요?',
+      body: targetSite
+        ? `"${displaySiteName(targetSite)}" 현장을 삭제하면 연결된 호기 정보도 함께 정리돼요.`
+        : '현장을 삭제하면 연결된 호기 정보도 함께 정리돼요.',
+      confirmLabel: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const { error } = await supabase
         .from('sites')
@@ -1531,7 +1548,7 @@ export default function TeamSitesPage() {
       setSites(prev => prev.filter(s => s.id !== siteId));
     } catch (e) {
       console.error(e);
-      alert('❌ 삭제 중 오류가 발생했어요.');
+      toast.error('❌ 삭제 중 오류가 발생했어요.');
     }
   }
 
@@ -2319,7 +2336,7 @@ export default function TeamSitesPage() {
                       <div className="lf-tsm-addr">
                         <span className="lf-tsm-addric" aria-hidden="true">{TsMIcon.pinLg}</span>
                         <span className="lf-tsm-addrt">{selectedSite.address}</span>
-                        <button type="button" className="lf-tsm-btn sec" onClick={() => openNavigation(selectedSite)}>
+                        <button type="button" className="lf-tsm-btn sec" onClick={() => openNavigation(selectedSite, toast.info)}>
                           {TsMIcon.route}지도
                         </button>
                       </div>
@@ -2426,7 +2443,7 @@ export default function TeamSitesPage() {
                 type="button"
                 className={`lf-tsm-btn sec${canMap ? '' : ' off'}`}
                 aria-disabled={!canMap}
-                onClick={() => { if (canMap) openNavigation(selectedSite); }}
+                onClick={() => { if (canMap) openNavigation(selectedSite, toast.info); }}
               >
                 {TsMIcon.route}지도
               </button>
@@ -2678,6 +2695,7 @@ function SiteCard({
   onClick: () => void;
   onDelete: () => void;
 }) {
+  const toast = useToast();
   const dd = contractDday(site.contractEnd);
   // 카드도 상세 모달과 같은 규칙(lib/phone.ts)으로 번호별로 나눠 tel: 링크를 건다
   const phones = splitPhoneList(site.phones);
@@ -2759,7 +2777,7 @@ function SiteCard({
         ) : (
           <button type="button" className="lf-ts-act tonal off" aria-disabled="true" onClick={e => e.stopPropagation()}>{TsIcon.phone}전화</button>
         )}
-        <button type="button" className="lf-ts-act sec" onClick={e => { e.stopPropagation(); openNavigation(site); }}>{TsIcon.route}지도</button>
+        <button type="button" className="lf-ts-act sec" onClick={e => { e.stopPropagation(); openNavigation(site, toast.info); }}>{TsIcon.route}지도</button>
         <button type="button" className="lf-ts-act pri" onClick={e => { e.stopPropagation(); onClick(); }}>상세 {TsIcon.arrow}</button>
         {canEdit && (
           <button type="button" className="lf-ts-act del" onClick={e => { e.stopPropagation(); onDelete(); }}>삭제</button>

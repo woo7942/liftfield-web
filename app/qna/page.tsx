@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 // ─── 타입 ───
 interface QnaItem {
@@ -69,6 +70,8 @@ const getBrand = (id: string) => BRANDS.find(b => b.id === id) || BRANDS[BRANDS.
 // ─── 메인 컴포넌트 ───
 export default function QnaPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const [userInfo, setUserInfo]     = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -297,7 +300,7 @@ export default function QnaPage() {
       setForm({ title: '', content: '', tag: '기타', brand: '', modelName: '', customBrandName: '', isPublic: true });
       setShowWrite(false);
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message);
     } finally {
       setSubmitting(false);
     }
@@ -333,7 +336,7 @@ export default function QnaPage() {
       setSelected(prev => prev ? { ...prev, answerCount: prev.answerCount + 1 } : prev);
       setAnswerText('');
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message);
     } finally {
       setSubmitting(false);
     }
@@ -342,10 +345,15 @@ export default function QnaPage() {
   // ─── 삭제 ───
   const deleteQna = async (id: string) => {
     if (!isSuperAdmin) return;
-    if (!confirm('정말 삭제하시겠습니까?')) return;
+    if (!(await confirm({
+      title: '질문을 삭제할까요?',
+      body: '정말 삭제하시겠습니까? 삭제한 질문은 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
 
     const { error } = await supabase.from('qna').delete().eq('id', id);
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
 
     setQnaList(prev => prev.filter(q => q.id !== id));
     if (selected?.id === id) setSelected(null);

@@ -19,6 +19,7 @@ import { isMissingColumnError } from '@/lib/hometax-excel';
 import { buildQuoteFileName } from '@/lib/quote-filename';
 import { useBackClose } from '@/lib/useBackClose';
 import { notifyStatusChange } from '@/lib/statusPush';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 
 interface MaterialItem {
@@ -75,6 +76,8 @@ export default function QuotePage() {
 function QuotePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(true);
   const [userInfo, setUserInfo] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -501,7 +504,7 @@ ${docHTML}
     }, 1000);
   } catch (e) {
     console.error(e);
-    alert('인쇄 준비 중 오류가 발생했습니다.');
+    toast.error('인쇄 준비 중 오류가 발생했습니다.');
   } finally {
     setPdfLoading(false);
   }
@@ -510,9 +513,9 @@ ${docHTML}
   const handleSaveQuote = async () => {
     // 개인: 담당 팀 선택 없이 저장과 동시에 자동 승인
     const effectiveTeam = isPersonal ? '' : (isAdmin ? createTeam : userInfo.team);
-    if (isAdmin && !isPersonal && !effectiveTeam) { alert('담당 팀을 선택해주세요.'); return; }
-    if (!selectedSite) { alert('현장을 선택해주세요.'); return; }
-    if (!title.trim()) { alert('제목을 입력해주세요.'); return; }
+    if (isAdmin && !isPersonal && !effectiveTeam) { toast.info('담당 팀을 선택해주세요.'); return; }
+    if (!selectedSite) { toast.info('현장을 선택해주세요.'); return; }
+    if (!title.trim()) { toast.info('제목을 입력해주세요.'); return; }
     setSaving(true);
     try {
       const siteName = rawSiteName(selectedSite);
@@ -578,7 +581,7 @@ ${docHTML}
       resetCreateForm();
       loadQuotes();
     } catch (e: any) {
-      alert('저장 실패: ' + e.message);
+      toast.error('저장 실패: ' + e.message);
     } finally {
       setSaving(false);
     }
@@ -591,7 +594,7 @@ ${docHTML}
       approved_at: new Date().toISOString(),
       rejected_reason: null,
     }).eq('id', q.id);
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
     // 승인 알림 — 견적 작성자(본인이면 제외). 실패해도 승인 저장은 그대로 완료.
     void notifyStatusChange({
       recipientIds: [q.created_by],
@@ -606,7 +609,7 @@ ${docHTML}
   };
 
   const handleReject = async (q: any) => {
-    if (!rejectReasonInput.trim()) { alert('반려 사유를 입력해주세요.'); return; }
+    if (!rejectReasonInput.trim()) { toast.info('반려 사유를 입력해주세요.'); return; }
     const reason = rejectReasonInput.trim();
     const { error } = await supabase.from('quotes').update({
       status: '반려',
@@ -614,7 +617,7 @@ ${docHTML}
       approved_at: new Date().toISOString(),
       rejected_reason: reason,
     }).eq('id', q.id);
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
     // 반려 알림 — 견적 작성자(본인이면 제외). 실패해도 반려 저장은 그대로 완료.
     void notifyStatusChange({
       recipientIds: [q.created_by],
@@ -636,7 +639,7 @@ ${docHTML}
       invoice_issued: next,
       invoice_issued_at: next ? new Date().toISOString() : null,
     }).eq('id', q.id);
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
     setSelectedQuote((prev: any) => prev ? { ...prev, invoice_issued: next, invoice_issued_at: next ? new Date().toISOString() : null } : prev);
     loadQuotes();
   };
@@ -647,16 +650,21 @@ ${docHTML}
       payment_confirmed: next,
       payment_confirmed_at: next ? new Date().toISOString() : null,
     }).eq('id', q.id);
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
     setSelectedQuote((prev: any) => prev ? { ...prev, payment_confirmed: next, payment_confirmed_at: next ? new Date().toISOString() : null } : prev);
     loadQuotes();
   };
 
   const handleDeleteQuote = async (q: any, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm(`"${q.title}" 견적서를 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.`)) return;
+    if (!(await confirm({
+      title: '견적서를 삭제할까요?',
+      body: `"${q.title}" 견적서를 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     const { error } = await supabase.from('quotes').delete().eq('id', q.id);
-    if (error) { alert('삭제 실패: ' + error.message); return; }
+    if (error) { toast.error('삭제 실패: ' + error.message); return; }
     loadQuotes();
   };
 
@@ -671,7 +679,7 @@ ${docHTML}
       const { data: urlData } = supabase.storage.from('company-assets').getPublicUrl(path);
       setCompanyForm((prev: any) => ({ ...prev, [kind === 'logo' ? 'logo_image_url' : 'stamp_image_url']: urlData.publicUrl }));
     } catch (e: any) {
-      alert('업로드 실패: ' + e.message);
+      toast.error('업로드 실패: ' + e.message);
     } finally {
       setUploading(false);
     }
@@ -716,11 +724,11 @@ ${docHTML}
       if (error) throw error;
       setCompany({ ...companyForm, ...hometaxPayload });
       setCompanyForm((prev: any) => ({ ...prev, id: userInfo.company_id }));
-      alert(savedNewFields
+      toast.success(savedNewFields
         ? '저장되었습니다.'
         : '기본 정보는 저장되었습니다. 이메일·업태·종목·종사업장번호는 DB 마이그레이션(SQL 실행) 후 저장됩니다.');
     } catch (e: any) {
-      alert('저장 실패: ' + e.message);
+      toast.error('저장 실패: ' + e.message);
     } finally {
       setCompanySaving(false);
     }

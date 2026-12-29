@@ -8,6 +8,7 @@ import { accountTypeOf } from "@/lib/account";
 import TabBar from "@/components/TabBar";
 import ExamAlertBanner from "@/components/ExamAlertBanner";
 import PageTitleLogo from "@/components/PageTitleLogo";
+import { useConfirm } from "@/components/ui/UiFeedbackProvider";
 
 // ── 작업 홈 전용 아이콘 (lib/theme 에 없는 것만) ─────
 const LIcon = {
@@ -232,6 +233,7 @@ function MaterialItemRow({ m, onClick }: { m: any; onClick: () => void }) {
 
 // ── 메인 페이지 ─────────────────────────
 export default function WorkPage() {
+  const confirm = useConfirm();
   const router = useRouter();
   const [userRaw, setUserRaw] = useState<any>(null);
   const [faults, setFaults] = useState<any[]>([]);
@@ -365,7 +367,10 @@ export default function WorkPage() {
   }
 
   async function handleLogout() {
-    if (!confirm("로그아웃 하시겠습니까?")) return;
+    if (!(await confirm({
+      title: "로그아웃 하시겠습니까?",
+      confirmLabel: "로그아웃",
+    }))) return;
     await supabase.auth.signOut();
     router.push("/login");
   }

@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import {
   calcLeaveDays,
   excludedLabel,
@@ -63,6 +64,8 @@ type CalCell = { ds: string; d: number; dow: number; out: boolean; holiday: Kore
 
 export default function MyLeavePage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [me, setMe] = useState<{ uid: string; name: string; companyId: string; team: string; annual: number } | null>(null);
   const [list, setList] = useState<LeaveRequest[]>([]);            // 내 신청 내역
   const [companyLeaves, setCompanyLeaves] = useState<LeaveRequest[]>([]); // 회사 전체 휴가(공유용)
@@ -254,8 +257,11 @@ export default function MyLeavePage() {
     if (allExcluded) { setErr('선택한 기간에 차감되는 평일이 없어요'); return; }
     const overlap = list.find(l => l.status !== 'rejected' && l.start_date <= e && endOf(l) >= s);
     if (overlap) { setErr(`이미 ${fmtDate(overlap.start_date)} 신청 건과 기간이 겹쳐요`); return; }
-    if (countsLeave && afterLeft < 0 &&
-        !confirm(`잔여 연차보다 많아요 (신청 후 ${afterLeft}일). 그래도 신청할까요?`)) return;
+    if (countsLeave && afterLeft < 0 && !(await confirm({
+      title: '잔여 연차보다 많아요',
+      body: `신청 후 잔여 연차가 ${afterLeft}일이 돼요. 그래도 신청할까요?`,
+      confirmLabel: '신청',
+    }))) return;
 
     setSaving(true);
     try {
@@ -287,9 +293,14 @@ export default function MyLeavePage() {
   // ─── 취소 (대기 중만) ───
   async function cancel(l: LeaveRequest) {
     if (l.status !== 'pending') return;
-    if (!confirm(`${fmtDate(l.start_date)} ${l.type} 신청을 취소할까요?`)) return;
+    if (!(await confirm({
+      title: '신청을 취소할까요?',
+      body: `${fmtDate(l.start_date)} ${l.type} 신청을 취소할까요?`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     const { error } = await supabase.from('leave_requests').delete().eq('id', l.id).eq('user_id', me!.uid);
-    if (error) { alert('취소 실패: ' + error.message); return; }
+    if (error) { toast.error('취소 실패: ' + error.message); return; }
     setList(prev => prev.filter(x => x.id !== l.id));
   }
 

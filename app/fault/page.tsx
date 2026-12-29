@@ -25,6 +25,7 @@ import {
 import ChipAccordion from '@/components/fault/ChipAccordion';
 import ErrorCodeList from '@/components/fault/ErrorCodeList';
 import PdfmIcon from '@/components/ui/PdfmIcon';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import { displaySiteName, siteNameKind, shortSiteId } from '@/lib/site-name';
 import { FAULT_SPEECH, playVoice, VOICE_FILES, unlockVoices, unlockSpeech } from '@/components/FaultAlerts';
 import MakerModelPicker, { normalizeMaker } from '@/components/fault/MakerModelPicker';
@@ -152,6 +153,8 @@ const teamLabel = (t?: string) => (!t ? '' : /팀$/.test(t.trim()) ? t.trim() : 
 
 export default function FaultPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [faults, setFaults] = useState<FaultReport[]>([]);
@@ -385,11 +388,11 @@ export default function FaultPage() {
 
   const submitReport = async () => {
     if (isSubmitting) return;
-    if (!form.siteId) return alert('현장을 선택하세요');
-    if (!form.hogiNo.trim()) return alert('승강기(설비)를 선택하거나 호기를 입력하세요');
-    if (!form.content.trim()) return alert('고장 내용을 입력하세요');
+    if (!form.siteId) { toast.info('현장을 선택하세요'); return; }
+    if (!form.hogiNo.trim()) { toast.info('승강기(설비)를 선택하거나 호기를 입력하세요'); return; }
+    if (!form.content.trim()) { toast.info('고장 내용을 입력하세요'); return; }
     if (pickMembers && selectedMemberIds.length === 0) {
-      return alert('문자를 받을 팀원을 한 명 이상 선택하세요');
+      { toast.info('문자를 받을 팀원을 한 명 이상 선택하세요'); return; }
     }
 
     setIsSubmitting(true);
@@ -416,7 +419,7 @@ export default function FaultPage() {
         await loadData(userInfo);
         setReportModal(false);
         resetForm();
-        alert('고장기록이 저장되었습니다.');
+        toast.success('고장기록이 저장되었습니다.');
         return;
       }
 
@@ -430,13 +433,13 @@ export default function FaultPage() {
       await loadData(userInfo);
       setReportModal(false);
       resetForm();
-      alert(
+      toast.success(
         pickMembers
           ? `고장신고가 접수되었습니다! 선택하신 팀원 ${recipients.length}명에게 알림이 전송됩니다.`
           : '고장신고가 접수되었습니다! 해당 팀 전체에게 알림이 전송됩니다.'
       );
     } catch (e: any) {
-      alert('오류: ' + e.message);
+      toast.error('오류: ' + e.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -452,13 +455,13 @@ export default function FaultPage() {
     });
     if (res.ok) {
       setPushEnabled(true);
-      if (!silent) alert('푸시 알림이 활성화되었습니다.');
+      if (!silent) toast.success('푸시 알림이 활성화되었습니다.');
       return;
     }
     if (!silent) {
-      if (res.reason === 'unsupported') alert('이 브라우저는 푸시 알림을 지원하지 않습니다.');
-      else if (res.reason === 'denied' || res.reason === 'default') alert('알림 권한이 거부되었습니다.');
-      else alert('푸시 알림 등록에 실패했습니다.');
+      if (res.reason === 'unsupported') toast.error('이 브라우저는 푸시 알림을 지원하지 않습니다.');
+      else if (res.reason === 'denied' || res.reason === 'default') toast.error('알림 권한이 거부되었습니다.');
+      else toast.error('푸시 알림 등록에 실패했습니다.');
     }
   }
 
@@ -481,14 +484,14 @@ export default function FaultPage() {
       if (error) throw error;
       if (!data || data.length === 0) {
         setReceiveTarget(null);
-        alert('이미 다른 팀원이 접수를 완료했습니다.');
+        toast.info('이미 다른 팀원이 접수를 완료했습니다.');
         await loadData(userInfo);
         return;
       }
       setReceiveTarget(null);
       await loadData(userInfo);
     } catch (e: any) {
-      alert('오류: ' + e.message);
+      toast.error('오류: ' + e.message);
     }
   };
 
@@ -501,15 +504,15 @@ export default function FaultPage() {
       setArrivedAtInput(toDatetimeLocal(now));
       await loadData(userInfo);
     } catch (e: any) {
-      alert('오류: ' + e.message);
+      toast.error('오류: ' + e.message);
     }
   };
 
   const submitComplete = async () => {
     if (!selectedFault) return;
     const composed = composeResult(resultForm);
-    if (!resultForm.cause.trim()) return alert('고장 원인을 입력하세요');
-    if (!resultForm.action.trim()) return alert('처리 내용을 입력하세요');
+    if (!resultForm.cause.trim()) { toast.info('고장 원인을 입력하세요'); return; }
+    if (!resultForm.action.trim()) { toast.info('처리 내용을 입력하세요'); return; }
     const arrivedDate = parseDatetimeInput(arrivedAtInput) ?? selectedFault.arrived_at ?? new Date().toISOString();
     const completedDate = parseDatetimeInput(completedAtInput) ?? new Date().toISOString();
     try {
@@ -527,22 +530,32 @@ export default function FaultPage() {
       await loadData(userInfo);
       setDetailModal(false);
       resetDetailFields();
-      alert('처리 완료가 저장되었습니다!');
+      toast.success('처리 완료가 저장되었습니다!');
     } catch (e: any) {
-      alert('오류: ' + e.message);
+      toast.error('오류: ' + e.message);
     }
   };
 
   const deleteFault = async (fault: FaultReport, closeModal = false) => {
-    if (!confirm(`정말 삭제하시겠습니까?\n현장: ${fault.site_name}\n호기: ${fault.hogi_no}`)) return;
+    const ok = await confirm({
+      title: '고장 기록을 삭제할까요?',
+      body: '정말 삭제하시겠습니까? 삭제한 기록은 되돌릴 수 없어요.',
+      details: [
+        { label: '현장', value: fault.site_name || '-' },
+        { label: '호기', value: fault.hogi_no || '-' },
+      ],
+      confirmLabel: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const { error } = await supabase.from('fault_reports').delete().eq('id', fault.id);
       if (error) throw error;
       if (closeModal) setDetailModal(false);
       await loadData(userInfo);
-      alert('삭제되었습니다.');
+      toast.success('삭제되었습니다.');
     } catch (e: any) {
-      alert('오류: ' + e.message);
+      toast.error('오류: ' + e.message);
     }
   };
 
@@ -677,7 +690,7 @@ export default function FaultPage() {
       const to = new Date(pdfDateTo); to.setHours(23,59,59,999);
       targetFaults = targetFaults.filter(f => toDateObj(f.created_at) <= to);
     }
-    if (targetFaults.length === 0) return alert('해당 기간에 완료된 고장신고가 없습니다');
+    if (targetFaults.length === 0) { toast.info('해당 기간에 완료된 고장신고가 없습니다'); return; }
 
     const targetSite = siteId ? (sites.find(s => s.id === siteId) || { id: siteId }) : null;
     const siteName = targetSite ? displaySiteName(targetSite) : '전체 현장';

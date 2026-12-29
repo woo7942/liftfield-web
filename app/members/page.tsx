@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { accountTypeOf } from '@/lib/account';
+import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 interface Member {
   id: string;
@@ -19,6 +20,7 @@ interface Member {
 
 export default function MembersPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<Member[]>([]);
@@ -136,7 +138,12 @@ export default function MembersPage() {
 
   // ─── 직원 삭제 ───
   async function handleDeleteMember(memberId: string) {
-    if (!confirm('직원을 삭제할까요?')) return;
+    if (!(await confirm({
+      title: '직원을 삭제할까요?',
+      body: '삭제한 직원은 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     try {
       const { error } = await supabase.from('users').delete().eq('id', memberId);
       if (error) throw error;

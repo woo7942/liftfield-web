@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useToast } from '@/components/ui/UiFeedbackProvider';
 
 interface Ann { id: string; title: string; body?: string; level?: 'info' | 'warn' | 'urgent' }
 
@@ -20,6 +21,7 @@ const LEVEL: Record<string, { bg: string; fg: string; icon: string }> = {
 };
 
 export default function AnnouncementBar() {
+  const toast = useToast();
   const [anns, setAnns] = useState<Ann[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [viewing, setViewing] = useState<{ name: string } | null>(null);
@@ -86,7 +88,7 @@ export default function AnnouncementBar() {
       sessionStorage.clear();
       window.location.href = '/admin';
     } catch (e: any) {
-      alert('돌아가기 실패: ' + (e?.message || e));
+      toast.error('돌아가기 실패: ' + (e?.message || e));
     } finally {
       setBusy(false);
     }

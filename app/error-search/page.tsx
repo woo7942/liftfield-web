@@ -25,6 +25,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import { MAKERS, normalizeMaker } from '@/components/fault/MakerModelPicker';
 import { analyze, fetchCodedFaults, normCode, parseCodes, cleanAction, type FaultRow } from '@/components/fault/faultAnalysis';
 import { useBackClose } from '@/lib/useBackClose';
+import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 interface BookRow {
   id: string; maker: string; model: string | null; code: string; code_norm: string;
@@ -384,6 +385,7 @@ function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle
 
 function ErrorSearchInner() {
   const router = useRouter();
+  const confirm = useConfirm();
 
   // 로그인 · 회사 · 데이터
   const [companyId, setCompanyId] = useState('');
@@ -880,7 +882,12 @@ function ErrorSearchInner() {
   };
   const removeComment = async (id: string) => {
     if (delBusyId) return;
-    if (typeof window !== 'undefined' && !window.confirm('이 코멘트를 삭제할까요?')) return;
+    if (!(await confirm({
+      title: '코멘트를 삭제할까요?',
+      body: '삭제한 코멘트는 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     setDelBusyId(id); setCmtErr('');
     try {
       const { error } = await supabase.from('error_code_comments').delete().eq('id', id);

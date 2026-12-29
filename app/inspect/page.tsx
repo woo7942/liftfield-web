@@ -12,6 +12,7 @@ import SearchBar from '@/components/ui/SearchBar';
 import { LF } from '@/lib/ui-tokens';
 import { loadPendingDefects } from '@/lib/pendingDefects';
 import { displaySiteName, rawSiteName } from '@/lib/site-name';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 const getTag = (xml: string, tag: string) =>
   xml.match(new RegExp(`<${tag}>(.*?)<\/${tag}>`))?.[1] || '';
@@ -102,6 +103,8 @@ export default function InspectPage() {
 function InspectPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const toast = useToast();
+  const confirm = useConfirm();
   // ?filter=pending(위젯 「검사 지적사항」 항목 링크) 또는 open → 「미처리」 필터 · done → 처리완료 · all → 전체
   const filterParam = searchParams.get('filter');
   const pendingDeepLink = filterParam === 'pending' || filterParam === 'open';
@@ -556,7 +559,7 @@ function InspectPageInner() {
   const handleElevClick = async (elev: any, forceRefresh = false, siteOverride?: any) => {
     const site = siteOverride ?? selectedSite;
     if (!elev.elevatorNo) {
-      alert('승강기번호가 없어 검사이력을 조회할 수 없습니다.');
+      toast.info('승강기번호가 없어 검사이력을 조회할 수 없습니다.');
       return;
     }
 
@@ -752,9 +755,9 @@ function InspectPageInner() {
           [key]: { ...current, docId: newRow.id },
         }));
       }
-      alert('✅ 저장 완료');
+      toast.success('✅ 저장 완료');
     } catch (e: any) {
-      alert(`❌ 저장 실패: ${e.message}`);
+      toast.error(`❌ 저장 실패: ${e.message}`);
     } finally {
       setSavingKey('');
     }
@@ -905,7 +908,7 @@ function InspectPageInner() {
       setTimeout(() => window.print(), 300);
     } catch (e) {
       console.error(e);
-      alert('보고서 데이터를 불러오지 못했습니다.');
+      toast.error('보고서 데이터를 불러오지 못했습니다.');
     } finally {
       setSiteReportLoading(false);
     }
@@ -945,7 +948,7 @@ function InspectPageInner() {
       setDirty((d) => { const n = { ...d }; delete n[rowId]; return n; });
     } catch (e: any) {
       if (String(e?.message || '').includes('item_checks')) setNeedsMigration(true);
-      alert(`저장 실패: ${e.message}`);
+      toast.error(`저장 실패: ${e.message}`);
     } finally {
       setSavingRow('');
     }
@@ -1000,15 +1003,19 @@ function InspectPageInner() {
       setDirty({});
     } catch (e) {
       console.error(e);
-      alert('지적사항을 불러오지 못했습니다.');
+      toast.error('지적사항을 불러오지 못했습니다.');
     } finally {
       setSiteReportLoading(false);
       setReportProgress('');
     }
   };
 
-  const doPrint = (mode: 'site' | 'elev') => {
-    if (Object.keys(dirty).length > 0 && !confirm('저장하지 않은 체크/비고가 있어요. 화면에 보이는 그대로 인쇄할까요?')) return;
+  const doPrint = async (mode: 'site' | 'elev') => {
+    if (Object.keys(dirty).length > 0 && !(await confirm({
+      title: '저장하지 않은 체크가 있어요',
+      body: '저장하지 않은 체크/비고가 있어요. 화면에 보이는 그대로 인쇄할까요?',
+      confirmLabel: '인쇄',
+    }))) return;
     setPrintMode(mode);
     setTimeout(() => window.print(), 250);
   };

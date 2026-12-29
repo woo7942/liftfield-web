@@ -18,6 +18,7 @@ import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { accountTypeOf } from '@/lib/account';
 import { notifyStatusChange } from '@/lib/statusPush';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import {
   calcLeaveDays,
   excludedLabel,
@@ -70,6 +71,8 @@ const HIST_LIMIT = 40;
 
 export default function LeavePage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<Member[]>([]);
@@ -145,11 +148,16 @@ export default function LeavePage() {
         tag: `leave-${leave.id}`,
         currentUserId: userInfo?.uid,
       });
-    } catch (e) { console.error(e); alert('처리 실패: ' + e); } finally { setBusy(null); }
+    } catch (e) { console.error(e); toast.error('처리 실패: ' + e); } finally { setBusy(null); }
   }
   // ─── 삭제 (기존 로직) ───
   async function handleDeleteLeave(leaveId: string) {
-    if (!confirm('휴가 신청을 삭제할까요?')) return;
+    if (!(await confirm({
+      title: '휴가 신청을 삭제할까요?',
+      body: '삭제한 휴가 신청은 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     try {
       const { error } = await supabase.from('leave_requests').delete().eq('id', leaveId);
       if (error) throw error;

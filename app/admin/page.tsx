@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 // ───────────────────────────────────────────
 // 타입
@@ -75,6 +76,8 @@ const PLAN_OPTIONS = ['trial', 'pro', 'company', 'expired'];
 // ───────────────────────────────────────────
 export default function AdminPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [qnaList, setQnaList] = useState<QnaDoc[]>([]);
@@ -206,7 +209,7 @@ export default function AdminPage() {
       await loadData();
       setEditUser(null);
     } catch (e) {
-      alert('저장 실패: ' + e);
+      toast.error('저장 실패: ' + e);
     } finally {
       setEditLoading(false);
     }
@@ -214,7 +217,13 @@ export default function AdminPage() {
 
   // ── 강제 탈퇴 ──
   const handleDeleteUser = async (u: UserDoc) => {
-    if (!confirm(`정말 "${u.name}" 계정을 삭제할까요?\n로그인 계정까지 완전히 지워지며 되돌릴 수 없어요.`)) return;
+    const ok = await confirm({
+      title: '계정을 삭제할까요?',
+      body: `정말 "${u.name}" 계정을 삭제할까요?\n로그인 계정까지 완전히 지워지며 되돌릴 수 없어요.`,
+      confirmLabel: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
     setManageLoading(true);
     try {
       // 브라우저에서 users.delete() 는 RLS 때문에 0건 삭제(에러 없음)로 끝나고,
@@ -224,10 +233,10 @@ export default function AdminPage() {
       setUsers(prev => prev.filter(x => x.id !== u.id));
       await loadData();
       setManageUser(null);
-      alert(`"${u.name}" 계정을 탈퇴 처리했어요.`);
+      toast.success(`"${u.name}" 계정을 탈퇴 처리했어요.`);
     } catch (e: any) {
       const msg = String(e?.message || e);
-      alert(msg.includes('admin_delete_user')
+      toast.error(msg.includes('admin_delete_user')
         ? '삭제 실패: 서버 함수가 아직 없어요.\nSupabase SQL Editor에서 supabase/admin_account_cleanup.sql 을 먼저 실행해주세요.'
         : '삭제 실패: ' + msg);
     } finally {
@@ -253,26 +262,41 @@ export default function AdminPage() {
   };
 
   const deleteOrphan = async (o: { id: string; email: string }) => {
-    if (!confirm(`"${o.email || o.id}" 가입 계정을 삭제할까요?`)) return;
+    if (!(await confirm({
+      title: '가입 계정을 삭제할까요?',
+      body: `"${o.email || o.id}" 가입 계정을 삭제할까요?`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     const { error } = await supabase.rpc('admin_delete_user', { p_uid: o.id });
-    if (error) return alert('삭제 실패: ' + error.message);
+    if (error) { toast.error('삭제 실패: ' + error.message); return; }
     setOrphans(prev => (prev || []).filter(x => x.id !== o.id));
   };
 
   const purgeOrphans = async () => {
     if (!orphans?.length) return;
-    if (!confirm(`목록에 없는 가입 계정 ${orphans.length}개를 모두 삭제할까요?\n계정 관리 목록에 보이는 계정은 그대로 유지돼요.\n되돌릴 수 없어요.`)) return;
+    if (!(await confirm({
+      title: '목록에 없는 가입 계정을 모두 삭제할까요?',
+      body: `목록에 없는 가입 계정 ${orphans.length}개를 모두 삭제할까요?\n계정 관리 목록에 보이는 계정은 그대로 유지돼요.\n되돌릴 수 없어요.`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     setOrphanLoading(true);
     const { data, error } = await supabase.rpc('admin_purge_orphan_auth_users');
     setOrphanLoading(false);
-    if (error) return alert('정리 실패: ' + error.message);
-    alert(`${data ?? 0}개 계정을 정리했어요.`);
+    if (error) { toast.error('정리 실패: ' + error.message); return; }
+    toast.success(`${data ?? 0}개 계정을 정리했어요.`);
     await loadOrphans();
   };
 
   // ── SuperAdmin 토글 ──
   const handleToggleSuperAdmin = async (u: UserDoc) => {
-    if (!confirm(`"${u.name}"의 SuperAdmin 권한을 ${u.super_admin ? '해제' : '부여'}할까요?`)) return;
+    if (!(await confirm({
+      title: `SuperAdmin 권한을 ${u.super_admin ? '해제' : '부여'}할까요?`,
+      body: `"${u.name}" 님의 SuperAdmin 권한을 ${u.super_admin ? '해제' : '부여'}할까요?`,
+      confirmLabel: u.super_admin ? '해제' : '부여',
+      danger: !!u.super_admin,
+    }))) return;
     const { error } = await supabase
       .from('users')
       .update({ super_admin: !u.super_admin })
@@ -283,7 +307,12 @@ export default function AdminPage() {
   // ── 계정 정지/복구 ──
   const handleToggleStatus = async (u: UserDoc) => {
     const newStatus = u.status === 'approved' ? 'suspended' : 'approved';
-    if (!confirm(`"${u.name}" 계정을 ${newStatus === 'suspended' ? '정지' : '복구'}할까요?`)) return;
+    if (!(await confirm({
+      title: `계정을 ${newStatus === 'suspended' ? '정지' : '복구'}할까요?`,
+      body: `"${u.name}" 계정을 ${newStatus === 'suspended' ? '정지' : '복구'}할까요?`,
+      confirmLabel: newStatus === 'suspended' ? '정지' : '복구',
+      danger: newStatus === 'suspended',
+    }))) return;
     const { error } = await supabase
       .from('users')
       .update({ status: newStatus })
@@ -293,7 +322,12 @@ export default function AdminPage() {
 
   // ── Q&A 삭제 ──
   const handleDeleteQna = async (id: string) => {
-    if (!confirm('이 질문을 삭제할까요?')) return;
+    if (!(await confirm({
+      title: '질문을 삭제할까요?',
+      body: '질문을 삭제하면 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     const { error } = await supabase.from('qna').delete().eq('id', id);
     if (!error) setQnaList(prev => prev.filter(q => q.id !== id));
   };
@@ -399,7 +433,7 @@ export default function AdminPage() {
     setNoticeErr(''); setNotices(data || []);
   };
   const saveNotice = async () => {
-    if (!nForm.title.trim()) return alert('제목을 입력하세요');
+    if (!nForm.title.trim()) { toast.info('제목을 입력하세요'); return; }
     setNSaving(true);
     try {
       const { error } = await supabase.from('announcements').insert({
@@ -412,26 +446,35 @@ export default function AdminPage() {
       if (error) throw error;
       setNForm({ title: '', body: '', level: 'info', target: '', starts_at: '', ends_at: '' });
       await loadNotices();
-    } catch (e: any) { alert('저장 실패: ' + e.message); } finally { setNSaving(false); }
+    } catch (e: any) { toast.error('저장 실패: ' + e.message); } finally { setNSaving(false); }
   };
   const toggleNotice = async (n: any) => {
     const { error } = await supabase.from('announcements').update({ active: !n.active }).eq('id', n.id);
     if (!error) loadNotices();
   };
   const deleteNotice = async (n: any) => {
-    if (!confirm(`"${n.title}" 공지를 삭제할까요?`)) return;
+    if (!(await confirm({
+      title: '공지를 삭제할까요?',
+      body: `"${n.title}" 공지를 삭제할까요?`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     const { error } = await supabase.from('announcements').delete().eq('id', n.id);
     if (!error) loadNotices();
   };
 
   // ── 회사로 보기: 내 계정의 company_id를 잠시 바꿔서 그 회사 관리자 화면을 열기 ──
   const viewAsCompany = async (companyId: string, companyName: string) => {
-    if (!confirm(`"${companyName}" 회사 화면으로 들어갈까요?\n\n• 스텔스 모드: 이 회사 직원 목록·팀·알림 대상에 개발자는 나타나지 않아요.\n• 이 회사의 실제 데이터가 보이고, 수정하면 그대로 반영돼요.\n• 화면 위쪽 보라색 띠의 [내 회사로 돌아가기]로 복귀해요.`)) return;
+    if (!(await confirm({
+      title: `"${companyName}" 회사 화면으로 들어갈까요?`,
+      body: '• 스텔스 모드: 이 회사 직원 목록·팀·알림 대상에 개발자는 나타나지 않아요.\n• 이 회사의 실제 데이터가 보이고, 수정하면 그대로 반영돼요.\n• 화면 위쪽 보라색 띠의 [내 회사로 돌아가기]로 복귀해요.',
+      confirmLabel: '들어가기',
+    }))) return;
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return;
     const { data: me, error: meErr } = await supabase.from('users')
       .select('company_id, company_display_name, home_company_id').eq('id', session.user.id).single();
-    if (meErr || !me) { alert('내 정보를 불러오지 못했어요: ' + (meErr?.message || '')); return; }
+    if (meErr || !me) { toast.error('내 정보를 불러오지 못했어요: ' + (meErr?.message || '')); return; }
     const { error } = await supabase.from('users').update({
       // 처음 들어갈 때만 원래 회사를 기억 (다른 회사로 또 이동해도 원래 회사는 유지)
       home_company_id: me.home_company_id || me.company_id,
@@ -440,7 +483,7 @@ export default function AdminPage() {
       company_display_name: companyName,
     }).eq('id', session.user.id);
     if (error) {
-      alert(error.message.includes('home_company')
+      toast.error(error.message.includes('home_company')
         ? 'Supabase에 home_company_id 컬럼이 아직 없어요. 안내된 SQL을 먼저 실행해 주세요.'
         : '전환 실패: ' + error.message);
       return;
@@ -1002,7 +1045,7 @@ export default function AdminPage() {
                     <div className={`text-2xl font-black mt-1 ${h.level === 'bad' ? 'text-red-600' : h.level === 'warn' ? 'text-amber-600' : 'text-gray-900'}`}>{typeof h.value === 'number' ? h.value.toLocaleString() : h.value}</div>
                     <div className="text-xs text-gray-400 mt-1">{h.hint}</div>
                     {h.sql && typeof h.value === 'number' && h.value > 0 && (
-                      <button onClick={() => { navigator.clipboard?.writeText(h.sql!); alert('정리 SQL을 복사했어요. Supabase SQL Editor에 붙여넣어 실행하세요.'); }}
+                      <button onClick={() => { navigator.clipboard?.writeText(h.sql!); toast.success('정리 SQL을 복사했어요. Supabase SQL Editor에 붙여넣어 실행하세요.'); }}
                         className="mt-2 text-xs font-semibold text-blue-600">정리 SQL 복사</button>
                     )}
                   </div>

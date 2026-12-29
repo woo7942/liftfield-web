@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import PageHeader from "@/components/ui/PageHeader";
 import UiCard from "@/components/ui/UiCard";
 import UiButton from "@/components/ui/UiButton";
+import { useToast, useConfirm } from "@/components/ui/UiFeedbackProvider";
 import { LF, lfSelectStyle } from "@/lib/ui-tokens";
 import { fetchUserProfile } from "@/lib/account";
 import {
@@ -220,6 +221,8 @@ function pushPermLabel(p: PushPerm): string {
 
 export default function SettingsPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(true);
   const [uid, setUid] = useState<string>("");
   const [email, setEmail] = useState<string>("");
@@ -284,7 +287,7 @@ export default function SettingsPage() {
       if (!data) { router.push("/login"); return; }
       if (data.is_active === false) {
         await supabase.auth.signOut();
-        alert("탈퇴 처리된 계정입니다.");
+        toast.error("탈퇴 처리된 계정입니다.");
         router.push("/login");
         return;
       }
@@ -349,7 +352,7 @@ export default function SettingsPage() {
           setExamAlertLocalOnly(true);
         } else {
           setExamAlertOn(!next);
-          alert('설정 저장 실패: ' + (res.error.message || '잠시 후 다시 시도해 주세요'));
+          toast.error('설정 저장 실패: ' + (res.error.message || '잠시 후 다시 시도해 주세요'));
           setExamAlertSaving(false);
           return;
         }
@@ -366,21 +369,21 @@ export default function SettingsPage() {
   };
 
   const handleSaveName = async () => {
-    if (!name.trim()) { alert("이름을 입력해주세요."); return; }
+    if (!name.trim()) { toast.info("이름을 입력해주세요."); return; }
     setNameSaving(true);
     try {
       const { error } = await supabase.from("users").update({ name: name.trim() }).eq("id", uid);
       if (error) throw error;
-      alert("저장되었습니다.");
+      toast.success("저장되었습니다.");
     } catch (e: any) {
-      alert("저장 실패: " + e.message);
+      toast.error("저장 실패: " + e.message);
     } finally {
       setNameSaving(false);
     }
   };
 
   const handleSendPasswordReset = async () => {
-    if (!email) { alert("계정 이메일을 확인할 수 없습니다."); return; }
+    if (!email) { toast.error("계정 이메일을 확인할 수 없습니다."); return; }
     setPwSending(true);
     try {
       const { error } = await supabaseReset.auth.resetPasswordForEmail(email, {
@@ -389,14 +392,18 @@ export default function SettingsPage() {
       if (error) throw error;
       setPwSent(true);
     } catch (e: any) {
-      alert("메일 발송 실패: " + e.message);
+      toast.error("메일 발송 실패: " + e.message);
     } finally {
       setPwSending(false);
     }
   };
 
-  const handleResetDisplayPrefs = () => {
-    if (!window.confirm("저장된 화면 설정(테마·글자 크기·알림·기본 화면)을 처음 상태로 되돌릴까요?\n검사일정 알림과 계정 정보는 그대로 남아요.")) return;
+  const handleResetDisplayPrefs = async () => {
+    if (!(await confirm({
+      title: "화면 설정을 처음 상태로 되돌릴까요?",
+      body: "저장된 화면 설정(테마·글자 크기·알림·기본 화면)을 처음 상태로 되돌릴까요?\n검사일정 알림과 계정 정보는 그대로 남아요.",
+      confirmLabel: "되돌리기",
+    }))) return;
     resetDisplayPrefs();
     refreshLocalPrefs();
   };
@@ -407,8 +414,8 @@ export default function SettingsPage() {
   };
 
   const handleWithdraw = async () => {
-    if (!withdrawAgree) { alert("안내 사항에 동의해주세요."); return; }
-    if (withdrawTyped !== "탈퇴합니다") { alert('"탈퇴합니다"를 정확히 입력해주세요.'); return; }
+    if (!withdrawAgree) { toast.info("안내 사항에 동의해주세요."); return; }
+    if (withdrawTyped !== "탈퇴합니다") { toast.info('"탈퇴합니다"를 정확히 입력해주세요.'); return; }
 
     setWithdrawing(true);
     try {
@@ -423,7 +430,7 @@ export default function SettingsPage() {
           .neq("id", uid);
         if (cntErr) throw cntErr;
         if (!count || count === 0) {
-          alert("현재 회사 내 유일한 관리자입니다.\n다른 팀원을 관리자로 지정한 뒤 탈퇴해주세요.");
+          toast.error("현재 회사 내 유일한 관리자입니다.\n다른 팀원을 관리자로 지정한 뒤 탈퇴해주세요.");
           setWithdrawing(false);
           return;
         }
@@ -436,10 +443,10 @@ export default function SettingsPage() {
       if (error) throw error;
 
       await supabase.auth.signOut();
-      alert("탈퇴 처리되었습니다. 그동안 이용해주셔서 감사합니다.");
+      toast.success("탈퇴 처리되었습니다. 그동안 이용해주셔서 감사합니다.");
       router.push("/login");
     } catch (e: any) {
-      alert("탈퇴 처리 실패: " + e.message);
+      toast.error("탈퇴 처리 실패: " + e.message);
     } finally {
       setWithdrawing(false);
     }

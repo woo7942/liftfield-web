@@ -13,6 +13,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import SearchBar from '@/components/ui/SearchBar';
 import FilterChips from '@/components/ui/FilterChips';
 import UiButton from '@/components/ui/UiButton';
+import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 import { LFH } from '@/lib/ui-tokens';
 import { PARTS as PARTS_DATA } from './opinion-data';
 import { loadDocs, saveDoc, removeDoc, readImage, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
@@ -258,6 +259,7 @@ type InstallInfo = {
 };
 
 function PartSheet({ p, photos, setPhoto, note, setNote, onZoom, install, onPickInstall, onYearManual }: any) {
+  const confirm = useConfirm();
   const [shown, setShown] = useState(12);
   const [ev, setEv] = useState<Eval>(EMPTY_EVAL);
   const pid = p ? p.id : '';
@@ -294,10 +296,14 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom, install, onPick
   const done = steps.filter(Boolean).length;
   const kindKey = p.kind === 'e' ? 'elevator' : 'escalator';
 
-  const fillDraft = () => {
+  const fillDraft = async () => {
     const d = draftNote(p, ev);
     if (!d) return;
-    if (String(note || '').trim() && !window.confirm('지금 적힌 소견을 초안으로 바꿀까요?')) return;
+    if (String(note || '').trim() && !(await confirm({
+      title: '소견을 초안으로 바꿀까요?',
+      body: '지금 적힌 소견을 자동 초안으로 바꿀까요?',
+      confirmLabel: '바꾸기',
+    }))) return;
     setNote(d);
   };
 
@@ -692,6 +698,7 @@ function OpinionSheet({ p, photos, note, head }: any) {
 
 /* ───────── 페이지 ───────── */
 export default function OpinionPage() {
+  const confirm = useConfirm();
   const [kind, setKind] = useState<'elevator' | 'escalator'>('elevator');
   const [sec, setSec] = useState('');
   const [q, setQ] = useState('');
@@ -956,7 +963,12 @@ export default function OpinionPage() {
   };
 
   const del = async (d: Doc) => {
-    if (!window.confirm('이 소견서를 삭제할까요?\n사진과 소견이 함께 지워집니다.')) return;
+    if (!(await confirm({
+      title: '이 소견서를 삭제할까요?',
+      body: '사진과 소견이 함께 지워집니다.',
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     await removeDoc(d.id, 'opinion');
     await refreshSaved();
     notify('삭제했습니다.');

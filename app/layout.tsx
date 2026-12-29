@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import RecoveryRedirect from '@/components/RecoveryRedirect'; // lf-auth-reset-v1
 import PrefsSync from '@/components/PrefsSync'; // lf-user-prefs-v1
+import UiFeedbackProvider from '@/components/ui/UiFeedbackProvider'; // lf-feedback-p1-1
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -41,7 +42,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_PREFS }} />
       </head>
-      <body className="min-h-full flex flex-col"><RecoveryRedirect />{/* lf-auth-reset-v1 */}<PrefsSync />{children}</body>
+      <body className="min-h-full flex flex-col"><RecoveryRedirect />{/* lf-auth-reset-v1 */}<PrefsSync /><UiFeedbackProvider>{children}</UiFeedbackProvider></body>
     </html>
   );
 }

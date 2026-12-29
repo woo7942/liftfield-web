@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { fetchUserProfile } from '@/lib/account';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import { useToast, useConfirm, usePrompt } from '@/components/ui/UiFeedbackProvider';
 
 interface UserInfo {
   uid: string;
@@ -59,6 +60,9 @@ function generateCode() {
 
 export default function TeamPage() {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [userInfo, setUserInfo]   = useState<UserInfo | null>(null);
   const [loading, setLoading]     = useState(true);
   const [teams, setTeams]         = useState<TeamItem[]>([]);
@@ -295,10 +299,15 @@ export default function TeamPage() {
   const handleDeleteTeam = async (team: TeamItem) => {
     if (!userInfo) return;
     const count = members.filter(m => m.team === team.name).length;
-    const msg = count > 0
-      ? `"${team.name}" 팀을 삭제할까요?\n소속된 멤버 ${count}명은 팀 미배정 상태로 전환되고, 배정된 현장도 함께 미배정 처리돼요.`
-      : `"${team.name}" 팀을 삭제할까요?`;
-    if (!confirm(msg)) return;
+    const ok = await confirm({
+      title: `"${team.name}" 팀을 삭제할까요?`,
+      body: count > 0
+        ? `소속된 멤버 ${count}명은 팀 미배정 상태로 전환되고, 배정된 현장도 함께 미배정 처리돼요.`
+        : '소속된 멤버와 배정된 현장이 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
 
     setDeleteLoading(true);
     try {
@@ -320,7 +329,7 @@ export default function TeamPage() {
         setSelectedMember({ ...selectedMember, team: '' });
       }
     } catch (e: any) {
-      alert('팀 삭제 중 오류: ' + e.message);
+      toast.error('팀 삭제 중 오류: ' + e.message);
     } finally {
       setDeleteLoading(false);
     }
@@ -398,7 +407,7 @@ export default function TeamPage() {
       setShowInviteModal(false);
       setInviteTeam(null);
     } catch (e: any) {
-      alert('초대코드 발급 중 오류: ' + e.message);
+      toast.error('초대코드 발급 중 오류: ' + e.message);
     } finally {
       setInviteLoading(false);
     }
@@ -406,13 +415,18 @@ export default function TeamPage() {
 
   // ── 초대코드 만료 ──
   const handleExpireInvite = async (inviteDocId: string) => {
-    if (!confirm('이 초대코드를 만료시킬까요?')) return;
+    if (!(await confirm({
+      title: '이 초대코드를 만료시킬까요?',
+      body: '만료된 초대코드로는 더 이상 가입할 수 없어요.',
+      confirmLabel: '만료',
+      danger: true,
+    }))) return;
     const { error } = await supabase
       .from('invitations')
       .update({ status: 'expired' })
       .eq('id', inviteDocId);
 
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
 
     // 로컬 상태에서 해당 팀 초대코드 제거
     setInvitations(prev => {
@@ -428,9 +442,19 @@ export default function TeamPage() {
   const copyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      alert('코드가 복사됐어요! 📋');
+      toast.success('코드가 복사됐어요! 📋');
     } catch {
-      alert(`초대코드: ${code}`);
+      const v = await prompt({
+        title: '아래 초대코드를 복사하세요',
+        body: '자동 복사가 안 돼요. 입력칸의 코드를 길게 눌러 복사하세요.',
+        label: '초대코드',
+        defaultValue: code,
+        readOnly: true,
+        confirmLabel: '복사',
+      });
+      if (v !== null) {
+        try { await navigator.clipboard.writeText(v); toast.success('코드가 복사됐어요! 📋'); } catch { /* 직접 복사 안내 */ }
+      }
     }
   };
 
@@ -440,9 +464,18 @@ export default function TeamPage() {
 
     try {
       await navigator.clipboard.writeText(link);
-      alert('초대 링크가 복사됐어요! 🔗\n카카오톡, 문자 등에 붙여넣기 하세요.');
+      toast.success('초대 링크가 복사됐어요! 🔗\n카카오톡, 문자 등에 붙여넣기 하세요.');
     } catch {
-      prompt('아래 링크를 복사하세요:', link);
+      const v = await prompt({
+        title: '아래 링크를 복사하세요',
+        label: '초대 링크',
+        defaultValue: link,
+        readOnly: true,
+        confirmLabel: '복사',
+      });
+      if (v !== null) {
+        try { await navigator.clipboard.writeText(v); toast.success('초대 링크가 복사됐어요! 🔗\n카카오톡, 문자 등에 붙여넣기 하세요.'); } catch { /* 직접 복사 안내 */ }
+      }
     }
   };
 
@@ -464,9 +497,18 @@ export default function TeamPage() {
     }
     try {
       await navigator.clipboard.writeText(link);
-      alert('링크 복사 완료!\n카카오톡에 붙여넣기 하세요.');
+      toast.success('링크 복사 완료!\n카카오톡에 붙여넣기 하세요.');
     } catch {
-      prompt('아래 링크를 복사하세요:', link);
+      const v = await prompt({
+        title: '아래 링크를 복사하세요',
+        label: '초대 링크',
+        defaultValue: link,
+        readOnly: true,
+        confirmLabel: '복사',
+      });
+      if (v !== null) {
+        try { await navigator.clipboard.writeText(v); toast.success('링크 복사 완료!\n카카오톡에 붙여넣기 하세요.'); } catch { /* 직접 복사 안내 */ }
+      }
     }
   };
 
@@ -477,7 +519,7 @@ export default function TeamPage() {
       .update({ team: newTeam })
       .eq('id', uid);
 
-    if (error) { alert(error.message); return; }
+    if (error) { toast.error(error.message); return; }
     setMembers(prev => prev.map(m => m.uid === uid ? { ...m, team: newTeam } : m));
     setSelectedMember(prev => prev ? { ...prev, team: newTeam } : null);
   };

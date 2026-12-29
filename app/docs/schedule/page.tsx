@@ -11,6 +11,7 @@ import './schedule.css';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
 import UiButton from '@/components/ui/UiButton';
+import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 /* ───────── 타입 ───────── */
 type KindKey = 'self' | 'regular' | 'precise' | 'repair' | 'parts';
@@ -381,6 +382,7 @@ function CompanyCard({ co, setCo, notify }: { co: Company; setCo: (c: Company) =
 
 /* ───────── 페이지 ───────── */
 export default function SchedulePage() {
+  const confirm = useConfirm();
   const [ready, setReady] = useState(false);
   const [list, setList] = useState<Sched[]>([]);
   const [co, setCoState] = useState<Company>(DEF_CO);
@@ -480,8 +482,13 @@ export default function SchedulePage() {
     setCur({ ...c });
     notify('복제했습니다 · 날짜를 확인하세요.');
   };
-  const del = (s: Sched) => {
-    if (!window.confirm(`"${s.site || '현장'} ${fmtShort(s.dateFrom)}" 일정을 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`)) return;
+  const del = async (s: Sched) => {
+    if (!(await confirm({
+      title: '일정을 삭제할까요?',
+      body: `"${s.site || '현장'} ${fmtShort(s.dateFrom)}" 일정을 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`,
+      confirmLabel: '삭제',
+      danger: true,
+    }))) return;
     const next = list.filter((x) => x.id !== s.id);
     setList(next); storeList(next);
     if (cur && cur.id === s.id) backToList();
