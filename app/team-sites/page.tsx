@@ -174,15 +174,14 @@ interface CacheRow {
   last_result_nm?: string;
   exam_date?: string;
   install_date?: string;
-  main_no?: string;
-  road_name?: string;
   address1?: string;
   address2?: string;
 }
 
-// 승강기 전국 캐시(elevator_national_cache) 조회 컬럼 — 화면이 실제로 쓰는 CacheRow 21컬럼만 명시한다.
+// 승강기 전국 캐시(elevator_national_cache) 조회 컬럼 — 화면이 실제로 쓰는 CacheRow 19컬럼만 명시한다.
 // select('*') 는 26컬럼(623MB 테이블) 전부를 전송하므로 쓰지 않는 id·sido·sigungu·build_mgt_no·synced_at 까지 실려온다.
-const CACHE_SELECT_COLS = 'elevator_no, dong, hogi_no, building, installation_place, type, elvtr_model, manufacturer_name, mnt_cpny_nm, subcntr_cpny, live_load, rated_speed, shuttle_section, status, last_result_nm, exam_date, install_date, main_no, road_name, address1, address2';
+// main_no·road_name 은 캐시 전 행 NULL 이라 조회하지 않는다(주소 검색은 address1/address2/building trgm 경로만 사용).
+const CACHE_SELECT_COLS = 'elevator_no, dong, hogi_no, building, installation_place, type, elvtr_model, manufacturer_name, mnt_cpny_nm, subcntr_cpny, live_load, rated_speed, shuttle_section, status, last_result_nm, exam_date, install_date, address1, address2';
 
 type SortKey = 'name' | 'teamName' | 'elevatorCount' | 'contractType';
 
@@ -778,7 +777,9 @@ export default function TeamSitesPage() {
   }, [siteElevators]);
 
   // ── 주소/건물명 기반 승강기 캐시 조회 (버튼을 눌렀을 때만 실행 — 아파트 등 여러 대 한꺼번에 등록용) ──
-  // exactRoad가 주어지면 무조건 그 값으로만 정확 매칭(eq)을 시도한다. (파싱하지 않음 — 자동/수동 결과 100% 일치 보장)
+  // exactRoad가 주어지면 그 도로명+번지로만 조회한다. (재파싱하지 않음 — 자동/수동 결과 100% 일치 보장)
+  //   예전에는 road_name/main_no 컬럼으로 eq 조회했지만 캐시 전 행이 NULL(0/831,338)이라
+  //   address1/address2/building trgm 텍스트 경로(runRoadSearch)로 바꿨다. (Seq Scan 5~10초 → 수십 ms)
   // force: QR 스캔으로 맞춘 번호 — 관리업체명과 무관하게 그 호기는 무조건 자동 체크
   async function searchElevatorCache(
     overrideQuery?: string,
@@ -799,43 +800,33 @@ export default function TeamSitesPage() {
 
     try {
       const runTextSearch = async (q: string) => {
+        // PostgREST .or() 문법 문자(%, (, ), ,)는 주소에 들어오면 필터가 깨지므로 공백으로 치환
+        const safeQ = q.replace(/[%,()]/g, ' ').trim();
+        if (!safeQ) return [];
         const { data, error } = await supabase
           .from('elevator_national_cache')
           .select(CACHE_SELECT_COLS)
-          .or(`address1.ilike.%${q}%,address2.ilike.%${q}%,building.ilike.%${q}%`)
+          .or(`address1.ilike.%${safeQ}%,address2.ilike.%${safeQ}%,building.ilike.%${safeQ}%`)
           .limit(500);
         if (error) throw error;
         return data || [];
+      };
+
+      // 도로명+번지 → address1/address2/building trgm 경로. (road_name/main_no 는 전 행 NULL 이라 더 이상 쓰지 않는다)
+      const runRoadSearch = async (road: string, number: string): Promise<CacheRow[]> => {
+        const hit = await runTextSearch(`${road} ${number}`);   // 예 '청석로 300' → address1 ilike '%청석로 300%' (BitmapOr 3 trgm · 실측 27ms)
+        if (hit.length > 0) return hit;
+        // 띄어쓰기·표기 차이로 0건이면 → 도로명만으로 후보를 받아 번지 토큰으로 거른다
+        const cand = await runTextSearch(road);
+        return cand.filter(r => `${r.address1 || ''} ${r.address2 || ''}`.split(/\s+/).includes(number));
       };
 
       let rows: CacheRow[] = [];
 
       // 1) exactRoad(원본 값)가 있으면 이것만 사용 — 텍스트 재파싱 절대 하지 않음
       if (exactRoad) {
-        const { data, error } = await supabase
-          .from('elevator_national_cache')
-          .select(CACHE_SELECT_COLS)
-          .eq('road_name', exactRoad.road)
-          .eq('main_no', exactRoad.number)
-          .limit(500);
-        if (error) throw error;
-        rows = data || [];
-        // 자동완성(카카오)에서 온 도로명은 시·도 접두어가 빠져 있어(eq 0건) 캐시 road_name 에 시·도가 들어 있으면 못 찾는다.
-        // 이때만 도로명 부분일치 + main_no 정확 일치로 한 번 더 보정한다.
-        if (rows.length === 0) {
-          const { data: loose, error: looseErr } = await supabase
-            .from('elevator_national_cache')
-            .select(CACHE_SELECT_COLS)
-            .ilike('road_name', `%${exactRoad.road}%`)
-            .eq('main_no', exactRoad.number)
-            .limit(500);
-          if (!looseErr && loose && loose.length > 0) {
-            const roadNorm = (s?: string) => String(s ?? '').replace(/\s+/g, '');
-            rows = [...loose].sort((a, b) =>
-              (roadNorm(a.road_name).endsWith(exactRoad.road) ? 0 : 1) -
-              (roadNorm(b.road_name).endsWith(exactRoad.road) ? 0 : 1));
-          }
-        }
+        rows = await runRoadSearch(exactRoad.road, exactRoad.number);
+        if (rows.length === 0) rows = await runTextSearch(rawQ);
       } else {
         // 2) exactRoad가 없을 때만 텍스트 기반 추정 검색 (건물명 직접 입력 등)
         const cleaned = cleanAddressInput(rawQ);
@@ -843,30 +834,7 @@ export default function TeamSitesPage() {
 
         const roadInfo = extractRoadAndNumber(normalizedQ);
         if (roadInfo) {
-          // main_no 정확 일치 우선 (예: '195'가 '195-1'·'1195'까지 끌어오지 않게)
-          const { data: exactData, error: exactErr } = await supabase
-            .from('elevator_national_cache')
-            .select(CACHE_SELECT_COLS)
-            .ilike('road_name', `%${roadInfo.road}%`)
-            .eq('main_no', roadInfo.number)
-            .limit(500);
-          if (!exactErr && exactData && exactData.length > 0) {
-            rows = exactData;
-          } else {
-            const { data: loose, error: looseErr } = await supabase
-              .from('elevator_national_cache')
-              .select(CACHE_SELECT_COLS)
-              .ilike('road_name', `%${roadInfo.road}%`)
-              .ilike('main_no', `%${roadInfo.number}%`)
-              .limit(500);
-            if (!looseErr && loose) {
-              const roadNorm = (s?: string) => String(s ?? '').replace(/\s+/g, '');
-              const rank = (r: CacheRow) =>
-                (roadNorm(r.road_name).endsWith(roadInfo.road) ? 0 : 2) +
-                (String(r.main_no ?? '') === roadInfo.number ? 0 : 1);
-              rows = [...loose].sort((a, b) => rank(a) - rank(b));
-            }
-          }
+          rows = await runRoadSearch(roadInfo.road, roadInfo.number);
         }
 
         if (rows.length === 0) {
@@ -969,13 +937,11 @@ export default function TeamSitesPage() {
     }
   }
 
-  // ── 번호 조회 결과 선택 → 현장명·주소를 채우고, 원본 road_name/main_no를 저장해둔 뒤
-  //     그 원본 값 그대로 건물 전체 조회를 자동 실행 (수동 버튼도 이 원본 값을 그대로 재사용함) ──
+  // ── 번호 조회 결과 선택 → 현장명·주소를 채우고, 주소1에서 도로명+번지를 뽑아
+  //     그 값 그대로 건물 전체 조회를 자동 실행 (수동 버튼도 이 값을 그대로 재사용함) ──
   async function selectElevatorNoResult(row: CacheRow, forceNo?: string) {
     const buildingName = row.building || '';
-    const addressText = row.road_name
-      ? `${row.road_name}${row.main_no ? ` ${row.main_no}` : ''}`
-      : (row.address1 || row.address2 || '');
+    const addressText = row.address1 || row.address2 || '';
 
     // 수정 중에는 이미 입력된 현장명·주소를 덮어쓰지 않음 (비어 있을 때만 채움)
     setAddForm(prev => ({
@@ -990,7 +956,7 @@ export default function TeamSitesPage() {
     setPlaceSugs([]);
     setPlaceOpen(false);
 
-    const exact = (row.road_name && row.main_no) ? { road: row.road_name, number: row.main_no } : null;
+    const exact = splitRoadAddress(row.address1 || '');
     setAddressExactMatch(exact);
     const force = forceNo ? { no: forceNo, row } : null;
 
@@ -1210,8 +1176,6 @@ export default function TeamSitesPage() {
           inspection_date: r.exam_date,
           exam_date: r.exam_date,
           install_date: r.install_date,
-          main_no: r.main_no,
-          road_name: r.road_name,
           created_at: new Date().toISOString(),
         }));
   }
@@ -1809,7 +1773,7 @@ export default function TeamSitesPage() {
                           >
                             <span className="lf-tsm-elrow1">{r.building || '건물명 없음'}</span>
                             <span className="lf-tsm-elrow2">
-                              {r.road_name}{r.main_no ? ` ${r.main_no}` : ''} · {r.elevator_no}
+                              {r.address1 ? `${r.address1} · ${r.elevator_no}` : r.elevator_no}
                             </span>
                           </button>
                         ))}
