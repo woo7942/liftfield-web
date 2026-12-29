@@ -267,7 +267,7 @@ export default function EventSheet({
               <button key={k} type="button" onClick={() => set({ kind: k })} style={{
                 minHeight: 44, borderRadius: 10, cursor: 'pointer',
                 border: `1px solid ${on ? s.color : NV.border}`,
-                background: on ? s.soft : '#fff', color: on ? s.color : NV.muted,
+                background: on ? s.soft : NV.surface, color: on ? s.color : NV.muted,
                 fontSize: 13.5, fontWeight: 800,
               }}>{s.label}</button>
             );
@@ -301,7 +301,7 @@ export default function EventSheet({
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             {spanOptions.map(({ label, days: d }) => (
               <button key={label} type="button" onClick={() => set({ end_date: addDays(form.start_date, d) })} style={{
-                ...chipBtn, border: `1px solid ${NV.border}`, background: '#fff', color: NV.inkSoft, fontSize: 12,
+                ...chipBtn, border: `1px solid ${NV.border}`, background: NV.surface, color: NV.inkSoft, fontSize: 12,
               }}>{label}</button>
             ))}
             <span style={{ marginLeft: 'auto', fontSize: 12, color: NV.faint }}>
@@ -320,13 +320,13 @@ export default function EventSheet({
                 style={{
                   ...chipBtn, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6,
                   border: `1px solid ${form.all_day ? NV.line : NV.accent}`,
-                  background: form.all_day ? NV.soft : '#fff', color: form.all_day ? NV.deep : NV.accent, fontSize: 12.5,
+                  background: form.all_day ? NV.soft : NV.surface, color: form.all_day ? NV.deep : NV.accent, fontSize: 12.5,
                 }}
               >
                 <span aria-hidden style={{
                   width: 16, height: 16, borderRadius: 5, flexShrink: 0,
                   border: `1.5px solid ${form.all_day ? NV.accent : NV.line}`,
-                  background: form.all_day ? NV.accent : '#fff', color: '#fff',
+                  background: form.all_day ? NV.accentFill : NV.surface, color: form.all_day ? NV.onAccent : NV.inkSoft,
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, lineHeight: 1,
                 }}>{form.all_day ? '✓' : ''}</span>
                 종일
@@ -367,7 +367,7 @@ export default function EventSheet({
           </button>
 
           {siteOpen && (
-            <div style={{ marginTop: 6, background: '#fff', border: `1px solid ${NV.border}`, borderRadius: 12, overflow: 'hidden' }}>
+            <div style={{ marginTop: 6, background: NV.surface, border: `1px solid ${NV.border}`, borderRadius: 12, overflow: 'hidden' }}>
               <input
                 autoFocus value={siteQ} onChange={(e) => setSiteQ(e.target.value)}
                 placeholder="현장명·주소 검색"
@@ -422,7 +422,7 @@ export default function EventSheet({
                     <button key={dong} type="button" onClick={() => toggleDong(dong)} style={{
                       minHeight: 44, padding: '0 13px', borderRadius: 10, cursor: 'pointer',
                       border: `1px solid ${on ? NV.accent : NV.border}`,
-                      background: on ? NV.accent : '#fff', color: on ? '#fff' : NV.inkSoft,
+                      background: on ? NV.accentFill : NV.surface, color: on ? NV.onAccent : NV.inkSoft,
                       display: 'flex', alignItems: 'center', gap: 6,
                     }}>
                       <span style={{ fontSize: 13.5, fontWeight: 800 }}>{dong}</span>
@@ -454,7 +454,7 @@ export default function EventSheet({
               }} style={{
                 ...chipBtn, marginLeft: 'auto',
                 border: `1px solid ${manual ? NV.accent : NV.border}`,
-                background: manual ? NV.soft : '#fff',
+                background: manual ? NV.soft : NV.surface,
                 color: manual ? NV.accent : NV.inkSoft, fontSize: 12,
               }}>{manual ? '자동 배분으로' : '날짜 직접 지정'}</button>
             </div>
@@ -466,7 +466,7 @@ export default function EventSheet({
                 return (
                   <div key={d} style={{
                     border: `1px solid ${open ? NV.line : NV.border}`, borderRadius: 10,
-                    background: open ? NV.surface2 : '#fff', overflow: 'hidden',
+                    background: open ? NV.surface2 : NV.surface, overflow: 'hidden',
                   }}>
                     <div
                       onClick={() => { if (manual) setOpenDay(open ? null : d); }}
@@ -474,7 +474,7 @@ export default function EventSheet({
                     >
                       <div style={{
                         width: 34, flexShrink: 0, textAlign: 'center', borderRadius: 7,
-                        background: ids.length ? NV.accent : '#f1f5f9', color: ids.length ? '#fff' : NV.faint,
+                        background: ids.length ? NV.accentFill : NV.chipSoft, color: ids.length ? NV.onAccent : NV.faint,
                         padding: '3px 0',
                       }}>
                         <div style={{ fontSize: 9.5, lineHeight: 1.3, opacity: 0.85 }}>{Number(d.slice(5, 7))}월</div>
@@ -494,7 +494,7 @@ export default function EventSheet({
                     </div>
 
                     {manual && open && (
-                      <div style={{ borderTop: `1px solid ${NV.border}`, padding: '8px 10px', background: '#fff' }}>
+                      <div style={{ borderTop: `1px solid ${NV.border}`, padding: '8px 10px', background: NV.surface }}>
                         {dongs.filter(([dg]) => pickedDongs.includes(dg)).map(([dong, list]) => (
                           <div key={dong} style={{ marginBottom: 6 }}>
                             <div style={{ fontSize: 10.5, fontWeight: 800, color: NV.faint, marginBottom: 4 }}>{dong}</div>
@@ -505,7 +505,7 @@ export default function EventSheet({
                                   <button key={e.id} type="button" onClick={() => toggleElevOnDay(d, e.id)} style={{
                                     minHeight: 44, borderRadius: 8, cursor: 'pointer', fontSize: 11.5, fontWeight: 700,
                                     border: `1px solid ${on ? NV.accent : NV.border}`,
-                                    background: on ? NV.accent : '#fff', color: on ? '#fff' : NV.inkSoft,
+                                    background: on ? NV.accentFill : NV.surface, color: on ? NV.onAccent : NV.inkSoft,
                                   }}>{elevLabel(e)}</button>
                                 );
                               })}
@@ -545,8 +545,8 @@ export default function EventSheet({
               return (
                 <button key={k} type="button" onClick={() => set({ repeat_rule: k })} style={{
                   flex: 1, minHeight: 44, borderRadius: 10, cursor: 'pointer',
-                  border: `1px solid ${on ? NV.accent : NV.border}`, background: on ? NV.accent : '#fff',
-                  color: on ? '#fff' : NV.inkSoft, fontSize: 12.5, fontWeight: 700,
+                  border: `1px solid ${on ? NV.accentFill : NV.border}`, background: on ? NV.accentFill : NV.surface,
+                  color: on ? NV.onAccent : NV.inkSoft, fontSize: 12.5, fontWeight: 700,
                 }}>{label}</button>
               );
             })}
@@ -575,7 +575,7 @@ export default function EventSheet({
             rows={2}
             style={{
               width: '100%', borderRadius: 10, border: `1px solid ${NV.border}`, padding: '10px 12px',
-              fontSize: 13, color: NV.ink, background: '#fff', outline: 'none', resize: 'vertical',
+              fontSize: 13, color: NV.ink, background: NV.surface, outline: 'none', resize: 'vertical',
               boxSizing: 'border-box', fontFamily: 'inherit', lineHeight: 1.55,
             }}
           />
@@ -586,8 +586,8 @@ export default function EventSheet({
       <div className="lf-insp-foot">
         {isEdit ? (
           <button type="button" onClick={() => onDelete(form)} style={{
-            height: 44, padding: '0 14px', borderRadius: 12, border: `1px solid #FCA5A5`,
-            background: '#fff', color: NV.danger, fontSize: 13.5, fontWeight: 700, cursor: 'pointer',
+            height: 44, padding: '0 14px', borderRadius: 12, border: `1px solid var(--lf-danger-line)`,
+            background: NV.surface, color: NV.danger, fontSize: 13.5, fontWeight: 700, cursor: 'pointer',
           }}>삭제</button>
         ) : <div style={{ flex: 1 }} />}
         <button type="button" onClick={onClose} className="lf-insp-btn ghost" style={{ flex: '0 0 auto', padding: '0 16px' }}>취소</button>

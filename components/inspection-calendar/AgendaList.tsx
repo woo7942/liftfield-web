@@ -60,7 +60,7 @@ export default function AgendaList({
                 {fmtDate(date)}
               </b>
               <span style={{ fontSize: 11.5, color: NV.faint }}>{WEEK_KO[dowOf(date)]}</span>
-              {date === today && <span style={{ fontSize: 10.5, fontWeight: 800, color: '#fff', background: NV.accent, padding: '1px 6px', borderRadius: 5 }}>오늘</span>}
+              {date === today && <span style={{ fontSize: 10.5, fontWeight: 800, color: NV.onAccent, background: NV.accentFill, padding: '1px 6px', borderRadius: 5 }}>오늘</span>}
               <span style={{ marginLeft: 'auto', fontSize: 11.5, color: NV.faint }}>{list.length}건</span>
             </div>
             {list.map((o: any) => {

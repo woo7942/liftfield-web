@@ -602,3 +602,82 @@ table.doc-info th, table.doc-info td {
 @media (max-width: 860px) {
   .docsRoot .binsw {grid-template-columns: 1fr;}
 }
+
+/* ============================================================================
+   [12단계 · 2026-12-29] 다크모드 — 각종서류(/docs · /docs/schedule · /docs/opinion)
+   라이트 규칙은 그대로 두고, 다크에서 흰 카드·입력칸·호버 배경만 토큰으로 덮는다.
+   A4 문서(.doc-page)와 미리보기 종이(.pv-inner)는 인쇄물이라 흰 종이 유지.
+   ============================================================================ */
+:root[data-theme="dark"] .docsRoot .btn {background: #1E293B; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .btn:hover {border-color: #475569; color: #F1F5F9;}
+:root[data-theme="dark"] .docsRoot .btn.pri {background: #2563EB; border-color: #2563EB; color: #FFFFFF;}
+:root[data-theme="dark"] .docsRoot .btn.pri:hover {background: #1D4ED8;}
+:root[data-theme="dark"] .docsRoot .btn.tiny.danger {color: #FCA5A5; border-color: #7F3B3B;}
+:root[data-theme="dark"] .docsRoot .btn.tiny.danger:hover {background: #401313;}
+:root[data-theme="dark"] .docsRoot .bin-mini {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .chip:hover {background: #2A394E;}
+:root[data-theme="dark"] .docsRoot .chip.on {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .docsRoot .inp {background: #1E293B; color: #F1F5F9; border-color: #334155;}
+:root[data-theme="dark"] .docsRoot .inp.search::placeholder {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .tablewrap {background: #1E293B;}
+:root[data-theme="dark"] .docsRoot thead th {background: #162033; color: #94A3B8; border-bottom-color: #334155;}
+:root[data-theme="dark"] .docsRoot tbody td {border-bottom-color: #334155;}
+:root[data-theme="dark"] .docsRoot tbody tr:hover td {background: #243247;}
+:root[data-theme="dark"] .docsRoot .stat {background: #1E293B;}
+:root[data-theme="dark"] .docsRoot .dcard {background: #1E293B;}
+:root[data-theme="dark"] .docsRoot .emptybox {background: #1E293B;}
+:root[data-theme="dark"] .docsRoot .eb-ic {color: #64748B;}
+:root[data-theme="dark"] .docsRoot .nm {background: #1E293B; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .nm button:hover {background: #2A394E;}
+:root[data-theme="dark"] .docsRoot .store-note {background: #243247; color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .ed-title .sep {color: #475569;}
+:root[data-theme="dark"] .docsRoot .ed-saved {color: #34D399; background: #13412C;}
+:root[data-theme="dark"] .docsRoot .card {background: #1E293B;}
+:root[data-theme="dark"] .docsRoot .card-h {border-bottom-color: #334155;}
+:root[data-theme="dark"] .docsRoot .fd-i {background: #1E293B; color: #F1F5F9; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .fd-i::placeholder {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .fd-i:focus {border-color: #60A5FA; box-shadow: 0 0 0 3px rgba(37, 99, 235, .25);}
+:root[data-theme="dark"] .docsRoot .docno-line span {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .pc-l {background: #243247; color: #CBD5E1; border-color: #334155;}
+:root[data-theme="dark"] .docsRoot .pc-l:focus {background: #1E293B; border-color: #60A5FA;}
+:root[data-theme="dark"] .docsRoot .pc-ph {background: #162033; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .pc-ph:hover {background: #1E2A3F; border-color: #60A5FA;}
+:root[data-theme="dark"] .docsRoot .pc.drag .pc-ph {background: #1E3A5F; border-color: #60A5FA;}
+:root[data-theme="dark"] .docsRoot .pc-empty {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .pc-empty .t {color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .pc-empty .s {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .fname {background: #243247;}
+:root[data-theme="dark"] .docsRoot .fname-v {color: #C4B5FD; background: #1E293B; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .ed-pv {border-color: #334155;}
+:root[data-theme="dark"] .docsRoot .pv-note {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .batch-row .rm:hover {background: #401313; color: #FCA5A5;}
+:root[data-theme="dark"] .docsRoot .sh-ph {background: #162033; border-color: #475569; color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .tag.t-a {background: #1E3A5F; color: #93C5FD;}
+:root[data-theme="dark"] .docsRoot .tag.t-b {background: #412C13; color: #FBBF24;}
+:root[data-theme="dark"] .docsRoot .bin2 {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .docsRoot .bin2:hover {background: #243247; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .bin2.on {background: #1E293B; border-color: #93C5FD; box-shadow: 0 0 0 1px #93C5FD inset;}
+:root[data-theme="dark"] .docsRoot .b2-ic {background: #2A394E; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .bin2.a .b2-ic {background: #1E3A5F; color: #93C5FD;}
+:root[data-theme="dark"] .docsRoot .bin2.b .b2-ic {background: #412C13; color: #FBBF24;}
+:root[data-theme="dark"] .docsRoot .bin2.c .b2-ic {background: #243247; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .bin2.d .b2-ic {background: #13412C; color: #34D399;}
+:root[data-theme="dark"] .docsRoot .bin2.on .b2-ic {background: #2563EB; color: #FFFFFF;}
+:root[data-theme="dark"] .docsRoot .b2-s {background: #2A394E; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .bin2:not(.on) .b2-s {background: #1E293B; border-color: #475569; color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .bin2.on .b2-s {background: #2563EB; color: #FFFFFF;}
+:root[data-theme="dark"] .docsRoot .b2-m {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .tools-btn.on {background: #243247; border-color: #475569; color: #F1F5F9;}
+:root[data-theme="dark"] .docsRoot .tools-menu {background: #1E293B; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .tm-h {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .tm-item:hover {background: #2A394E;}
+:root[data-theme="dark"] .docsRoot .tm-ic {background: #2A394E; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .tm-item:hover .tm-ic {background: #334155;}
+:root[data-theme="dark"] .docsRoot .tm-f {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .tsw {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .docsRoot .tsw:hover {background: #243247; border-color: #475569;}
+:root[data-theme="dark"] .docsRoot .tsw.on {background: #1E293B; border-color: #93C5FD; box-shadow: 0 0 0 1px #93C5FD inset;}
+:root[data-theme="dark"] .docsRoot .ts-x {background: #2A394E; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .ts-x:active {background: #334155;}
+:root[data-theme="dark"] .docsRoot .tm-item:active {background: #2A394E;}
+:root[data-theme="dark"] .docsRoot .tm-go {color: #94A3B8;}

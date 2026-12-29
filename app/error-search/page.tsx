@@ -557,18 +557,18 @@ function ErrorSearchInner() {
       <TabBar active="errorsearch" />
       {sheet === 'filter' && (
         <Sheet title="검색 조건" onClose={() => setSheet(null)}>
-          <div className="pgroup">
+          <div className="pgroup pgroup-maker">
             <div className="pgl">제조사 {cat && <span>에러집 {Object.keys(cat).length}개사</span>}</div>
             <div className="schips">
               {makerOrder.map((m) => (
                 <button key={m} type="button" className={`schip${maker === m ? ' on' : ''}`} onClick={() => pickMaker(m)}>
-                  {m}{cat && <span className="cnt">{hasBook(m) ? cat[m].total.toLocaleString() : '기록만'}</span>}
+                  {m}{cat && <span className={`cnt${hasBook(m) ? '' : ' raw'}`}>{hasBook(m) ? cat[m].total.toLocaleString() : '기록만'}</span>}
                 </button>
               ))}
             </div>
           </div>
           {cat?.[maker] && (
-            <div className="pgroup">
+            <div className="pgroup pgroup-model">
               <div className="pgl">모델 <span>모르면 전체</span></div>
               <div className="schips">
                 <button type="button" className={`schip${!model ? ' on' : ''}`} onClick={() => setModel('')}>전체<span className="cnt">{cat[maker].total}</span></button>

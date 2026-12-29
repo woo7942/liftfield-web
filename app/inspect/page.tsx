@@ -1449,7 +1449,7 @@ function InspectPageInner() {
                 disabled={overviewLoading}
                 aria-label="검사 예정 목록 새로고침"
                 style={{
-                  height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: '#1F3245',
+                  height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: 'var(--lf-insp-accent-fg)',
                   fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', flexShrink: 0,
                   cursor: overviewLoading ? 'default' : 'pointer', opacity: overviewLoading ? 0.65 : 1,
                 }}

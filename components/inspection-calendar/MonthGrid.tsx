@@ -15,10 +15,10 @@ import { useBackClose } from '@/lib/useBackClose';
 // 유형 4종 색 — 점검(블루) / 검사(퍼플) / 공사(앰버) / 기타(그레이).
 // 점검과 검사가 예전엔 둘 다 네이비(#2B4257 · #1F3245)로 거의 같아 보여서 확실히 다른 색으로 분리(2026-12-28).
 export const KIND: Record<string, { label: string; color: string; soft: string }> = {
-  inspection: { label: '점검', color: '#1F5C99', soft: '#E1ECF8' },
-  exam: { label: '검사', color: '#7C3AED', soft: '#EFE7FD' },
-  work: { label: '공사', color: '#D97706', soft: '#FEF0DC' },
-  etc: { label: '기타', color: '#64748B', soft: '#F1F5F9' },
+  inspection: { label: '점검', color: 'var(--insp-k-insp)', soft: 'var(--insp-k-insp-soft)' },
+  exam: { label: '검사', color: 'var(--insp-k-exam)', soft: 'var(--insp-k-exam-soft)' },
+  work: { label: '공사', color: 'var(--insp-k-work)', soft: 'var(--insp-k-work-soft)' },
+  etc: { label: '기타', color: 'var(--insp-k-etc)', soft: 'var(--insp-k-etc-soft)' },
 };
 export const kindStyle = (k: string) => KIND[k] || KIND.inspection;
 export const KIND_ORDER = ['inspection', 'exam', 'work', 'etc'];
@@ -136,7 +136,7 @@ export default function MonthGrid({
         {/* 구분 범례 — 점검(블루) · 검사(퍼플) · 공사(앰버) · 기타(그레이) */}
         <div className="insp-legend" aria-label="일정 유형 색상 범례" style={{
           display: 'flex', alignItems: 'center', gap: '4px 12px', flexWrap: 'wrap', padding: '9px 14px',
-          borderBottom: `1px solid ${NV.border}`, background: '#FAFBFD', fontSize: 11.5, fontWeight: 700, color: NV.inkSoft,
+          borderBottom: `1px solid ${NV.border}`, background: NV.surface2, fontSize: 11.5, fontWeight: 700, color: NV.inkSoft,
         }}>
           <span style={{ fontWeight: 800, color: NV.faint }}>구분</span>
           {KIND_ORDER.map((k) => (
@@ -180,7 +180,7 @@ export default function MonthGrid({
                       minHeight: wide ? 96 + rowLane * LANE_H : 60,
                       padding: wide ? '6px 6px 4px' : '6px 2px',
                       borderRight: di < 6 ? `1px solid ${NV.bg}` : 'none',
-                      background: isPicked ? `${NV.accent}0d` : !inMonth ? '#fbfcfd' : (h?.kind === 'public' || dow === 0) ? '#FFFAFA' : '#fff',
+                      background: isPicked ? NV.accentTint : !inMonth ? NV.offDay : (h?.kind === 'public' || dow === 0) ? NV.redDay : NV.surface,
                       cursor: 'pointer', transition: 'background .12s',
                     }}
                   >
@@ -189,8 +189,8 @@ export default function MonthGrid({
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         minWidth: 21, height: 21, borderRadius: 999, padding: '0 4px', flexShrink: 0,
                         fontSize: 12, fontWeight: isToday ? 800 : 700,
-                        background: isToday ? NV.accent : 'transparent',
-                        color: isToday ? '#fff' : !inMonth ? '#c8ccd3' : red ? NV.danger : dow === 6 ? NV.accent : NV.inkSoft,
+                        background: isToday ? NV.accentFill : 'transparent',
+                        color: isToday ? NV.onAccent : !inMonth ? NV.offDayText : red ? NV.danger : dow === 6 ? NV.accent : NV.inkSoft,
                       }}>{d}</span>
                       {wide && h && (
                         <span title={h.name} style={{
@@ -267,7 +267,7 @@ export default function MonthGrid({
                 aria-label={`이 주에 숨은 일정 ${hiddenCount}건 더 보기`}
                 style={{
                   position: 'absolute', right: 4, bottom: 4, minWidth: 44, height: 22, padding: '0 6px',
-                  fontSize: 11, fontWeight: 800, color: NV.accent, background: '#fff',
+                  fontSize: 11, fontWeight: 800, color: NV.accent, background: NV.surface,
                   border: `1px solid ${NV.line}`, borderRadius: 6, cursor: 'pointer', lineHeight: 1,
                 }}
               >
@@ -286,13 +286,13 @@ export default function MonthGrid({
           {hol && (
             <span style={{
               fontSize: 11.5, fontWeight: 700, padding: '2px 7px', borderRadius: 5,
-              background: hol.kind === 'public' ? '#FEE2E2' : '#F1F5F9',
+              background: hol.kind === 'public' ? NV.holidayBg : NV.chipSoft,
               color: hol.kind === 'public' ? NV.danger : NV.inkSoft,
             }}>{hol.name}</span>
           )}
           <button onClick={() => onQuickAdd(selDay)} style={{
             marginLeft: 'auto', minHeight: 44, padding: '0 12px', borderRadius: 10,
-            border: `1px solid ${NV.border}`, background: '#fff', color: NV.accent,
+            border: `1px solid ${NV.border}`, background: NV.surface, color: NV.accent,
             fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
           }}>+ 이 날 일정</button>
         </div>

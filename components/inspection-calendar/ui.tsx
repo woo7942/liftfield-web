@@ -30,7 +30,7 @@ export function Tabs<T extends string>({ items, value, onChange }: {
         return (
           <button key={k} type="button" role="tab" aria-selected={on} onClick={() => onChange(k as T)} style={{
             minWidth: 44, height: 44, padding: '0 14px', borderRadius: 10, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
-            background: on ? '#fff' : 'transparent', color: on ? NV.ink : NV.muted,
+            background: on ? NV.surface : 'transparent', color: on ? NV.ink : NV.tabInactive,
             fontWeight: on ? 800 : 700, fontSize: 13.5, boxShadow: on ? '0 1px 3px rgba(15,23,42,.1)' : 'none',
           }}>{label}</button>
         );
@@ -105,7 +105,7 @@ export function useToast() {
   const node = msg ? (
     <div style={{
       position: 'fixed', left: '50%', bottom: 92, transform: 'translateX(-50%)', zIndex: 400,
-      background: NV.deep, color: '#fff', fontSize: 13, fontWeight: 600, padding: '10px 16px',
+      background: NV.accentFill, color: NV.onAccent, fontSize: 13, fontWeight: 600, padding: '10px 16px',
       borderRadius: 10, boxShadow: '0 10px 28px -8px rgba(0,0,0,.4)',
       maxWidth: 'min(520px, 88vw)', lineHeight: 1.5, whiteSpace: 'normal',
     }}>{msg}</div>
@@ -117,7 +117,7 @@ export function useToast() {
 /** 입력 필드 공통 스타일 — 터치 타깃 44px */
 export const field: React.CSSProperties = {
   width: '100%', height: 44, borderRadius: 10, border: `1px solid ${NV.border}`,
-  padding: '0 12px', fontSize: 14, color: NV.ink, background: '#fff',
+  padding: '0 12px', fontSize: 14, color: NV.ink, background: NV.surface,
   outline: 'none', boxSizing: 'border-box',
 };
 

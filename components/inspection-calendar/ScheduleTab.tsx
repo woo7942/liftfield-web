@@ -412,10 +412,10 @@ export default function ScheduleTab(props: {
       {/* 오늘 일정 알림 */}
       {!loading && todayOcc.length > 0 && <TodayBar occ={todayOcc} onOpen={openEdit} />}
       {needSql && (
-        <div style={{ padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: '#fffbeb', border: '1px solid #fde68a', fontSize: 12.5, color: '#92400e', lineHeight: 1.65 }}>
+        <div style={{ padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: NV.warnBg, border: `1px solid ${NV.warnBorder}`, fontSize: 12.5, color: NV.warnText, lineHeight: 1.65 }}>
           <b>일정 저장소 설정이 필요해요.</b>
           <div style={{ marginTop: 3 }}>{loadErr || 'Supabase SQL Editor에서 supabase/schedule_events.sql을 실행해 주세요.'}</div>
-          <div style={{ marginTop: 6, color: '#a16207' }}>SQL Editor → supabase/schedule_events.sql 전체 붙여넣기 → RUN → 새로고침</div>
+          <div style={{ marginTop: 6, color: NV.warnText }}>SQL Editor → supabase/schedule_events.sql 전체 붙여넣기 → RUN → 새로고침</div>
         </div>
       )}
 
@@ -430,7 +430,7 @@ export default function ScheduleTab(props: {
           <button
             type="button"
             onClick={() => { setCal({ y: now.getFullYear(), m: now.getMonth() + 1 }); setPicked([]); }}
-            style={{ marginLeft: 2, minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1px solid ${NV.border}`, background: '#fff', color: NV.inkSoft, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}
+            style={{ marginLeft: 2, minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1px solid ${NV.border}`, background: NV.surface, color: NV.inkSoft, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}
           >오늘</button>
         </div>
 
@@ -449,7 +449,7 @@ export default function ScheduleTab(props: {
             onClick={() => openNew(picked.length ? picked : undefined)}
             style={{
               minHeight: 44, height: 44, padding: '0 14px', borderRadius: 10, border: 'none',
-              background: NV.accent, color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer',
+              background: NV.accentFill, color: NV.onAccent, fontSize: 13, fontWeight: 800, cursor: 'pointer',
               display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0,
             }}
           >
@@ -536,20 +536,20 @@ export default function ScheduleTab(props: {
 // ── 오늘 일정 알림 (앱 안에서만) ──
 function TodayBar({ occ, onOpen }: { occ: any[]; onOpen: (ev: any) => void }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: '#FFF9F0', border: '1px solid #FDE3BE' }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: NV.warnBg, border: `1px solid ${NV.warnBorder}` }}>
       <span style={{
-        width: 22, height: 22, borderRadius: 7, background: NV.warn, color: '#fff', flexShrink: 0,
+        width: 22, height: 22, borderRadius: 7, background: NV.warnBadge, color: NV.onWarn, flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 900, marginTop: 1,
       }}>오</span>
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 800, color: '#B45309', marginBottom: 6 }}>오늘 일정 {occ.length}건</div>
+        <div style={{ fontSize: 12.5, fontWeight: 800, color: NV.warnText, marginBottom: 6 }}>오늘 일정 {occ.length}건</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {occ.map((o) => {
             const k = kindStyle(o.ev.kind);
             return (
               <button key={o.key} type="button" onClick={() => onOpen(o.ev)} style={{
                 display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 44, maxWidth: '100%', padding: '0 10px', borderRadius: 9,
-                border: `1px solid ${NV.border}`, background: '#fff', color: NV.ink, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                border: `1px solid ${NV.border}`, background: NV.surface, color: NV.ink, fontSize: 12, fontWeight: 700, cursor: 'pointer',
                 whiteSpace: 'nowrap', overflow: 'hidden',
               }}>
                 <span style={{ width: 6, height: 6, borderRadius: 2, background: k.color, flexShrink: 0 }} />

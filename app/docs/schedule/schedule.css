@@ -351,3 +351,46 @@
   .scRoot .sc-co-b {grid-template-columns: 1fr;}
   .scRoot .sc-co-fg {grid-column: 1; grid-row: auto; grid-template-columns: 1fr;}
 }
+
+/* ============================================================================
+   [12단계 · 2026-12-29] 다크모드 — 승강기 점검 일정 (/docs/schedule) 화면부
+   A4 안내문(.sc-page)·미리보기 종이(.sc-pvwrap)는 인쇄물이라 흰 종이 유지.
+   ============================================================================ */
+:root[data-theme="dark"] .scRoot {--warn-soft: #412C13;}
+:root[data-theme="dark"] .scRoot .sc-logo-slot {border-color: #475569; background: repeating-linear-gradient(135deg, #162033 0 8px, #1B2739 8px 16px);}
+:root[data-theme="dark"] .scRoot .sc-logo-slot.has {background: #FFFFFF;}
+:root[data-theme="dark"] .scRoot .sc-logo-slot .ph {color: #94A3B8;}
+:root[data-theme="dark"] .scRoot .sc-logo-slot .ph b {color: #CBD5E1;}
+:root[data-theme="dark"] .scRoot .sc-logo-slot .ph em {color: #94A3B8;}
+:root[data-theme="dark"] .scRoot .sc-costrip {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .scRoot .sc-costrip:hover {border-color: #475569;}
+:root[data-theme="dark"] .scRoot .sc-costrip .nl {color: #94A3B8; border-color: #475569;}
+:root[data-theme="dark"] .scRoot .sc-stats > div {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .scRoot .sc-list {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .scRoot .sc-row {border-top-color: #334155;}
+:root[data-theme="dark"] .scRoot .sc-row:hover {background: #243247;}
+:root[data-theme="dark"] .scRoot .sc-time i {color: #64748B;}
+:root[data-theme="dark"] .scRoot .kd.regular, :root[data-theme="dark"] .scRoot .kd.precise {background: #1E3A5F; color: #93C5FD;}
+:root[data-theme="dark"] .scRoot .kd.repair, :root[data-theme="dark"] .scRoot .kd.parts {background: #412C13; color: #FBBF24;}
+:root[data-theme="dark"] .scRoot .sc-st {background: #2A394E; color: #CBD5E1;}
+:root[data-theme="dark"] .scRoot .sc-st.today {background: #2563EB; color: #FFFFFF;}
+:root[data-theme="dark"] .scRoot .sc-st.done {background: none; color: #94A3B8;}
+:root[data-theme="dark"] .scRoot .sc-auto i {background: #64748B;}
+:root[data-theme="dark"] .scRoot .sc-auto.on i {background: #34D399; box-shadow: 0 0 0 3px rgba(52, 211, 153, .18);}
+:root[data-theme="dark"] .scRoot .fd-i.err {border-color: #7F3B3B; background: #2E1717;}
+:root[data-theme="dark"] .scRoot .sc-kind {background: #1E293B; border-color: #334155;}
+:root[data-theme="dark"] .scRoot .sc-kind:hover {border-color: #475569;}
+:root[data-theme="dark"] .scRoot .sc-kind.on {border-color: #93C5FD; box-shadow: 0 0 0 1px #93C5FD inset;}
+:root[data-theme="dark"] .scRoot .sc-arrow {color: #94A3B8;}
+:root[data-theme="dark"] .scRoot .sc-dur.err {background: #401313; color: #FCA5A5;}
+:root[data-theme="dark"] .scRoot .sc-chips button {background: #1E293B; border-color: #334155; color: #CBD5E1;}
+:root[data-theme="dark"] .scRoot .sc-chips button:hover {border-color: #475569;}
+:root[data-theme="dark"] .scRoot .sc-chips button.on {background: #2563EB; border-color: #2563EB; color: #FFFFFF;}
+:root[data-theme="dark"] .scRoot .sc-chips button.on em {color: #DBEAFE;}
+:root[data-theme="dark"] .scRoot .sc-err {color: #F87171;}
+:root[data-theme="dark"] .scRoot .sc-bulk {background: #243247;}
+:root[data-theme="dark"] .scRoot .sc-ur .rm:hover {background: #401313; color: #FCA5A5;}
+:root[data-theme="dark"] .scRoot .sc-fname {background: #243247;}
+:root[data-theme="dark"] .scRoot .sc-fname code {color: #93C5FD; background: #1E293B; border-color: #475569;}
+:root[data-theme="dark"] .scRoot .sc-seal-pv {border-color: #475569; background: #1E293B;}
+:root[data-theme="dark"] .scRoot .sc-seal-hint {color: #94A3B8;}

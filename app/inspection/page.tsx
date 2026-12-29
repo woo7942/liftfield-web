@@ -501,13 +501,16 @@ export default function InspectionPage() {
           doneCount += units.filter(u => u.completed).length;
         });
 
-        let color: string = NV.line; // 미점검 #99A4AE
+        let color: string = NV.line; // 미점검
+        let fg = 'var(--insp-pill-fg-line)';
         let badge = '';
         if (total > 0 && doneCount === total) {
-          color = NV.ok;           // 전체완료 #059669
+          color = NV.ok;           // 전체완료
+          fg = 'var(--insp-pill-fg-ok)';
           badge = '✅ ';
         } else if (doneCount > 0) {
-          color = NV.warn;         // 일부완료 #D97706
+          color = NV.warn;         // 일부완료
+          fg = 'var(--insp-pill-fg-warn)';
           badge = `${doneCount}/${total} `;
         }
 
@@ -523,7 +526,7 @@ export default function InspectionPage() {
         el.style.flexDirection = 'column';
         el.style.alignItems = 'center';
         const pill = document.createElement('div');
-        pill.style.cssText = `background:${color};color:#fff;font-size:11px;font-weight:700;padding:4px 9px;border-radius:9999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;gap:4px;`;
+        pill.style.cssText = `background:${color};color:${fg};font-size:11px;font-weight:700;padding:4px 9px;border-radius:9999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;gap:4px;`;
         pill.appendChild(document.createTextNode(`${badge}${label}`));
         if (group.length > 1) {
           pill.appendChild(document.createTextNode(' '));
@@ -967,7 +970,7 @@ export default function InspectionPage() {
                           <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: NV.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.name}</span>
                           <span style={{ display: 'block', fontSize: 11, color: NV.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.address}</span>
                         </span>
-                        <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `${badgeColor}15`, color: badgeColor }}>
+                        <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `color-mix(in srgb, ${badgeColor} 8%, transparent)`, color: badgeColor }}>
                           {done}/{total}
                         </span>
                       </button>
@@ -991,12 +994,12 @@ export default function InspectionPage() {
 
         {/* 좌표가 없어 지도에 찍히지 않는 현장 — 여기서 바로 점검 처리 */}
         {noCoordSites.length > 0 && (
-          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 14, padding: '14px 16px' }}>
+          <div style={{ background: NV.warnBg, border: `1px solid ${NV.warnBorder}`, borderRadius: 14, padding: '14px 16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 13, fontWeight: 800, color: '#92400e' }}>
+              <span style={{ fontSize: 13, fontWeight: 800, color: NV.warnText }}>
                 지도에 표시되지 않는 현장 {noCoordSites.length}곳
               </span>
-              <span style={{ fontSize: 11.5, color: '#a16207' }}>
+              <span style={{ fontSize: 11.5, color: NV.warnText }}>
                 주소는 있는데 위도·경도가 없어 마커가 안 찍혀요. 아래에서 바로 점검 처리할 수 있어요.
               </span>
             </div>
@@ -1013,7 +1016,7 @@ export default function InspectionPage() {
                     onClick={() => goToSite(site)}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '0 12px',
-                      borderRadius: 10, border: `1px solid ${color}88`, background: '#fff', cursor: 'pointer',
+                      borderRadius: 10, border: `1px solid ${NV.border}`, background: NV.surface, cursor: 'pointer',
                       fontSize: 12.5, fontWeight: 700, color: NV.ink,
                     }}
                   >
@@ -1058,7 +1061,7 @@ export default function InspectionPage() {
                       <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: NV.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.name}</span>
                       <span style={{ display: 'block', fontSize: 12, color: NV.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.address}</span>
                     </span>
-                    <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `${badgeColor}15`, color: badgeColor }}>
+                    <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 800, padding: '4px 8px', borderRadius: 9999, background: `color-mix(in srgb, ${badgeColor} 8%, transparent)`, color: badgeColor }}>
                       {done}/{total}
                     </span>
                   </button>
@@ -1086,10 +1089,10 @@ export default function InspectionPage() {
                   <span style={{ background: NV.soft, color: NV.deep, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>{selectedSite.team}</span>
                 )}
                 {selectedSite.elevatorCount > 0 && (
-                  <span style={{ background: '#F1F5F9', color: NV.inkSoft, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>🛗 {selectedSite.elevatorCount}호기</span>
+                  <span style={{ background: NV.chipSoft, color: NV.inkSoft, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>🛗 {selectedSite.elevatorCount}호기</span>
                 )}
                 {selectedSite.managerName && (
-                  <span style={{ background: '#F1F5F9', color: NV.inkSoft, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>👤 {selectedSite.managerName}</span>
+                  <span style={{ background: NV.chipSoft, color: NV.inkSoft, padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>👤 {selectedSite.managerName}</span>
                 )}
               </div>
 
@@ -1205,7 +1208,7 @@ export default function InspectionPage() {
       {toast && (
         <div style={{
           position: 'fixed', left: '50%', bottom: 92, transform: 'translateX(-50%)', zIndex: 400,
-          background: NV.deep, color: '#fff', fontSize: 13, fontWeight: 700, padding: '11px 18px',
+          background: NV.accentFill, color: NV.onAccent, fontSize: 13, fontWeight: 700, padding: '11px 18px',
           borderRadius: 10, boxShadow: '0 10px 28px -8px rgba(0,0,0,.4)', maxWidth: '86vw', lineHeight: 1.5,
         }}>{toast}</div>
       )}
