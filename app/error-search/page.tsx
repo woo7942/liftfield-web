@@ -2,7 +2,9 @@
 
 /**
  * app/error-search/page.tsx — 에러검색 (에러집 + 과거 처리기록 비율 한 화면 · 2차 개편)
- *  - 슬레이트 네이비 리뉴얼(.lf-err, app/globals.css) — 코드 입력 1칸 · 필터 2칩(시트) · 자주 나는 에러 · 먼저 확인 카드 · 코드 카드
+ *  - 슬레이트 네이비 리뉴얼(.lf-err, app/globals.css) — 코드 입력 1칸 · 통합 필터 알약(시트) · 자주 나는 에러 · 먼저 확인 카드 · 코드 카드
+ *  - 14단계 리디자인(2026-12-29, 시안 work/ui-audit/error-search-redesign) — 검색 조건 시트(에러집 보유 4개사 카드 · 기종 배지 · 기록만 접기),
+ *    최근 검색 1줄 가로 스크롤 + 지우기, 자주 나는 에러 1열 리스트, 원인/처리 라벨 배지·중립 비고 박스·5px 비율 막대
  *  - 과거 고장기록은 항상 전 회사 공유(fetchCodedFaults(_, 'all'))로 불러와 % 비율만 보여줌
  *    (원문 사례·재발 호기·회사 구분·건수는 화면에 표시하지 않음 → faultAnalysis.ts 의 반환 필드는 그대로 유지)
  *  - 에러코드를 여러 개 한 번에 입력 (스페이스·쉼표·엔터로 구분)
@@ -39,7 +41,21 @@ const PICK_MAKERS = MAKERS.filter((m) => !MAKER_MERGE[m]);
 const mergeMaker = (m?: string | null) => { const n = normalizeMaker(m); return MAKER_MERGE[n] || n; };
 
 const LS_KEY = 'lf.errsearch.v2';
-const TOP_LIMIT = 8;
+const TOP_LIMIT = 4;   // 1열 리스트 — 4개 보이고 '나머지 N개 더 보기'
+// 에러집 보유 제조사 카드 순서 (시안: 티케이 · 현대 · 오티스 · 삼일엘텍)
+const MAKER_PREF: Record<string, number> = { '티케이': 0, '현대': 1, '오티스': 2, '삼일엘텍': 3 };
+// 기종 표기 → [짧은 이름, 배지, 넓은 칸 여부]  (예: 'WBVF (Ver 0.2)' → WBVF [Ver 0.2], 'DS4 (DI180~420)' → DS4 [180~420])
+const modelParts = (model: string): { name: string; badge: string; wide: boolean } => {
+  const m = model || '';
+  if (/^SICON-/i.test(m)) return { name: 'SICON', badge: '2001~3000KCi', wide: true };
+  const p = /^(.+?)\s*\((.+)\)$/.exec(m);
+  if (p) {
+    const name = p[1].trim();
+    const badge = p[2].trim().replace(/^DI\s*/i, '');
+    return { name, badge, wide: m.length >= 16 || name.length >= 14 };
+  }
+  return { name: m, badge: '', wide: m.length >= 16 };
+};
 const modelKey = (m?: string | null) => (m || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const sameModel = (a?: string | null, b?: string | null) => { const x = modelKey(a), y = modelKey(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
 // 코드 입력으로 볼지: '에러/코드/번/발생' 같은 말을 빼고 남은 게 숫자·영문·구분자뿐이면 코드
@@ -190,6 +206,7 @@ function ErrorSearchInner() {
   const [topBook, setTopBook] = useState<Record<string, BookRow>>({});
   const [allTop, setAllTop] = useState(false);
   const [sheet, setSheet] = useState<'filter' | null>(null);
+  const [recOpen, setRecOpen] = useState(false);   // 시트 '기타 · 현장 기록 전용' 펼침
 
   // 로그인 · 기록 · 카탈로그
   useEffect(() => {
@@ -300,7 +317,9 @@ function ErrorSearchInner() {
     setCodes((p) => Array.from(new Set([...p, ...add]))); setText('');
   };
   const removeCode = (c: string) => setCodes((p) => p.filter((x) => x !== c));
-  const pickMaker = (m: string) => { setMaker(m); setModel(''); };
+  const pickMaker = (m: string) => { setMaker(m); setModel(''); if (!cat?.[m]) setRecOpen(true); };
+  const clearRecent = () => { setRecent([]); saveLS({ recent: [] }); };
+  const openSheet = () => { if (maker && cat && !cat[maker]) setRecOpen(true); setSheet('filter'); };
 
   const levelText = (lv: number) => lv === 1 ? `${maker} ${model}` : lv === 2 ? `${maker} 전체 모델` : '전체 제조사';
 
@@ -406,7 +425,13 @@ function ErrorSearchInner() {
   }, [topKey, maker, model, codes.length]);
 
   const hasBook = (m: string) => !!cat?.[m];
-  const makerOrder = useMemo(() => [...PICK_MAKERS].sort((a, b) => Number(hasBook(b)) - Number(hasBook(a))), [cat]);
+  // 에러집 보유 제조사 (시안 순서: 티케이 · 현대 · 오티스 · 삼일엘텍 · 그 밖에 자료가 생긴 제조사는 건수순)
+  const bookMakers = useMemo(() => PICK_MAKERS.filter((m) => hasBook(m)).sort((a, b) => {
+    const pa = MAKER_PREF[a] ?? 99, pb = MAKER_PREF[b] ?? 99;
+    return pa - pb || (cat?.[b]?.total || 0) - (cat?.[a]?.total || 0);
+  }), [cat]);
+  // 현장 기록 전용 (에러집 없음 — 시트에서 기본 접힘)
+  const recordMakers = useMemo(() => PICK_MAKERS.filter((m) => !hasBook(m)), [cat]);
 
   const eyebrow = `${maker || '제조사'}${model ? ` ${model}` : ''}`;
 
@@ -443,17 +468,30 @@ function ErrorSearchInner() {
               </button>
             )}
           </div>
-          <div className="pills">
-            <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v ko">{maker || '제조사'}</span><span className="car">▼</span></button>
-            <button type="button" className="pill" aria-haspopup="dialog" onClick={() => setSheet('filter')}><span className="v">{model || '모델 전체'}</span><span className="car">▼</span></button>
-          </div>
+          <button type="button" className="filterpill" aria-haspopup="dialog" aria-label="제조사·기종 선택" onClick={openSheet}>
+            <span className="fp-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg></span>
+            <span className="fp-val">
+              <span className="fp-maker">{maker || '제조사'}</span>
+              <span className="fp-dot" aria-hidden>·</span>
+              {model ? <span className="fp-model" title={model}>{model}</span> : <span className="fp-model ko">모델 전체</span>}
+            </span>
+            <span className="fp-act">변경 <span className="car" aria-hidden>▾</span></span>
+          </button>
           {!recs ? <p className="meta">과거 처리기록 불러오는 중...</p> : null}
           {!codes.length && !text && recent.length > 0 && (
             <div className="recent">
               <span className="rl-t">최근</span>
-              {recent.map((r) => (
-                <button key={r} type="button" className="rchip" onClick={() => { setCodes(r.split(',')); setText(''); }}>{r.replace(/,/g, ' + ')}</button>
-              ))}
+              <div className="recent-scroll">
+                {recent.map((r) => {
+                  const label = r.replace(/,/g, ' + ');
+                  return (
+                    <button key={r} type="button" className="rchip" title={label} onClick={() => { setCodes(r.split(',')); setText(''); }}>
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button type="button" className="rclear" onClick={clearRecent}>지우기</button>
             </div>
           )}
         </section>
@@ -494,12 +532,18 @@ function ErrorSearchInner() {
                       const b = topBook[c.code] || variants(c.code).map((v) => topBook[v]).find(Boolean);
                       const title = (b ? splitTitle(b.title)[0] : '') || c.topCause || '원인 미기재';
                       const why = c.topCause && c.topCause !== title ? c.topCause : '';
+                      const rate = pct(c.count, topCodes.total);
                       return (
                         <button key={c.code} type="button" className={`trow${i >= TOP_LIMIT && !allTop ? ' extra' : ''}`} onClick={() => addCodes(c.code)}>
-                          <span className="code">{c.code}</span>
-                          <span className="ttl">{title}</span>
-                          {why && <span className="why">{why}</span>}
-                          <span className="cnt">{pct(c.count, topCodes.total)}%</span>
+                          <span className="code-badge">{c.code}</span>
+                          <span className="tmain">
+                            <span className="ttl">{title}</span>
+                            {why ? <span className="why">주 원인 · {why}</span> : null}
+                          </span>
+                          <span className="trate">
+                            <span className="pct">{rate}%</span>
+                            <span className="meter" aria-hidden><i style={{ width: `${rate}%` }} /></span>
+                          </span>
                         </button>
                       );
                     })}
@@ -507,7 +551,7 @@ function ErrorSearchInner() {
                   {topCodes.list.length > TOP_LIMIT && (
                     <button type="button" className="morebtn" aria-expanded={allTop} onClick={() => setAllTop((v) => !v)}>
                       <span>{allTop ? '접기' : `나머지 ${topCodes.list.length - TOP_LIMIT}개 더 보기`}</span>
-                      <span className="car" aria-hidden>▼</span>
+                      <span className="car" aria-hidden>▾</span>
                     </button>
                   )}
                 </>
@@ -557,32 +601,62 @@ function ErrorSearchInner() {
       <TabBar active="errorsearch" />
       {sheet === 'filter' && (
         <Sheet title="검색 조건" onClose={() => setSheet(null)}>
-          <div className="pgroup pgroup-maker">
-            <div className="pgl">제조사 {cat && <span>에러집 {Object.keys(cat).length}개사</span>}</div>
-            <div className="schips">
-              {makerOrder.map((m) => (
-                <button key={m} type="button" className={`schip${maker === m ? ' on' : ''}`} onClick={() => pickMaker(m)}>
-                  {m}{cat && <span className={`cnt${hasBook(m) ? '' : ' raw'}`}>{hasBook(m) ? cat[m].total.toLocaleString() : '기록만'}</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-          {cat?.[maker] && (
-            <div className="pgroup pgroup-model">
-              <div className="pgl">모델 <span>모르면 전체</span></div>
-              <div className="schips">
-                <button type="button" className={`schip${!model ? ' on' : ''}`} onClick={() => setModel('')}>전체<span className="cnt">{cat[maker].total}</span></button>
-                {cat[maker].models.map((x) => (
-                  <button key={x.model || '공통'} type="button" className={`schip${model === x.model ? ' on' : ''}`} onClick={() => setModel(x.model)}>
-                    {x.model ? <span className="mono">{x.model}</span> : '전체'}<span className="cnt">{x.cnt}</span>
-                  </button>
-                ))}
+          {!cat ? <p className="msg">에러집 목록을 불러오는 중...</p> : (
+            <>
+              <div className="pgroup pgroup-maker">
+                <div className="pgl">에러집 보유<span className="pbadge">{bookMakers.length}개사</span></div>
+                <div className="mgrid">
+                  {bookMakers.map((m) => (
+                    <button key={m} type="button" className={`mcard${maker === m ? ' on' : ''}`} aria-pressed={maker === m} onClick={() => pickMaker(m)}>
+                      <span className="mc-name">{m}</span>
+                      <span className="mc-cnt">{cat[m].total.toLocaleString()}</span>
+                      <span className="mc-sub">기종 {cat[m].models.length}개</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+              {cat[maker] ? (
+                <div className="pgroup pgroup-model">
+                  <div className="pgl">기종
+                    <button type="button" className={`mdall${!model ? ' on' : ''}`} aria-pressed={!model} onClick={() => setModel('')}>전체 <span className="n">{cat[maker].total.toLocaleString()}</span></button>
+                  </div>
+                  <div className="mdgrid">
+                    {cat[maker].models.map((x) => {
+                      const mp = modelParts(x.model || '');
+                      const label = x.model || '공통';
+                      return (
+                        <button key={label} type="button" className={`mdchip${mp.wide ? ' wide' : ''}${model === x.model ? ' on' : ''}`} aria-pressed={model === x.model} title={label} onClick={() => setModel(x.model)}>
+                          <span className="md-name">{mp.name || label}</span>
+                          {mp.badge ? <span className="md-badge">{mp.badge}</span> : null}
+                          <span className="md-cnt">{x.cnt.toLocaleString()}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="pgroup pgroup-model">
+                  <div className="pgl">기종</div>
+                  <p className="recnote">{maker || '이 제조사'}은(는) 에러집이 없어 기종을 고를 수 없어요. 과거 현장 기록만 검색돼요.</p>
+                </div>
+              )}
+              <div className="recbox">
+                <button type="button" className="rectoggle" aria-expanded={recOpen} onClick={() => setRecOpen((v) => !v)}>
+                  <b>기타 · 현장 기록 전용</b><span className="rsub">{recordMakers.length}개사</span>
+                  <span className="ract">{recOpen ? '접기' : '기록만 보기'} <span className="car" aria-hidden>▾</span></span>
+                </button>
+                <div className="recchips" hidden={!recOpen}>
+                  {recordMakers.map((m) => (
+                    <button key={m} type="button" className={`rchip2${maker === m ? ' on' : ''}`} aria-pressed={maker === m} onClick={() => pickMaker(m)}>{m}</button>
+                  ))}
+                </div>
+                {maker && !hasBook(maker) && <p className="recnote">{maker}은(는) 현장 기록 전용 제조사예요. 에러집 매뉴얼 없이 과거 기록만 검색돼요.</p>}
+              </div>
+              <div className="pnote">
+                에러코드별 매뉴얼과 과거 처리기록의 원인·처리 비율을 보여줘요.
+              </div>
+            </>
           )}
-          <div className="pnote">
-            에러코드별 매뉴얼과 과거 처리기록의 원인·처리 비율을 보여줘요.
-          </div>
         </Sheet>
       )}
     </div>
@@ -749,15 +823,25 @@ function CodeCard({ code, manual, pick0, fallback, a, maker, model, bookLoading,
           {/* 매뉴얼 */}
           <div className="sect manual">
             <div className="sect-t">매뉴얼<span className="sub">{m?.model || '공통'} · 제조사 매뉴얼</span></div>
-            {bookLoading ? <p className="txt">불러오는 중...</p>
-              : !hasBookMaker ? <p className="txt">이 제조사 에러집은 아직 등록 전이에요.</p>
-              : !m ? <p className="txt">에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.</p>
+            {bookLoading ? <p className="miss">불러오는 중...</p>
+              : !hasBookMaker ? <p className="miss">이 제조사 에러집은 아직 등록 전이에요.</p>
+              : !m ? <p className="miss">에러집에 없는 코드예요. 표기(예: 0035 / 35)를 확인해 보세요.</p>
               : (
                 <>
                   {fallback && <p className="fb">{model} 자료가 없어 같은 제조사 다른 모델 기준이에요.</p>}
-                  {cause.map((t, i) => <p key={'c' + i} className="txt"><b>원인</b>{t}</p>)}
-                  {action.map((t, i) => <p key={'a' + i} className="txt"><b>처리</b>{t}</p>)}
-                  {!cause.length && !action.length && <p className="txt">원인·처리 내용이 없는 코드예요.</p>}
+                  {cause.length > 0 && (
+                    <div className="mblock">
+                      <span className="mlabel">원인</span>
+                      {cause.map((t, i) => <p key={'c' + i}>{t}</p>)}
+                    </div>
+                  )}
+                  {action.length > 0 && (
+                    <div className="mblock">
+                      <span className="mlabel">처리</span>
+                      {action.map((t, i) => <p key={'a' + i}>{t}</p>)}
+                    </div>
+                  )}
+                  {!cause.length && !action.length && <p className="miss">원인·처리 내용이 없는 코드예요.</p>}
                   {m.note && <div className="note">비고 · {m.note}</div>}
                 </>
               )}
