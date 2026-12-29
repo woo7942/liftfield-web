@@ -25,7 +25,15 @@ type Part = {
   run?: string; cycle?: string; func?: string; law?: string;
   risk?: string[]; check?: string[]; repl?: string[]; case?: string[];
   fit?: string[]; pn?: string[];
+  aliases?: string[];
+  refPn?: string[]; refModel?: string[]; refSpec?: string[];
 };
+
+/* 저장된 소견서는 partId 로 현재 표준 명칭을 찾는다 (예전 저장본의 'MNCU 기판' 같은 옛 이름 대신) */
+function partNameOf(d: Doc) {
+  const p = PART_ALL.find((x) => x.id === d.partId);
+  return (p && p.kr) || d.part || '부품';
+}
 
 const DATA = PARTS_DATA as { elevator: Part[]; escalator: Part[] };
 
@@ -324,11 +332,8 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom, install, onPick
               onChange={(e) => { const y = e.target.value.replace(/[^0-9]/g, ''); put({ year: y, installDate: '' }); onYearManual && onYearManual(pid, y); }} />
           </label>
           <label><span>모델 · 품번</span>
-            <input value={ev.model} placeholder={(p.pn && p.pn[0]) || '명판 기준'} list={'pn-' + pid}
+            <input value={ev.model} placeholder="명판 기준"
               onChange={(e) => put({ model: e.target.value })} />
-            {p.pn && p.pn.length > 0 && (
-              <datalist id={'pn-' + pid}>{p.pn.slice(0, 60).map((c: string) => <option key={c} value={c} />)}</datalist>
-            )}
           </label>
           <div className={'op5-life' + (life ? ' ' + life.st : '')}>
             <div className="op5-life-t">
@@ -467,9 +472,9 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom, install, onPick
           placeholder="상태 · 원인 · 교체 판단 근거 · 권고 조치를 적어 주세요." />
       </section>
 
-      {/* 참고 자료 */}
-      <details className="op5-ref">
-        <summary>참고 자료<span>주요 기능 · 고장 요인 · 검사기준 · 사고 사례 · 품번</span></summary>
+      {/* 참고 자료 — 기본은 접힘. 부품을 바꾸면 다시 접힘(key=pid). 특정 제조사 품번·기종은 그 안의 '참고 … 보기'를 펼쳐야 보인다 */}
+      <details className="op5-ref" key={pid}>
+        <summary>참고 자료<span>주요 기능 · 고장 요인 · 검사기준 · 사고 사례 · 참고 품번·기종</span></summary>
         <div className="op5-ref-in">
           {p.func && <div className="blk"><h3>주요 기능</h3><p>{p.func}</p></div>}
           {p.risk && p.risk.length > 0 && (
@@ -481,14 +486,37 @@ function PartSheet({ p, photos, setPhoto, note, setNote, onZoom, install, onPick
             <div className="blk"><h3>사고 사례</h3>
               <ul className="case">{p.case.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
           )}
-          {p.pn && p.pn.length > 0 && (
-            <div className="blk"><h3>품번 · 모델 <em>{p.pn.length}</em></h3>
-              <div className="pns">
-                {p.pn.slice(0, shown).map((c: string) => (
-                  <button type="button" key={c} onClick={() => put({ model: c })} title="모델 · 품번에 넣기">{c}</button>
-                ))}
-                {p.pn.length > shown && <button type="button" className="more" onClick={() => setShown(p.pn.length)}>+{p.pn.length - shown}</button>}
-              </div>
+          {((p.refPn && p.refPn.length > 0) || (p.refModel && p.refModel.length > 0) || (p.refSpec && p.refSpec.length > 0)) && (
+            <div className="blk">
+              <h3>제조사 기준 참고 자료</h3>
+              <p className="hint">특정 제조사 카다로그 기준입니다. 다른 회사·기종은 명판의 실제 모델명을 입력하세요.</p>
+              {p.refPn && p.refPn.length > 0 && (
+                <details className="refbox" data-testid="ref-pn">
+                  <summary>참고 품번 보기 <em>{p.refPn.length}</em></summary>
+                  <div className="pns">
+                    {p.refPn.slice(0, shown).map((c: string) => (
+                      <button type="button" key={c} onClick={() => put({ model: c })} title="모델 · 품번에 넣기">{c}</button>
+                    ))}
+                    {p.refPn.length > shown && <button type="button" className="more" onClick={() => setShown(p.refPn.length)}>+{p.refPn.length - shown}</button>}
+                  </div>
+                </details>
+              )}
+              {p.refModel && p.refModel.length > 0 && (
+                <details className="refbox" data-testid="ref-model">
+                  <summary>참고 기종 보기 <em>{p.refModel.length}</em></summary>
+                  <div className="pns">
+                    {p.refModel.map((m: string) => <span key={m} className="refchip">{m}</span>)}
+                  </div>
+                </details>
+              )}
+              {p.refSpec && p.refSpec.length > 0 && (
+                <details className="refbox" data-testid="ref-spec">
+                  <summary>참고 규격 보기 <em>{p.refSpec.length}</em></summary>
+                  <ul>
+                    {p.refSpec.map((s: string, i: number) => <li key={i}>{s}</li>)}
+                  </ul>
+                </details>
+              )}
             </div>
           )}
         </div>
@@ -739,7 +767,7 @@ export default function OpinionPage() {
     let out = all.filter((p) => {
       if (sec && p.sec !== sec) return false;
       if (!kw) return true;
-      const hay = [p.kr, p.en, p.func, p.sec, (p.pn || []).join(' '), (p.fit || []).join(' ')].join(' ').toLowerCase();
+      const hay = [p.kr, p.en, p.func, p.sec, (p.aliases || []).join(' '), (p.refPn || []).join(' '), (p.refModel || []).join(' '), (p.refSpec || []).join(' ')].join(' ').toLowerCase();
       return hay.includes(kw);
     });
     if (sort === 'cycle') out = out.slice().sort((a, b) => cycleYears(a.cycle) - cycleYears(b.cycle));
@@ -877,7 +905,7 @@ export default function OpinionPage() {
       (src.photos || []).forEach((ph: any, i: number) => { if (ph.src) map[part.id + '-' + i] = ph.src; });
       shot = {
         key: part.id,
-        doc: { ...src, part: src.part || part.kr },
+        doc: { ...src, part: part.kr },
         part,
         photos: map,
         note: src.note || '',
@@ -949,7 +977,7 @@ export default function OpinionPage() {
         <div className="op-tools">
           <div className="op-search" ref={searchWrapRef}>
             <SearchBar value={q} onChange={setQ}
-              placeholder="부품명 · 영문 · 품번 (예: 인버터, BPC-TK11N)" />
+              placeholder="부품명 · 약어 · 영문 (예: 인버터, IOC, MNCU, 홀기판)" />
           </div>
           <FilterChips
             ariaLabel="기종"
@@ -1007,7 +1035,7 @@ export default function OpinionPage() {
                   {saved.slice(0, 8).map((d) => (
                     <li key={d.id}>
                       <button className="sb-open" onClick={() => reopen(d)}>
-                        <b>{d.part || '소견서'}</b>
+                        <b>{partNameOf(d)}</b>
                         <span>{[d.site, d.dong && d.dong + '동', d.ho && d.ho + '호기'].filter(Boolean).join(' ') || '현장 미입력'}</span>
                         <em>{d.date}</em>
                       </button>
@@ -1043,8 +1071,7 @@ export default function OpinionPage() {
                       <span>{p.en || '—'}</span>
                     </span>
                     <span className="pRowR">
-                      {p.cycle ? <span className="cyc">{p.cycle}</span> : <span className="pn">{p.pn ? p.pn.length + '종' : '—'}</span>}
-                      {p.pn && p.cycle ? <span className="pn">품번 {p.pn.length}</span> : null}
+                      {p.cycle ? <span className="cyc">{p.cycle}</span> : <span className="pn">{p.refPn ? '참고 품번 ' + p.refPn.length : '—'}</span>}
                     </span>
                   </button>
                 ))}

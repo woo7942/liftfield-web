@@ -559,12 +559,12 @@
 
 /* 참고 자료 */
 .partsRoot .op5-ref {padding: 0 20px; background: #fbfaf7;}
-.partsRoot .op5-ref summary {list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 13px 0;
+.partsRoot .op5-ref > summary {list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 13px 0;
   font-size: 12.5px; font-weight: 800; color: var(--ink2);}
-.partsRoot .op5-ref summary::-webkit-details-marker {display: none;}
-.partsRoot .op5-ref summary::before {content: "+"; font-family: var(--mono); color: var(--ink3); width: 10px;}
-.partsRoot .op5-ref[open] summary::before {content: "−";}
-.partsRoot .op5-ref summary span {font-size: 11px; font-weight: 500; color: var(--ink3);}
+.partsRoot .op5-ref > summary::-webkit-details-marker {display: none;}
+.partsRoot .op5-ref > summary::before {content: "+"; font-family: var(--mono); color: var(--ink3); width: 10px;}
+.partsRoot .op5-ref[open] > summary::before {content: "−";}
+.partsRoot .op5-ref > summary span {font-size: 11px; font-weight: 500; color: var(--ink3);}
 .partsRoot .op5-ref-in {display: flex; flex-direction: column; gap: 14px; padding: 0 0 18px;}
 .partsRoot .op5-ref .blk h3 {display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; letter-spacing: .6px;
   color: var(--ink3); margin-bottom: 6px;}
@@ -577,6 +577,19 @@
 .partsRoot .op5-ref .pns button {font-family: var(--mono); font-size: 11px; background: #fff; border: 1px solid #e3e0d8;
   border-radius: 5px; padding: 3px 6px; cursor: pointer; color: var(--ink2);}
 .partsRoot .op5-ref .pns button:hover {border-color: var(--op-navy); color: var(--op-navy);}
+.partsRoot .op5-ref .blk p.hint {font-size: 11px; color: var(--ink3); margin-bottom: 6px;}
+.partsRoot .op5-ref .refbox {border: 1px solid #ebe8e1; border-radius: 8px; background: #fff; padding: 6px 10px;}
+.partsRoot .op5-ref .refbox + .refbox {margin-top: 6px;}
+.partsRoot .op5-ref .refbox > summary {list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 6px;
+  padding: 4px 0; font-size: 11.5px; font-weight: 700; color: var(--ink2);}
+.partsRoot .op5-ref .refbox > summary::-webkit-details-marker {display: none;}
+.partsRoot .op5-ref .refbox > summary::before {content: "+"; font-family: var(--mono); color: var(--ink3); width: 9px;}
+.partsRoot .op5-ref .refbox[open] > summary::before {content: "−";}
+.partsRoot .op5-ref .refbox > summary em {font-style: normal; font-family: var(--mono); color: #a3a7ae;}
+.partsRoot .op5-ref .refbox .pns {margin-top: 4px;}
+.partsRoot .op5-ref .refbox .pns .refchip {font-family: var(--mono); font-size: 11px; background: #f4f3ef; border: 1px solid #e3e0d8;
+  border-radius: 5px; padding: 3px 6px; color: var(--ink2);}
+.partsRoot .op5-ref .refbox ul {margin: 4px 0 2px; padding-left: 16px; font-size: 11.5px; color: var(--ink2); line-height: 1.6;}
 
 @media (max-width: 860px) {
   .partsRoot .op5-h {padding: 15px 16px 13px;}
@@ -875,6 +888,8 @@
 :root[data-theme="dark"] .partsRoot .op5-ref {background: var(--lf-surface-2);}
 :root[data-theme="dark"] .partsRoot .op5-ref .blk p.law {background: var(--lf-surface); border-color: var(--lf-border);}
 :root[data-theme="dark"] .partsRoot .op5-ref .pns button {background: var(--lf-surface); border-color: var(--lf-border-strong); color: var(--lf-text-soft);}
+:root[data-theme="dark"] .partsRoot .op5-ref .refbox {background: var(--lf-surface); border-color: var(--lf-border);}
+:root[data-theme="dark"] .partsRoot .op5-ref .refbox .pns .refchip {background: var(--lf-surface-2); border-color: var(--lf-border-strong); color: var(--lf-text-soft);}
 :root[data-theme="dark"] .partsRoot .op5-pick-in,
 :root[data-theme="dark"] .partsRoot .ph3-sheet-in {background: var(--lf-surface);}
 :root[data-theme="dark"] .partsRoot .op5-pick-in button,
