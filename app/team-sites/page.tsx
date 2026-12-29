@@ -29,6 +29,7 @@ import { isMissingColumnError } from '@/lib/hometax-excel';
 import { splitPhoneList, phoneTel } from '@/lib/phone';
 import { getDefaultTeamScope } from '@/lib/userPrefs';
 import SiteTimeline from '@/components/SiteTimeline';
+import { displaySiteName, rawSiteName } from '@/lib/site-name';
 
 // ─── 타입 정의 ───
 interface UserInfo {
@@ -80,7 +81,7 @@ const SITE_BIZ_COLS = 'biz_no, biz_ceo, biz_branch_no, biz_uptae, biz_jongmok, b
 function mapSiteRow(d: any, realCount?: Record<string, number>, realNos?: Record<string, string[]>): SiteItem {
   return {
     id: d.id,
-    name: d.name || '',
+    name: rawSiteName(d),   // 원본명 — 공통 규칙 site_name → name (방어 문구는 저장·편집에 넣지 않고 표시에서만 siteLabel 로)
     address: d.address || '',
     lat: d.lat ?? undefined,
     lng: d.lng ?? undefined,
@@ -105,6 +106,11 @@ function mapSiteRow(d: any, realCount?: Record<string, number>, realNos?: Record
     bizJongmok: d.biz_jongmok || '',
     bizEmail: d.biz_email || '',
   };
+}
+
+/** 표시용 현장명 — SiteItem.name(원본)이 비면 (현장명 없음 · ID XXXXXX) 방어 문구 (lib/site-name.ts 규칙) */
+function siteLabel(site: { id?: string; name?: string } | null | undefined): string {
+  return displaySiteName({ site_name: site?.name, id: site?.id });
 }
 
 /** 일괄등록 UPDATE 패치(db 컬럼) → SiteItem 필드 즉시 반영 (리로드 없이 목록·상세 최신화) */
@@ -581,7 +587,7 @@ export default function TeamSitesPage() {
     const realNos: Record<string, string[]> = {};
     // 승강기번호(숫자만) → 어느 현장에 이미 등록돼 있는지 (중복 등록 경고용)
     const siteNameById: Record<string, string> = {};
-    (sitesData || []).forEach((d: any) => { if (d?.id) siteNameById[d.id] = d.name || d.site_name || ''; });
+    (sitesData || []).forEach((d: any) => { if (d?.id) siteNameById[d.id] = displaySiteName(d); });
     const noIndex: Record<string, { siteId: string; siteName: string }> = {};
     for (let fromRow = 0; ; fromRow += 1000) {
       const { data: ev, error: evErr } = await supabase
@@ -1121,6 +1127,7 @@ export default function TeamSitesPage() {
         };
         return (
           hit(s.name) ||
+          hit(siteLabel(s)) ||
           hit(s.address) ||
           hit(s.teamName) ||
           hit(s.managerName) ||
@@ -1133,7 +1140,7 @@ export default function TeamSitesPage() {
     .sort((a, b) => {
       let valA: string | number = '';
       let valB: string | number = '';
-      if (sortKey === 'name') { valA = a.name || ''; valB = b.name || ''; }
+      if (sortKey === 'name') { valA = siteLabel(a); valB = siteLabel(b); }
       else if (sortKey === 'teamName') { valA = a.teamName || ''; valB = b.teamName || ''; }
       else if (sortKey === 'elevatorCount') { valA = a.elevatorCount || 0; valB = b.elevatorCount || 0; }
       else if (sortKey === 'contractType') { valA = a.contractType || ''; valB = b.contractType || ''; }
@@ -2173,7 +2180,7 @@ export default function TeamSitesPage() {
                   {TsMIcon.x}
                 </button>
               </div>
-              <h2 className="lf-tsm-headname" id="lf-tsm-detail-title">{selectedSite.name}</h2>
+              <h2 className="lf-tsm-headname" id="lf-tsm-detail-title">{siteLabel(selectedSite)}</h2>
             </header>
 
             {/* 탭: 현장 정보(기존 100% 유지) · 이력(누를 때만 lazy 조회) */}
@@ -2679,7 +2686,7 @@ function SiteCard({
       className="lf-ts-card"
       role="button"
       tabIndex={0}
-      aria-label={`${site.name || '현장'} 상세 보기`}
+      aria-label={`${siteLabel(site) || '현장'} 상세 보기`}
       onClick={onClick}
       onKeyDown={e => {
         if (e.target !== e.currentTarget) return;
@@ -2692,7 +2699,7 @@ function SiteCard({
         {dd && <span className={`lf-ts-dd ${dd.tone}`}>{dd.label}</span>}
       </div>
 
-      <div className="lf-ts-name" title={site.name}>{site.name}</div>
+      <div className="lf-ts-name" title={siteLabel(site)}>{siteLabel(site)}</div>
       {!!site.elevatorNos?.length && (
         <div className="lf-ts-elno-row">
           <span className="lf-ts-elno-lbl" aria-hidden="true">승강기번호</span>

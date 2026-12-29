@@ -19,6 +19,13 @@ export function siteNameKind(site: any): SiteNameKind {
   return 'defense';
 }
 
+/** 저장·스냅샷·문서 필드용 원본 현장명 — site_name → name → '' (방어 문구를 넣지 않는다) */
+export function rawSiteName(site: any): string {
+  const a = String(site?.site_name ?? '').trim();
+  if (a) return a;
+  return String(site?.name ?? '').trim();
+}
+
 /** site_name || name || (현장명 없음 · ID XXXXXX) */
 export function displaySiteName(site: any): string {
   const a = String(site?.site_name ?? '').trim();

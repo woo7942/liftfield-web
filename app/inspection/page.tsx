@@ -224,7 +224,7 @@ export default function InspectionPage() {
       }
       setSites(rows.map((s: any) => ({
         id: s.id,
-        name: s.name || s.site_name || '',   // ← name을 우선 사용
+        name: displaySiteName(s),   // 표시명 공통 규칙 — site_name → name → (현장명 없음 · ID …)
         address: s.address || '',
         team: s.team || '',
         lat: s.lat,
@@ -721,7 +721,7 @@ export default function InspectionPage() {
     setPanelUnits(prev => prev.map(u => ({ ...u, completed: value })));
   };
 
-  // 현장 표시명 — name || site_name || (현장명 없음 · ID …)
+  // 현장 표시명 — 로드 시점에 displaySiteName 으로 통일해 둔 s.name (방어 문구 포함)
   const siteLabel = (s: SiteRow) => displaySiteName({ site_name: s.name, id: s.id });
 
   // ── 리포트 미리보기 생성(공통) — html2canvas → 미리보기 이미지 준비(기존 방식 유지) ──

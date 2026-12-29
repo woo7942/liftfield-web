@@ -434,6 +434,8 @@ export function collectHometaxMissing(
   const buyers: BuyerDraft[] = [];
   for (const g of groups.values()) {
     const s = g.site || {};
+    // 홈택스 세금계산서 '상호' 칸은 표시 라벨이 아니라 필수 법정 항목 — displaySiteName 방어 문구를 넣지 않고
+    // 비면 빈 값으로 두어 buyerRequiredMissing('상호') 경고 → 사용자가 수정 입력하게 한다.
     const name = String(s.site_name || s.name || g.items.site_name || '').trim();
     const draft: BuyerDraft = {
       key: g.key,
@@ -527,6 +529,7 @@ export function buildHometaxRow(quote: any, input: HometaxRowInput): HometaxRowB
     jongmok: str(company?.jongmok),
     email: str(company?.email),
   };
+  // 홈택스 엑셀 공급받는자 상호 — 위 collectHometaxMissing 과 같은 이유로 방어 문구 없이 원본만(비면 blocker)
   const siteName = str(site?.site_name || site?.name || items.site_name).replace(/\s*귀중$/, '');
   const buyer = {
     bizNo: normalizeBizNo(site?.biz_no),

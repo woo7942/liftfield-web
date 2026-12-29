@@ -379,7 +379,8 @@ export default function EventSheet({
                 )}
                 {filteredSites.map((s: any) => (
                   <button key={s.id} type="button" onClick={() => {
-                    set({ site_id: s.id, site_name: s.siteName || s.name || '', ...(s.teamName ? { team: s.teamName } : {}) });
+                    // 저장 스냅샷은 원본 현장명(name)만 — 표시명(siteName)의 방어 문구를 DB에 넣지 않는다
+                    set({ site_id: s.id, site_name: s.name || '', ...(s.teamName ? { team: s.teamName } : {}) });
                     setSiteOpen(false); setSiteQ('');
                     setPickedDongs([]); setPlans({}); setManual(false);
                   }} style={{

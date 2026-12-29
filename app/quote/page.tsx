@@ -11,7 +11,7 @@ import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import PdfmIcon from '@/components/ui/PdfmIcon';
-import { shortSiteId } from '@/lib/site-name';
+import { displaySiteName, rawSiteName, shortSiteId } from '@/lib/site-name';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import QuoteDocV2 from './quote-doc-v2';
 import { HometaxToolbar, HometaxExportDialog } from './HometaxExportPanel';
@@ -276,7 +276,8 @@ function QuotePageInner() {
       const { data } = await q;
       const kw = siteSearch.toLowerCase();
       const filtered = (data || []).filter((s: any) =>
-        (s.site_name || s.name || '').toLowerCase().includes(kw) ||
+        displaySiteName(s).toLowerCase().includes(kw) ||
+        String(s.name || '').toLowerCase().includes(kw) ||
         (s.address || '').toLowerCase().includes(kw)
       );
       setSiteResults(filtered.slice(0, 20));
@@ -514,7 +515,7 @@ ${docHTML}
     if (!title.trim()) { alert('제목을 입력해주세요.'); return; }
     setSaving(true);
     try {
-      const siteName = selectedSite.site_name || selectedSite.name || '';
+      const siteName = rawSiteName(selectedSite);
       const finalTitle = siteName ? `[${siteName}] ${title.trim()}` : title.trim();
       const itemsPayload = {
         materials,
@@ -1175,7 +1176,7 @@ ${docHTML}
                   <div style={{ maxHeight: 260, overflowY: 'auto' }}>
                     {siteResults.map(s => (
                       <div key={s.id} className="site-search-result" onClick={() => setSelectedSite(s)}>
-                        <div className="name">{s.site_name || s.name}</div>
+                        <div className="name">{displaySiteName(s)}</div>
                         <div className="addr">{s.address}</div>
                       </div>
                     ))}
@@ -1188,7 +1189,7 @@ ${docHTML}
                 <>
                   <div className="selected-site-box">
                     <div>
-                      <div className="name">{selectedSite.site_name || selectedSite.name}</div>
+                      <div className="name">{displaySiteName(selectedSite)}</div>
                       <div className="addr">{selectedSite.address}</div>
                     </div>
                     {!editingQuoteId && (

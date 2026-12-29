@@ -64,7 +64,7 @@ const ADMIN_ONLY: Tab[] = [
 
 // 관리자는 '홈'을 누르면 운영 대시보드로 이동
 const ADMIN_PATH_OVERRIDE: Record<string, string> = {
-  home: "/dashboard",   // 새 관리자 홈 (예전 화면: /dashboard-old)
+  home: "/dashboard",   // 관리자 홈
 };
 
 // ─────────────────────────────────────────────

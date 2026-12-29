@@ -11,6 +11,7 @@ import PageTitleLogo from '@/components/PageTitleLogo';
 import SearchBar from '@/components/ui/SearchBar';
 import { LF } from '@/lib/ui-tokens';
 import { loadPendingDefects } from '@/lib/pendingDefects';
+import { displaySiteName, rawSiteName } from '@/lib/site-name';
 
 const getTag = (xml: string, tag: string) =>
   xml.match(new RegExp(`<${tag}>(.*?)<\/${tag}>`))?.[1] || '';
@@ -261,7 +262,7 @@ function InspectPageInner() {
 
         const mapped = allSites.map((s: any) => ({
           id: s.id,
-          siteName: s.name || s.site_name,
+          siteName: displaySiteName(s),   // 표시명 — site_name → name → (현장명 없음 · ID …)
           name: s.name,
           altName: s.site_name,
           address: s.address || '',
@@ -520,7 +521,7 @@ function InspectPageInner() {
         const payload = {
           company_id: userInfo.companyId,
           site_id: site?.id || '',
-          site_name: site?.siteName || site?.name || '',
+          site_name: site ? rawSiteName({ site_name: site.altName, name: site.name }) : '',   // 저장 스냅샷 — 방어 문구 제외
           elevator_id: elev.id,
           hogi_no: String(elev.hogiNo || ''),
           elevator_no: elev.elevatorNo || '',
@@ -723,7 +724,7 @@ function InspectPageInner() {
       const payload = {
         company_id: userInfo.companyId,
         site_id: selectedSite?.id || '',
-        site_name: selectedSite?.siteName || selectedSite?.name || '',
+        site_name: selectedSite ? rawSiteName({ site_name: selectedSite.altName, name: selectedSite.name }) : '',   // 저장 스냅샷 — 방어 문구 제외
         elevator_id: selectedElev.id,
         hogi_no: String(selectedElev.hogiNo || ''),
         elevator_no: selectedElev.elevatorNo || '',

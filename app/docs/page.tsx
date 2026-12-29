@@ -19,6 +19,15 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import UiCard from '@/components/ui/UiCard';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
+import { kstToday } from '@/lib/examAlerts';
+
+/** ISO 시각 → Asia/Seoul 기준 'YYYY-MM' — 저장(updatedAt)은 UTC ISO 라 월초 00~09시(KST) 건이 전월로 묶이지 않게 */
+const kstMonthOf = (iso?: string | null): string => {
+  const s = String(iso ?? '').trim();
+  if (!s) return '';
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? '' : kstToday(d).slice(0, 7);
+};
 
 const isFilled = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
 
@@ -546,7 +555,7 @@ export default function DocsPage() {
   const ofType = (t: string) => docs.filter((d) => d.type === t);
   /* 소견서는 문서가 아니라 참고 자료라 목록 건수를 따로 세지 않는다 */
   const isOpinion = tab === 'opinion';
-  const thisMonth = new Date().toISOString().slice(0, 7);
+  const thisMonth = kstToday().slice(0, 7);   // KST 이번 달 — UTC toISOString 은 KST 매월 1일 00:00~08:59 에 전월이 된다
 
   const newDoc = (t: 'photo' | 'report') => {
     setTab(t);
@@ -618,7 +627,7 @@ export default function DocsPage() {
   };
 
   const shown = ofType(tab).filter((d) => {
-    if (month && !(d.updatedAt || '').startsWith(month)) return false;
+    if (month && kstMonthOf(d.updatedAt) !== month) return false;
     if (q) {
       const hay = [d.site, d.dong, d.ho, d.part, d.reason, d.author, d.symptom].join(' ');
       if (!hay.includes(q.trim())) return false;
@@ -667,7 +676,7 @@ export default function DocsPage() {
             {(['photo', 'report'] as const).map((k) => {
               const on = tab === k;
               const n = ofType(k).length;
-              const monthN = ofType(k).filter((d) => (d.updatedAt || '').startsWith(thisMonth)).length;
+              const monthN = ofType(k).filter((d) => kstMonthOf(d.updatedAt) === thisMonth).length;
               const recent = ofType(k).slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
               return (
                 <button key={k} role="tab" aria-selected={on} onClick={() => setTab(k)}
@@ -766,7 +775,7 @@ export default function DocsPage() {
             <select className="lf-select" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="월 선택"
               style={{ ...lfSelectStyle, height: 40 }}>
               <option value="">전체 기간</option>
-              {Array.from(new Set([thisMonth, ...docs.map((d) => String(d.updatedAt || '').slice(0, 7))].filter(Boolean)))
+              {Array.from(new Set([thisMonth, ...docs.map((d) => kstMonthOf(d.updatedAt))].filter(Boolean)))
                 .sort().reverse().map((ym) => (
                   <option key={ym} value={ym}>{ym.slice(0, 4)}년 {Number(ym.slice(5, 7))}월</option>
                 ))}

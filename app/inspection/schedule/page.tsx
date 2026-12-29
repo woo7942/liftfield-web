@@ -17,6 +17,7 @@ import ScheduleTab from '@/components/inspection-calendar/ScheduleTab';
 import InspectionSubtabs from '@/components/inspection-calendar/InspectionSubtabs';
 import PageHeader from '@/components/ui/PageHeader';
 import { LF } from '@/lib/ui-tokens';
+import { displaySiteName, rawSiteName } from '@/lib/site-name';
 
 export default function InspectionSchedulePage() {
   const router = useRouter();
@@ -85,8 +86,9 @@ export default function InspectionSchedulePage() {
         if (!data || data.length < 1000) break;
       }
 
+      // siteName = 표시명(site_name → name → 방어 문구) · name = 저장용 원본명(방어 문구 없음)
       const mappedSites = siteRows
-        .map((s) => ({ id: s.id, siteName: s.name || s.site_name, name: s.name, address: s.address || '', teamName: s.team }));
+        .map((s) => ({ id: s.id, siteName: displaySiteName(s), name: rawSiteName(s), address: s.address || '', teamName: s.team }));
 
       setSites(mappedSites);
 

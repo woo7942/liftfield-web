@@ -4,7 +4,6 @@
  * app/dashboard/page.tsx — 관리자 운영 홈 (슬레이트 네이비 벤토)
  *
  * - 관리자 사이드바(TabBar)의 '홈'이 이 페이지로 연결됩니다.
- * - 기존 /dashboard-old 는 비교용으로 남겨 둡니다.
  * - 확인된 테이블: users, teams, sites, elevators, site_inspection_units
  * - 고장(fault_reports): 완료 여부는 completed_at 또는 status로 판단
  *   (테이블/컬럼이 다르면 고장 카드만 비고 나머지는 정상 동작)
@@ -20,6 +19,7 @@ import ExamAlertBanner from '@/components/ExamAlertBanner';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { fetchUserProfile } from '@/lib/account';
 import { loadPendingDefects, type PendingDefect } from '@/lib/pendingDefects';
+import { displaySiteName } from '@/lib/site-name';
 
 // ── 타입 ─────────────────────────────────────
 interface Me { uid: string; name: string; companyId: string; companyName: string; }
@@ -126,7 +126,7 @@ export default function OpsHomePage() {
 
       setTeams((tRes.data || []).map((t: any) => t.name).filter(Boolean));
       setSites((sRes.data || []).map((s: any) => ({
-        id: s.id, name: s.name || s.site_name || '', address: s.address || '',
+        id: s.id, name: displaySiteName(s), address: s.address || '',
         team: s.team || '', contractType: s.contract_type || '',
         contractStart: s.contract_start || '', contractEnd: s.contract_end || '', fee: Number(s.maintenance_fee) || 0,
       })));

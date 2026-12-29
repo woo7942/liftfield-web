@@ -6,6 +6,8 @@
 //   → 연락처(010-…, 957-9172) · 동/호기(912동 2호기 · 912-2 · 101동 1호기 · 999호기) · 현장명(현재 회사 sites 만) · 남은 텍스트 = 증상
 // 순서는 무관하다. 지금 로그인한 계정의 sites · elevators 배열만 받아 100% 브라우저 안에서 동작한다.
 
+import { displaySiteName } from './site-name';
+
 export interface QuickSiteInput {
   id: string;
   name?: string | null;
@@ -239,7 +241,7 @@ export function buildQuickSites(sites: QuickSiteInput[], elevators: QuickElevato
       units.sort((a, b) => (a.dongNo ?? 0) - (b.dongNo ?? 0) || (a.hoNo ?? 0) - (b.hoNo ?? 0) || a.label.localeCompare(b.label, 'ko', { numeric: true }));
       return {
         id: s.id,
-        name: (s.name || s.site_name || '이름 미등록 현장').trim(),
+        name: displaySiteName(s),   // 표시명 공통 규칙 — 빈 현장도 (현장명 없음 · ID XXXXXX) 로 방어 (매칭 키는 normalizeSiteKeys 가 원본으로 따로 만듦)
         address: (s.address || '').trim(),
         team: (s.team || '').trim(),
         keys: normalizeSiteKeys(s),
