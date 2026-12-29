@@ -116,11 +116,13 @@ const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
 /** 매뉴얼 원인·처리 문자열 → 불릿 목록 ('‖' 문단, '•' 불릿 분리) */
 const toBullets = (s?: string | null): string[] => {
   const out: string[] = [];
+  // 매뉴얼 원문의 줄머리 기호('-.' · '- ')는 표시할 때만 떼고 글은 원문 그대로
+  const clean = (t: string) => t.replace(/^-\.\s*/, '').replace(/^[-–]\s+/, '').trim();
   (s || '').split('‖').forEach((para) => {
     const p = para.replace(/\s+/g, ' ').trim();
     if (!p) return;
-    if (p.includes('•')) p.split('•').forEach((x) => { const t = x.trim(); if (t) out.push(t); });
-    else out.push(p);
+    if (p.includes('•')) p.split('•').forEach((x) => { const t = clean(x); if (t) out.push(t); });
+    else { const t = clean(p); if (t) out.push(t); }
   });
   return out;
 };
