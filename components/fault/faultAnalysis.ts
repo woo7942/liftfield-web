@@ -34,6 +34,13 @@ export function parseCodes(raw: string | string[] | null | undefined): string[] 
   src
     .toUpperCase()
     .replace(/[\uAC00-\uD7A3\u3131-\u318E]+/g, ' ')        // 한글 → 구분자
+    // 현대 WBVF LCD 코드(ER_…)는 밑줄·공백에서 쪼개지지 않고 통째로 코드로 보존
+    //   ER_P24V_OFF → ER_P24V_OFF · ER_GATE OPEN(원문 공백 표기) → ER_GATE_OPEN · ER_ULS&DLS_ON 그대로
+    .replace(/\bER[_\s]+[0-9A-Z&]*[A-Z][0-9A-Z&]*(?:[_\s]+[0-9A-Z&]*[A-Z][0-9A-Z&]*)*/g, (m) => {
+      const code = m.replace(/[\s_]+/g, '_');
+      if (!/^ER_(CODE|ERROR|ERR|NO)(_|$)/.test(code)) out.push(code);
+      return ' ';
+    })
     .replace(/\b(ERROR|ERR|CODE|NO)[\s.:#-]*(?=[0-9A-Z])/g, ' ') // 접두어 제거 (ERR71 → 71)
     .replace(/\bE-(?=\d)/g, 'E')                             // E-35 → E35
     .split(/[^0-9A-Z]+/)                                     // 쉼표·공백·점·슬래시·하이픈 등 전부 구분자

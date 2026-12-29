@@ -50,8 +50,12 @@ const isCodeLike = (s: string) => {
   return !/[\uAC00-\uD7A3]/.test(rest) && parseCodes(s).length > 0;
 };
 const splitCodes = (s: string) => parseCodes(s);
-// 표기 차이 흡수: F3 ↔ F3H, 035 ↔ 35, E35 ↔ 35
-const variants = (c: string) => Array.from(new Set([c, c + 'H', c.replace(/^0+(?=.)/, ''), c.replace(/^E-?/, '')])).filter(Boolean);
+// 표기 차이 흡수: F3 ↔ F3H, 035 ↔ 35, 1 ↔ 001(SICON 3자리 선행 0), E35 ↔ 35
+const variants = (c: string) => {
+  const v = new Set<string>([c, c + 'H', c.replace(/^0+(?=.)/, ''), c.replace(/^E-?(?=\d)/, '')]);
+  if (/^\d{1,2}$/.test(c)) v.add(c.padStart(3, '0'));   // SICON 001↔1, 010↔10 양방향
+  return Array.from(v).filter(Boolean);
+};
 // 매뉴얼의 설명용 줄(예: "4n · 40번대 에러는...")은 검색 결과에서 제외
 const isJunk = (r: BookRow) => /^\d+N$/.test(r.code_norm);
 const paras = (s?: string | null) => (s || '').split('‖').map((p) => p.replace(/\s*\/\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
