@@ -3252,7 +3252,7 @@ select.lf-tsm-inp {
 .lf-err.es-v2 .es-row.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--lf-es-navy); }
 .lf-err.es-v2 .es-rtop { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .lf-err.es-v2 .es-rcode { font-family: var(--lf-mono); font-weight: 800; font-size: 15px; color: var(--lf-es-navy); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.lf-err.es-v2 .es-rmodel { font-family: var(--lf-mono); font-size: 10.5px; font-weight: 700; color: var(--lf-es-softtext); background: var(--lf-surface-2); border: 1px solid var(--lf-border); border-radius: 6px; padding: 1px 5px; white-space: nowrap; flex-shrink: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.lf-err.es-v2 .es-rmodel { align-self: flex-start; font-family: var(--lf-mono); font-size: 10.5px; font-weight: 700; color: var(--lf-es-muted); letter-spacing: .01em; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .lf-err.es-v2 .es-rpct { font-family: var(--lf-mono); font-size: 11.5px; font-weight: 700; color: var(--lf-es-muted); white-space: nowrap; flex-shrink: 0; margin-left: auto; }
 .lf-err.es-v2 .es-rtitle { font-size: 13px; font-weight: 700; color: var(--lf-es-ink); line-height: 1.42; word-break: keep-all; overflow-wrap: anywhere; }
 .lf-err.es-v2 .es-rbar { height: 3px; border-radius: 2px; background: var(--lf-es-soft); overflow: hidden; margin-top: 2px; }

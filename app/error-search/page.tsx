@@ -418,39 +418,46 @@ function ErrorSearchInner() {
       .map(([code]) => ({ id: `rec-${code}`, maker, model: null, code, code_norm: code, title: null, severity: null }));
   }, [recs, maker, hasBook]);
 
-  // 목록 행별 현장 기록 비율 (기록 범위: 현재 제조사 · 기종 필터)
+  // 목록 행별 현장 기록 비율 — 상세 analyze() 와 같은 기준(기종 2건 이상 → 기종, 아니면 제조사 전체)
   const buckets = useMemo(() => {
     if (!recs) return null;
-    const map = new Map<string, FaultRow[]>();
+    const mk = new Map<string, FaultRow[]>();
+    const sc = new Map<string, FaultRow[]>();
     recs.forEach((r) => {
       if (maker && r.maker !== maker) return;
-      if (model && r.model !== model) return;
+      const inModel = !model || r.model === model;
       (r.error_codes || []).forEach((c) => {
         const k = normCode(c); if (!k) return;
-        const arr = map.get(k);
-        if (arr) arr.push(r); else map.set(k, [r]);
+        const a = mk.get(k); if (a) a.push(r); else mk.set(k, [r]);
+        if (inModel) { const b = sc.get(k); if (b) b.push(r); else sc.set(k, [r]); }
       });
     });
-    return map;
+    return { mk, sc };
   }, [recs, maker, model]);
 
   const statMap = useMemo(() => {
     const out: Record<string, RowStat> = {};
     if (!buckets) return out;
+    const poolFrom = (map: Map<string, FaultRow[]>, cn: string) => {
+      const keys = parseCodes(variants(cn));
+      const seen = new Set<string>(); const pool: FaultRow[] = [];
+      keys.forEach((k) => (map.get(k) || []).forEach((r) => { if (!seen.has(r.id)) { seen.add(r.id); pool.push(r); } }));
+      return pool;
+    };
     const codes = new Set<string>();
     (listRows || []).forEach((r) => codes.add(r.code_norm));
     (symptomRows || []).forEach((r) => codes.add(r.code_norm));
     recOnlyRows.forEach((r) => codes.add(r.code_norm));
     codes.forEach((cn) => {
-      const keys = parseCodes(variants(cn));
-      const seen = new Set<string>(); const pool: FaultRow[] = [];
-      keys.forEach((k) => (buckets.get(k) || []).forEach((r) => { if (!seen.has(r.id)) { seen.add(r.id); pool.push(r); } }));
+      const pm = poolFrom(buckets.sc, cn);
+      const pa = poolFrom(buckets.mk, cn);
+      const pool = (model && pm.length >= 2) ? pm : (pa.length >= 2 ? pa : (pm.length ? pm : pa));
       if (!pool.length) { out[cn] = { pool: 0, pct: 0, cause: '' }; return; }
       const top = topTexts(pool, 'fault_cause', 1)[0];
       out[cn] = { pool: pool.length, pct: top ? pct(top.count, pool.length) : 0, cause: top?.text || '' };
     });
     return out;
-  }, [buckets, listRows, symptomRows, recOnlyRows]);
+  }, [buckets, listRows, symptomRows, recOnlyRows, model]);
 
   // ── 목록에 표시할 코드 (검색 필터 적용) ──
   const displayed = useMemo<ListRow[]>(() => {
@@ -614,12 +621,16 @@ function ErrorSearchInner() {
     setSel(first.code_norm); setSelModel(first.model || ''); setPickModel(first.model || '');
   }, [displayed, sel, listLoading, symptomMode, hasBook]);
 
+  // 제조사/기종을 바꾸면 이전 목록을 즉시 비운다 — 새 목록이 오기 전 옛 목록의 첫 코드가 자동 선택되는 경쟁 방지
+  const resetListForFilter = () => { setListRows(null); setListLoading(true); setSymptomRows(null); };
   const pickMaker2 = (m: string) => {
     setMaker(m); setModel(''); setQuery(''); setSel(''); setSelModel(''); setPickModel('');
+    resetListForFilter();
     setDetailOpen(false); setMenu(null);
   };
   const pickModel2 = (m: string) => {
     setModel(m); setQuery(''); setSel(''); setSelModel(''); setPickModel('');
+    resetListForFilter();
     setDetailOpen(false); setMenu(null);
   };
   const clearQuery = () => { setQuery(''); inputRef.current?.focus(); };
@@ -777,10 +788,10 @@ function ErrorSearchInner() {
         onClick={() => selectCode(r.code_norm, r.model || '')}>
         <span className="es-rtop">
           <span className="es-rcode">{r.code || r.code_norm}</span>
-          {!model && r.model ? <span className="es-rmodel">{r.model}</span> : null}
           <span className="es-rpct">{rowPctText(st)}</span>
         </span>
         <span className="es-rtitle">{t}</span>
+        {!model && r.model ? <span className="es-rmodel">{r.model}</span> : null}
         {st && st.pool > 0 ? <span className="es-rbar" aria-hidden><i style={{ width: `${st.pct}%` }} /></span> : null}
       </button>
     );
