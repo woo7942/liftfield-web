@@ -8315,6 +8315,9 @@ button.lf-pdfm-mini:hover { border-color: var(--pm-border2); }
   color: var(--pm-text); padding: 0 44px 0 39px; font-size: 14px; font-weight: 600; outline: none; font-family: inherit;
 }
 .lf-pdfm-search input::placeholder { color: var(--pm-input-ph); opacity: 1; }
+/* type=search 기본 ⋯(웹킷 자체 지우기 버튼)는 숨기고 커스텀 s-x 버튼만 보인다 */
+.lf-pdfm-search input::-webkit-search-cancel-button,
+.lf-pdfm-search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
 .lf-pdfm-search input:focus { border-color: var(--pm-focus); box-shadow: 0 0 0 3px var(--pm-focus-ring); }
 .lf-pdfm-search .s-ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--pm-muted); display: grid; pointer-events: none; }
 .lf-pdfm-search .s-x {
