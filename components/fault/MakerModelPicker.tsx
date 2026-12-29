@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
-export const MAKERS = ['현대', '티케이', '오티스', '미쓰비시', '쉰들러', '코네', '히타치', '후지텍', '동양', '기타'] as const;
+export const MAKERS = ['현대', '티케이', '오티스', '삼일엘텍', '미쓰비시', '쉰들러', '코네', '히타치', '후지텍', '동양', '기타'] as const;
 
 // 승강기 DB 제조사명(예: "현대엘리베이터(주)", "TK엘리베이터코리아") → 표준 이름
 export function normalizeMaker(raw?: string | null): string {
@@ -25,6 +25,7 @@ export function normalizeMaker(raw?: string | null): string {
   if (/코네|kone/.test(s)) return '코네';
   if (/히타치|hitachi/.test(s)) return '히타치';
   if (/후지텍|fujitec/.test(s)) return '후지텍';
+  if (/삼일엘텍|삼일|samil|sicon/.test(s)) return '삼일엘텍';   // SICON 에러집(2026-12-29 기타→삼일엘텍 분리)
   if (/동양|dongyang/.test(s)) return '동양';
   return '기타';
 }
