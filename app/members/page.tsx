@@ -1,12 +1,20 @@
 'use client';
 
+// app/members/page.tsx — P1-2 1단계 리뉴얼 (직원 관리)
+// · 기준 시안: work/ui-audit/p1-2-admin-redesign (after.js membersHTML · modals.js modalMemberEdit)
+// · 슬레이트 네이비 lf- 토큰(.lf-p12 스코프) · 모노라인 SVG 아이콘 · ≥1120px 테이블 / <1120px 카드
+// · 기능·정보 구조·Supabase 쿼리·권한(canEdit)·라우팅 100% 보존 · DB·스키마·API 변경 0
+
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
-import PageTitleLogo from '@/components/PageTitleLogo';
 import { accountTypeOf } from '@/lib/account';
-import { useConfirm } from '@/components/ui/UiFeedbackProvider';
+import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
+import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import AdminIcon from '@/components/ui/AdminIcon';
+import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
 interface Member {
   id: string;
@@ -21,6 +29,7 @@ interface Member {
 export default function MembersPage() {
   const router = useRouter();
   const confirm = useConfirm();
+  const toast = useToast();
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<Member[]>([]);
@@ -34,6 +43,21 @@ export default function MembersPage() {
   const [saveError, setSaveError] = useState('');
 
   const canEdit = userInfo?.role === 'admin' || userInfo?.super_admin === true;
+
+  const closeEditModal = () => { setShowMemberModal(false); setSaveError(''); };
+  useBodyScrollLock(showMemberModal);
+  useBackClose(showMemberModal, closeEditModal);
+  useEffect(() => {
+    if (!showMemberModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // 위에 확인 시트(ConfirmSheet)가 떠 있으면 그쪽 Esc 처리를 따른다
+      if (document.querySelector('.lf-fb-ov')) return;
+      closeEditModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showMemberModal]);
 
   // ─── 인증 ───
   useEffect(() => {
@@ -117,6 +141,7 @@ export default function MembersPage() {
           ? { ...m, role: editRole, team: editTeam, annual_leave: editAnnualLeave }
           : m
       ));
+      toast.success(`${selectedMember.name} 님의 정보를 저장했어요.`);
       setShowMemberModal(false);
     } catch (e: any) {
       // 저장 실패를 조용히 삼키지 않고 실제 오류를 사용자에게 보여 준다.
@@ -138,9 +163,11 @@ export default function MembersPage() {
 
   // ─── 직원 삭제 ───
   async function handleDeleteMember(memberId: string) {
+    const target = members.find(m => m.id === memberId);
     if (!(await confirm({
       title: '직원을 삭제할까요?',
       body: '삭제한 직원은 되돌릴 수 없어요.',
+      details: target ? [{ label: '이름', value: target.name }, { label: '이메일', value: target.email }] : undefined,
       confirmLabel: '삭제',
       danger: true,
     }))) return;
@@ -149,144 +176,214 @@ export default function MembersPage() {
       if (error) throw error;
       setMembers(prev => prev.filter(m => m.id !== memberId));
       setShowMemberModal(false);
-    } catch (e) {
+      toast.success(target ? `${target.name} 님을 삭제했어요.` : '직원을 삭제했어요.');
+    } catch (e: any) {
       console.error(e);
+      toast.error(String(e?.message || e || '삭제에 실패했어요.'));
     }
   }
 
 
   if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <p className="text-gray-500">로딩 중...</p>
+    <div className="lf-p12 lf-p12-page">
+      <div className="lf-p12-loading">
+        <span className="lf-p12-spin" aria-hidden="true" />
+        <p>로딩 중...</p>
+      </div>
     </div>
   );
 
+  const companyName = userInfo?.company_display_name || userInfo?.company_name || '';
+
   return (
-    <div className="min-h-screen bg-gray-50 pb-32">
-      <header className="bg-white border-b px-4 py-3 flex items-center justify-between sticky top-0 z-10">
-        <div className="flex items-center gap-2">
-          <button onClick={() => router.push('/dashboard')} className="text-gray-500 hover:text-gray-700 text-lg">←</button>
-          <h1 className="font-bold text-lg flex items-center gap-2"><PageTitleLogo size={26} />직원 관리</h1>
-        </div>
-      </header>
-
-      <div className="max-w-5xl mx-auto px-4 py-4">
-        <div className="flex items-center justify-between mb-4">
-          <p className="text-sm text-gray-500">전체 <b className="text-gray-800">{members.length}</b>명</p>
-          <button onClick={() => router.push('/leave')}
-            className="text-sm bg-white border px-3 py-1.5 rounded-xl text-gray-600 hover:bg-gray-50">
-            📅 연차/휴가 관리 →
+    <>
+    <div className="lf-p12 lf-p12-page">
+      <AdminPageHeader
+        eyebrow={`팀원 관리${companyName ? ` · ${companyName}` : ''}`}
+        title="직원 관리"
+        backLabel="홈"
+        backHref="/dashboard"
+        right={
+          <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => router.push('/leave')}>
+            <AdminIcon name="calendar" size={15} />
+            <span>연차/휴가</span>
           </button>
+        }
+      />
+
+      <main className="lf-p12-main" style={{ maxWidth: 1000 }}>
+        <div className="lf-p12-topline">
+          <p className="lf-p12-count">전체 <b>{members.length}</b>명</p>
+          {companyName && <span className="lf-p12-small lf-p12-muted" style={{ fontWeight: 600 }}>{companyName}</span>}
         </div>
 
-        {/* ─── 직원 목록 탭 ─── */}
-        <div className="bg-white rounded-xl border overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 border-b">
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">이름</th>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">이메일</th>
-                  <th className="text-center px-4 py-3 font-semibold text-gray-600">역할</th>
-                  <th className="text-center px-4 py-3 font-semibold text-gray-600">팀</th>
-                  <th className="text-center px-4 py-3 font-semibold text-gray-600">연차</th>
-                  {canEdit && <th className="text-center px-4 py-3 font-semibold text-gray-600">관리</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {members.length === 0 ? (
+        {members.length === 0 ? (
+          <div className="lf-p12-card">
+            <div className="lf-p12-empty">
+              <span className="lf-p12-tile is-lg"><AdminIcon name="users" size={20} /></span>
+              <b>직원이 없어요</b>
+            </div>
+          </div>
+        ) : (
+          <div className="lf-p12-card lf-p12-listtable">
+            <div className="lf-p12-tblwrap">
+              <table className="lf-p12-tbl">
+                <thead>
                   <tr>
-                    <td colSpan={6} className="text-center py-16 text-gray-400">
-                      <p className="text-3xl mb-2">👥</p><p>직원이 없어요</p>
-                    </td>
+                    <th>이름</th>
+                    <th>이메일</th>
+                    <th>역할</th>
+                    <th>팀</th>
+                    <th>연차</th>
+                    {canEdit && <th>관리</th>}
                   </tr>
-                ) : members.map((member, idx) => (
-                  <tr key={member.id} className={`border-b last:border-0 ${idx % 2 === 0 ? '' : 'bg-gray-50/50'}`}>
-                    <td className="px-4 py-3 font-medium text-gray-800">{member.name}</td>
-                    <td className="px-4 py-3 text-gray-500">{member.email}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                        member.role === 'admin' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-600'
-                      }`}>
-                        {member.role === 'admin' ? '관리자' : '팀원'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      {member.team
-                        ? <span className="text-xs bg-green-100 text-green-600 px-2 py-0.5 rounded-full">{member.team}</span>
-                        : '-'}
-                    </td>
-                    <td className="px-4 py-3 text-center text-gray-600">{member.annual_leave ?? 15}일</td>
+                </thead>
+                <tbody>
+                  {members.map(member => {
+                    const admin = member.role === 'admin';
+                    return (
+                      <tr key={member.id}>
+                        <td className="t-name">{member.name}</td>
+                        <td>{member.email}</td>
+                        <td><span className={`lf-p12-tag ${admin ? 'is-info' : 'is-neutral'}`}>{admin ? '관리자' : '팀원'}</span></td>
+                        <td>{member.team ? <span className="lf-p12-tag is-ok">{member.team}</span> : <span className="lf-p12-muted">-</span>}</td>
+                        <td>{member.annual_leave ?? 15}일</td>
+                        {canEdit && (
+                          <td>
+                            <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => {
+                              setSelectedMember(member);
+                              setEditRole(member.role);
+                              setEditTeam(member.team);
+                              setEditAnnualLeave(member.annual_leave ?? 15);
+                              setSaveError('');
+                              setShowMemberModal(true);
+                            }}>
+                              <AdminIcon name="pencil" size={14} />
+                              <span>수정</span>
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="lf-p12-mcards">
+              {members.map(member => {
+                const admin = member.role === 'admin';
+                return (
+                  <div className="lf-p12-mcard" key={member.id}>
+                    <div className="lf-p12-mcard-top">
+                      <span className={`lf-p12-avatar${admin ? ' is-pur' : ''}`}>{(member.name || '?')[0]}</span>
+                      <div className="lf-p12-mcard-main">
+                        <div className="lf-p12-mcard-name">{member.name}</div>
+                        <div className="lf-p12-mcard-sub">{member.email}</div>
+                      </div>
+                      <span className={`lf-p12-tag ${admin ? 'is-info' : 'is-neutral'}`}>{admin ? '관리자' : '팀원'}</span>
+                    </div>
+                    <div className="lf-p12-mcard-tags">
+                      {member.team ? <span className="lf-p12-tag is-ok">{member.team}</span> : <span className="lf-p12-tag is-neutral">팀 미배정</span>}
+                      <span className="lf-p12-tag is-neutral">연차 {member.annual_leave ?? 15}일</span>
+                    </div>
                     {canEdit && (
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => {
+                      <div className="lf-p12-mcard-act">
+                        <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => {
                           setSelectedMember(member);
                           setEditRole(member.role);
                           setEditTeam(member.team);
                           setEditAnnualLeave(member.annual_leave ?? 15);
                           setSaveError('');
                           setShowMemberModal(true);
-                        }} className="text-xs bg-blue-50 text-blue-600 px-3 py-1 rounded-lg hover:bg-blue-100">
-                          수정
+                        }}>
+                          <AdminIcon name="pencil" size={14} />
+                          <span>수정</span>
                         </button>
-                      </td>
+                      </div>
                     )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-
-      </div>
+        )}
+      </main>
 
       {/* ─── 직원 수정 모달 ─── */}
       {showMemberModal && selectedMember && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-bold text-lg">{selectedMember.name}</h2>
-              <button onClick={() => { setShowMemberModal(false); setSaveError(''); }} className="text-gray-400 text-xl">✕</button>
+        <div className="lf-p12-mov" role="presentation" onClick={closeEditModal}>
+          <div
+            className="lf-p12-mdl is-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="직원 정보 수정"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile is-info"><AdminIcon name="pencil" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">직원 정보 수정</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeEditModal}>
+                <AdminIcon name="x" size={20} />
+              </button>
             </div>
-            <div className="space-y-3">
-              <div>
-                <label className="text-sm text-gray-600 mb-1 block">역할</label>
-                <select value={editRole} onChange={e => setEditRole(e.target.value)}
-                  className="w-full border rounded-xl px-3 py-2 text-sm">
+            <div className="lf-p12-mdl-b">
+              <div className="lf-p12-who">
+                <span className="lf-p12-avatar">{(selectedMember.name || '?')[0]}</span>
+                <div className="lf-p12-who-txt">
+                  <b>{selectedMember.name}</b>
+                  <span>{selectedMember.email}</span>
+                </div>
+              </div>
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="meRole">역할</label>
+                <select id="meRole" className="lf-p12-sel" value={editRole} onChange={e => setEditRole(e.target.value)}>
                   <option value="member">팀원</option>
                   <option value="admin">관리자</option>
                 </select>
               </div>
-              <div>
-                <label className="text-sm text-gray-600 mb-1 block">팀 배정</label>
-                <select value={editTeam} onChange={e => setEditTeam(e.target.value)}
-                  className="w-full border rounded-xl px-3 py-2 text-sm">
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="meTeam">팀 배정</label>
+                <select id="meTeam" className="lf-p12-sel" value={editTeam} onChange={e => setEditTeam(e.target.value)}>
                   <option value="">팀 미배정</option>
                   {teams.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="text-sm text-gray-600 mb-1 block">연차 일수</label>
-                <input type="number" value={editAnnualLeave} onChange={e => setEditAnnualLeave(Number(e.target.value))}
-                  className="w-full border rounded-xl px-3 py-2 text-sm" />
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="meAnnual">연차 일수</label>
+                <input
+                  id="meAnnual"
+                  className="lf-p12-inp"
+                  type="number"
+                  min={0}
+                  max={60}
+                  inputMode="numeric"
+                  value={editAnnualLeave}
+                  onChange={e => setEditAnnualLeave(Number(e.target.value))}
+                />
               </div>
+              {saveError && (
+                <div role="alert" className="lf-p12-banner is-dng">
+                  <span className="lf-p12-banner-b" style={{ whiteSpace: 'pre-line' }}>{saveError}</span>
+                </div>
+              )}
             </div>
-            {saveError && (
-              <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 whitespace-pre-line">
-                {saveError}
-              </div>
-            )}
-            <div className="flex gap-2 mt-4">
-              <button onClick={() => handleDeleteMember(selectedMember.id)}
-                className="flex-1 py-2 border border-red-300 text-red-500 rounded-xl text-sm">삭제</button>
-              <button onClick={handleSaveMember} disabled={saving}
-                className="flex-1 py-2 bg-blue-500 text-white rounded-xl text-sm font-medium disabled:opacity-50">
-                {saving ? '저장 중...' : '저장'}
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-dng" onClick={() => handleDeleteMember(selectedMember.id)}>
+                <AdminIcon name="trash" size={15} />
+                <span>삭제</span>
+              </button>
+              <button type="button" className="lf-p12-b is-pri" style={{ flex: 2 }} onClick={handleSaveMember} disabled={saving}>
+                <AdminIcon name="check" size={16} />
+                <span>{saving ? '저장 중...' : '저장'}</span>
               </button>
             </div>
           </div>
         </div>
       )}
-
-      <TabBar active="members" />
     </div>
+
+    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
+    <TabBar active="members" />
+    </>
   );
 }

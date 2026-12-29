@@ -1,10 +1,20 @@
 'use client';
 
+// app/qna/page.tsx — P1-2 1단계 리뉴얼 (승강기 기술 Q&A)
+// · 기준 시안: work/ui-audit/p1-2-admin-redesign (after.js qnaHTML · modals.js modalQnaWrite)
+// · 슬레이트 네이비 lf- 토큰(.lf-p12 스코프) · 모노라인 SVG 아이콘 · 제조사 모노라인 링
+// · 기능·정보 구조·Supabase 쿼리·권한(isSuperAdmin·isPro)·라우팅·Realtime 구독 100% 보존 ·
+//   DB·스키마·API 변경 0 · P1-1 useToast / useConfirm 유지 (네이티브 alert/confirm/prompt 0)
+
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import PageTitleLogo from '@/components/PageTitleLogo';
+import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
+import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import AdminIcon, { ADMIN_BRANDS, ADMIN_TAG_TONE, BrandRing, adminBrandOf } from '@/components/ui/AdminIcon';
+import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
 // ─── 타입 ───
 interface QnaItem {
@@ -35,29 +45,11 @@ interface Answer {
   createdAt: string;
 }
 
-// ─── 제조사 ───
-const BRANDS = [
-  { id: 'otis',       label: 'OTIS',     fullLabel: 'OTIS (오티스)',       icon: '🔵', color: 'bg-blue-100 text-blue-700 border-blue-200'     },
-  { id: 'hyundai',    label: '현대',     fullLabel: '현대엘리베이터',       icon: '🟢', color: 'bg-green-100 text-green-700 border-green-200'   },
-  { id: 'tke',        label: 'TKE',      fullLabel: 'TKE (티센크루프)',     icon: '🟡', color: 'bg-yellow-100 text-yellow-700 border-yellow-200' },
-  { id: 'mitsubishi', label: '미쓰비시', fullLabel: '미쓰비시 엘리베이터',  icon: '🔴', color: 'bg-red-100 text-red-700 border-red-200'         },
-  { id: 'schindler',  label: '쉰들러',   fullLabel: '쉰들러',               icon: '🟠', color: 'bg-orange-100 text-orange-700 border-orange-200' },
-  { id: 'kone',       label: 'KONE',     fullLabel: 'KONE (코네)',          icon: '🔷', color: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
-  { id: 'other',      label: '그 외',    fullLabel: '그 외 기종',           icon: '⚙️', color: 'bg-gray-100 text-gray-600 border-gray-200'      },
-];
+// ─── 제조사 (표시 전용 — 시안 BRANDS: id/label/full/color) ───
+const BRANDS = ADMIN_BRANDS;
 
 // ─── 태그 ───
 const TAGS = ['전체','도어 고장','센서 오류','전기 계통','로프/권상기','점검','부품 교체','기타'];
-
-const TAG_COLORS: Record<string, string> = {
-  '도어 고장':   'bg-red-100 text-red-700',
-  '센서 오류':   'bg-orange-100 text-orange-700',
-  '전기 계통':   'bg-yellow-100 text-yellow-700',
-  '로프/권상기': 'bg-blue-100 text-blue-700',
-  '점검':        'bg-green-100 text-green-700',
-  '부품 교체':   'bg-purple-100 text-purple-700',
-  '기타':        'bg-gray-100 text-gray-600',
-};
 
 const toDateStr = (v: string | null | undefined) => {
   if (!v) return '';
@@ -65,7 +57,31 @@ const toDateStr = (v: string | null | undefined) => {
   return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 };
 
-const getBrand = (id: string) => BRANDS.find(b => b.id === id) || BRANDS[BRANDS.length - 1];
+const getBrand = (id: string) => adminBrandOf(id);
+
+const MODEL_PLACEHOLDER: Record<string, string> = {
+  otis:       '예) Gen2, GeN2 Plus, 506 NCE...',
+  hyundai:    '예) H시리즈, G시리즈, HMR...',
+  tke:        '예) Evolution, Synergy...',
+  mitsubishi: '예) GPS-III, LEHY-II...',
+  schindler:  '예) 3300, 5500...',
+  kone:       '예) MonoSpace, EcoDisc...',
+};
+
+// ─── 브랜드 배지 (제조사 모노라인 링 + 라벨 · 모델명) ───
+function BrandBadge({ item }: { item: QnaItem }) {
+  const brand = getBrand(item.brand);
+  const label = item.brand === 'other'
+    ? (item.customBrandName || '그 외')
+    : brand.label;
+  const modelStr = item.modelName ? ` · ${item.modelName}` : '';
+  return (
+    <span className="lf-p12-tag is-info">
+      <BrandRing brand={item.brand} size={12} />
+      {label}{modelStr}
+    </span>
+  );
+}
 
 // ─── 메인 컴포넌트 ───
 export default function QnaPage() {
@@ -95,6 +111,21 @@ export default function QnaPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const answerChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  // 질문 작성 모달 — 배경 스크롤 잠금 · 뒤로가기 닫기 · Esc 닫기
+  useBodyScrollLock(showWrite);
+  useBackClose(showWrite, () => setShowWrite(false));
+  useEffect(() => {
+    if (!showWrite) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowWrite(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showWrite]);
+
+  // 상세 진입 시 맨 위로
+  useEffect(() => {
+    if (selected) window.scrollTo(0, 0);
+  }, [selected]);
 
   // ─── 인증 ───
   useEffect(() => {
@@ -299,6 +330,7 @@ export default function QnaPage() {
 
       setForm({ title: '', content: '', tag: '기타', brand: '', modelName: '', customBrandName: '', isPublic: true });
       setShowWrite(false);
+      toast.success('질문을 등록했어요.');
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -335,6 +367,7 @@ export default function QnaPage() {
       );
       setSelected(prev => prev ? { ...prev, answerCount: prev.answerCount + 1 } : prev);
       setAnswerText('');
+      toast.success('답변을 등록했어요.');
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -357,499 +390,504 @@ export default function QnaPage() {
 
     setQnaList(prev => prev.filter(q => q.id !== id));
     if (selected?.id === id) setSelected(null);
+    toast.success('질문을 삭제했어요.');
   };
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-gray-400 text-sm">로딩 중...</p>
+      <div className="lf-p12 lf-p12-page">
+        <div className="lf-p12-loading">
+          <span className="lf-p12-spin" aria-hidden="true" />
+          <p>로딩 중...</p>
         </div>
       </div>
     );
   }
 
-  // ─── 브랜드 뱃지 ───
-  const BrandBadge = ({ item }: { item: QnaItem }) => {
-    const brand = getBrand(item.brand);
-    const label = item.brand === 'other'
-      ? `⚙️ ${item.customBrandName || '그 외'}`
-      : `${brand.icon} ${brand.label}`;
-    const modelStr = item.modelName ? ` · ${item.modelName}` : '';
-    return (
-      <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${brand.color}`}>
-        {label}{modelStr}
-      </span>
-    );
-  };
+  const canSubmitQuestion =
+    !!form.title.trim() && !!form.content.trim() && !!form.brand &&
+    !(form.brand === 'other' && !form.customBrandName.trim()) && !submitting;
+
+  const modelPlaceholder = MODEL_PLACEHOLDER[form.brand] || '예) 모델명 또는 기종명 입력';
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <>
+    <div className="lf-p12 lf-p12-page">
+      <AdminPageHeader
+        eyebrow="기술 Q&A · Pro 이상"
+        title="승강기 기술 Q&A"
+        backLabel={selected ? '목록' : '홈'}
+        onBack={() => { if (selected) setSelected(null); else router.push('/'); }}
+        right={
+          <button type="button" className="lf-p12-b is-pri is-sm" onClick={() => setShowWrite(true)}>
+            <AdminIcon name="plus" size={16} />
+            <span>질문하기</span>
+          </button>
+        }
+      />
 
-      {/* 헤더 */}
-      <header className="sticky top-0 z-50 bg-white border-b border-gray-100 shadow-sm">
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => selected ? setSelected(null) : router.push('/')}
-              className="text-gray-400 hover:text-gray-700 transition-colors text-xl leading-none"
-            >←</button>
-            <span className="font-black text-gray-900 text-sm flex items-center gap-2"><PageTitleLogo size={24} />승강기 기술 Q&A</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-400 hidden sm:block">
-              {userInfo?.name}
-              {myCompanyName && myCompanyName !== userInfo?.name && <> · {myCompanyName}</>}
-            </span>
-            <button
-              onClick={() => setShowWrite(true)}
-              className="bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors"
-            >
-              + 질문하기
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="max-w-6xl mx-auto px-4 py-6">
+      <main className="lf-p12-main" style={{ maxWidth: 1080 }}>
 
         {/* ── 목록 화면 ── */}
         {!selected && (
           <>
             {/* 필터 패널 */}
-            <div className="bg-white rounded-2xl p-4 mb-4 shadow-sm space-y-4">
-              <input
-                type="text"
-                value={searchText}
-                onChange={e => setSearchText(e.target.value)}
-                placeholder="🔍  제목, 내용, 기종명 검색..."
-                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              />
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-b" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="lf-p12-search">
+                  <AdminIcon name="search" size={18} />
+                  <input
+                    className="lf-p12-inp"
+                    type="search"
+                    value={searchText}
+                    onChange={e => setSearchText(e.target.value)}
+                    placeholder="제목, 내용, 기종명 검색"
+                    aria-label="질문 검색"
+                  />
+                </div>
 
-              {/* 제조사 필터 */}
-              <div>
-                <p className="text-xs font-bold text-gray-400 mb-2">제조사</p>
-                <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-                  <button
-                    onClick={() => setActiveBrand('all')}
-                    className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold border transition-all ${
-                      activeBrand === 'all'
-                        ? 'bg-gray-900 text-white border-gray-900'
-                        : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    🌐 전체
-                  </button>
-                  {BRANDS.map(brand => (
+                {/* 제조사 필터 */}
+                <div className="lf-p12-fld">
+                  <span className="lf-p12-flabel">제조사</span>
+                  <div className="lf-p12-chiprow scroll">
                     <button
-                      key={brand.id}
-                      onClick={() => setActiveBrand(brand.id)}
-                      className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold border transition-all ${
-                        activeBrand === brand.id
-                          ? brand.color + ' border-current'
-                          : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'
-                      }`}
+                      type="button"
+                      className="lf-p12-chip"
+                      aria-pressed={activeBrand === 'all'}
+                      onClick={() => setActiveBrand('all')}
                     >
-                      {brand.icon} {brand.label}
+                      <AdminIcon name="globe" size={14} />
+                      <span>전체</span>
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* 회사 필터 + 태그 필터 */}
-              <div className="flex flex-col sm:flex-row gap-3">
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setFilterMode('all')}
-                    className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                      filterMode === 'all' ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                    }`}
-                  >
-                    🌐 전체
-                  </button>
-                  <button
-                    onClick={() => setFilterMode('myCompany')}
-                    className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                      filterMode === 'myCompany' ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                    }`}
-                  >
-                    🏢 우리 회사만
-                  </button>
-                </div>
-                <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide flex-1">
-                  {TAGS.map(tag => (
-                    <button
-                      key={tag}
-                      onClick={() => setActiveTag(tag)}
-                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                        activeTag === tag ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                      }`}
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 결과 수 */}
-            <div className="px-1 mb-3">
-              <p className="text-xs text-gray-400">
-                {activeBrand !== 'all' && `${getBrand(activeBrand).icon} ${getBrand(activeBrand).fullLabel} · `}
-                {filtered.length}개의 질문
-              </p>
-            </div>
-
-            {/* 질문 목록 */}
-            {filtered.length === 0 ? (
-              <div className="bg-white rounded-2xl p-16 text-center shadow-sm">
-                <div className="text-5xl mb-4">💬</div>
-                <p className="text-gray-400 font-semibold mb-1">질문이 없습니다</p>
-                <p className="text-gray-300 text-sm mb-6">첫 번째 질문을 남겨보세요!</p>
-                <button
-                  onClick={() => setShowWrite(true)}
-                  className="bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl text-sm transition-colors"
-                >
-                  + 질문하기
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {filtered.map(item => (
-                  <button
-                    key={item.id}
-                    onClick={() => setSelected(item)}
-                    className="w-full bg-white hover:bg-emerald-50 border border-transparent hover:border-emerald-200 rounded-2xl p-5 text-left transition-all shadow-sm hover:shadow-md group"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-2">
-                          <BrandBadge item={item} />
-                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${TAG_COLORS[item.tag] || 'bg-gray-100 text-gray-600'}`}>
-                            {item.tag}
-                          </span>
-                          {!item.isPublic && (
-                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-600">
-                              🔒 우리 회사만
-                            </span>
-                          )}
-                          {item.authorUid === userInfo?.uid && (
-                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                              내 질문
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="font-bold text-gray-900 text-sm leading-snug line-clamp-2 group-hover:text-emerald-700 transition-colors mb-1">
-                          {item.title}
-                        </h3>
-                        <p className="text-xs text-gray-400 line-clamp-1">{item.content}</p>
-                      </div>
-                      <div className="text-right shrink-0 space-y-1">
-                        <div className={`text-sm font-black ${item.answerCount > 0 ? 'text-emerald-600' : 'text-gray-300'}`}>
-                          💬 {item.answerCount}
-                        </div>
-                        <div className="text-xs text-gray-400">{item.authorName}</div>
-                        <div className="text-xs text-gray-300">{toDateStr(item.createdAt).slice(0, 10)}</div>
-                      </div>
-                    </div>
-                    {isSuperAdmin && (
-                      <div className="mt-3 flex justify-end">
-                        <button
-                          onClick={e => { e.stopPropagation(); deleteQna(item.id); }}
-                          className="text-xs text-red-400 hover:text-red-600 transition-colors"
-                        >
-                          🗑 삭제
-                        </button>
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-
-        {/* ── 상세 화면 ── */}
-        {selected && (
-          <div className="max-w-3xl mx-auto">
-            {/* 질문 카드 */}
-            <div className="bg-white rounded-2xl p-6 shadow-sm mb-4">
-              <div className="flex items-center gap-2 flex-wrap mb-3">
-                <BrandBadge item={selected} />
-                <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${TAG_COLORS[selected.tag] || 'bg-gray-100 text-gray-600'}`}>
-                  {selected.tag}
-                </span>
-                {!selected.isPublic && (
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-red-100 text-red-600">
-                    🔒 우리 회사만
-                  </span>
-                )}
-              </div>
-              <h2 className="text-xl font-black text-gray-900 mb-3 leading-snug">{selected.title}</h2>
-              <p className="text-gray-600 text-sm leading-relaxed whitespace-pre-wrap bg-gray-50 rounded-xl p-4 mb-4">
-                {selected.content}
-              </p>
-              <div className="flex items-center justify-between text-xs text-gray-400">
-                <span>✍️ {selected.authorName} · {selected.companyName}</span>
-                <span>{toDateStr(selected.createdAt)}</span>
-              </div>
-            </div>
-
-            {/* 답변 목록 */}
-            <div className="mb-4">
-              <h3 className="text-sm font-black text-gray-700 mb-3 px-1">
-                💬 답변 {answers.length}개
-              </h3>
-              {answers.length === 0 ? (
-                <div className="bg-white rounded-2xl p-8 text-center shadow-sm">
-                  <div className="text-3xl mb-2">🤔</div>
-                  <p className="text-gray-400 text-sm">아직 답변이 없습니다. 첫 번째 답변을 남겨보세요!</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {answers.map((ans, idx) => (
-                    <div
-                      key={ans.id}
-                      className={`rounded-2xl p-5 shadow-sm ${
-                        ans.authorUid === userInfo?.uid
-                          ? 'bg-emerald-50 border border-emerald-100'
-                          : 'bg-white border border-gray-100'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-3 mb-3">
-                        <div className="flex items-center gap-2">
-                          <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0 ${
-                            ans.authorUid === userInfo?.uid ? 'bg-emerald-500' : 'bg-blue-400'
-                          }`}>
-                            {idx + 1}
-                          </div>
-                          <div>
-                            <span className="text-sm font-bold text-gray-800">{ans.authorName}</span>
-                            {ans.companyName && (
-                              <span className="ml-1.5 text-xs text-gray-400">· {ans.companyName}</span>
-                            )}
-                            {ans.authorUid === userInfo?.uid && (
-                              <span className="ml-1.5 text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-bold">
-                                내 답변
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <span className="text-xs text-gray-400 shrink-0">{toDateStr(ans.createdAt)}</span>
-                      </div>
-                      <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap pl-9">
-                        {ans.content}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 답변 입력 */}
-            <div className="bg-white rounded-2xl p-5 shadow-sm">
-              <h3 className="text-sm font-black text-gray-700 mb-3">✍️ 답변 작성</h3>
-              <textarea
-                value={answerText}
-                onChange={e => setAnswerText(e.target.value)}
-                placeholder="고장 대응 경험이나 해결 방법을 공유해주세요..."
-                rows={4}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-400 resize-none leading-relaxed"
-              />
-              <div className="flex justify-between items-center mt-3">
-                <span className="text-xs text-gray-400">{myCompanyName} · {userInfo?.name}</span>
-                <button
-                  onClick={submitAnswer}
-                  disabled={!answerText.trim() || submitting}
-                  className="bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-200 disabled:text-gray-400 text-white font-bold px-5 py-2.5 rounded-xl text-sm transition-colors"
-                >
-                  {submitting ? '등록 중...' : '답변 등록'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ── 질문 작성 모달 ── */}
-      {showWrite && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <h3 className="text-lg font-black text-gray-900">🔩 기술 질문하기</h3>
-                <button
-                  onClick={() => setShowWrite(false)}
-                  className="text-gray-400 hover:text-gray-700 text-2xl leading-none"
-                >×</button>
-              </div>
-
-              <div className="space-y-5">
-                {/* 제조사 선택 */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-2">
-                    제조사 선택 <span className="text-red-400">*</span>
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
                     {BRANDS.map(brand => (
                       <button
                         key={brand.id}
                         type="button"
-                        onClick={() => setForm(f => ({ ...f, brand: brand.id, customBrandName: '' }))}
-                        className={`flex items-center gap-2 px-3 py-3 rounded-xl border-2 text-sm font-bold transition-all text-left ${
-                          form.brand === brand.id
-                            ? brand.color + ' border-current'
-                            : 'border-gray-100 bg-gray-50 text-gray-500 hover:border-gray-200'
-                        }`}
+                        className="lf-p12-chip"
+                        aria-pressed={activeBrand === brand.id}
+                        onClick={() => setActiveBrand(brand.id)}
                       >
-                        <span className="text-lg">{brand.icon}</span>
-                        <span className="text-xs leading-tight">{brand.fullLabel}</span>
-                        {form.brand === brand.id && <span className="ml-auto text-xs font-black">✓</span>}
+                        <BrandRing brand={brand.id} size={14} />
+                        <span>{brand.label}</span>
                       </button>
                     ))}
                   </div>
-                  {form.brand === 'other' && (
-                    <div className="mt-3">
-                      <input
-                        type="text"
-                        value={form.customBrandName}
-                        onChange={e => setForm(f => ({ ...f, customBrandName: e.target.value }))}
-                        placeholder="제조사명 입력 (예: 금성엘리베이터, 예스코 등)"
-                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                      />
-                    </div>
-                  )}
                 </div>
 
-                {/* 기종/모델명 */}
-                {form.brand && (
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                      기종 / 모델명
-                      <span className="ml-1.5 text-gray-400 font-normal">(선택사항)</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={form.modelName}
-                      onChange={e => setForm(f => ({ ...f, modelName: e.target.value }))}
-                      placeholder={
-                        form.brand === 'otis'       ? '예) Gen2, GeN2 Plus, 506 NCE...' :
-                        form.brand === 'hyundai'    ? '예) H시리즈, G시리즈, HMR...' :
-                        form.brand === 'tke'        ? '예) Evolution, Synergy...' :
-                        form.brand === 'mitsubishi' ? '예) GPS-III, LEHY-II...' :
-                        form.brand === 'schindler'  ? '예) 3300, 5500...' :
-                        form.brand === 'kone'       ? '예) MonoSpace, EcoDisc...' :
-                        '예) 모델명 또는 기종명 입력'
-                      }
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                    />
+                {/* 회사 필터 + 태그 필터 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="lf-p12-chiprow">
+                    <button
+                      type="button"
+                      className="lf-p12-chip"
+                      aria-pressed={filterMode === 'all'}
+                      onClick={() => setFilterMode('all')}
+                    >
+                      <AdminIcon name="globe" size={14} />
+                      <span>전체</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="lf-p12-chip"
+                      aria-pressed={filterMode === 'myCompany'}
+                      onClick={() => setFilterMode('myCompany')}
+                    >
+                      <AdminIcon name="building" size={14} />
+                      <span>우리 회사만</span>
+                    </button>
                   </div>
-                )}
-
-                {/* 태그 */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-2">태그 선택</label>
-                  <div className="flex flex-wrap gap-2">
-                    {TAGS.filter(t => t !== '전체').map(tag => (
+                  <div className="lf-p12-chiprow scroll">
+                    {TAGS.map(tag => (
                       <button
                         key={tag}
                         type="button"
-                        onClick={() => setForm(f => ({ ...f, tag }))}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                          form.tag === tag
-                            ? TAG_COLORS[tag] + ' ring-2 ring-offset-1 ring-current'
-                            : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                        }`}
+                        className="lf-p12-chip tagchip"
+                        aria-pressed={activeTag === tag}
+                        onClick={() => setActiveTag(tag)}
                       >
                         {tag}
                       </button>
                     ))}
                   </div>
                 </div>
+              </div>
+            </div>
 
-                {/* 제목 */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                    제목 <span className="text-red-400">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={form.title}
-                    onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-                    placeholder="예) 도어가 중간에서 멈추고 다시 열려요"
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  />
-                </div>
+            {/* 결과 수 + 질문 목록 */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <p className="lf-p12-count">
+                {activeBrand !== 'all' && `${getBrand(activeBrand).full} · `}
+                <b>{filtered.length}</b>개의 질문
+              </p>
 
-                {/* 내용 */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                    상세 내용 <span className="text-red-400">*</span>
-                  </label>
-                  <textarea
-                    value={form.content}
-                    onChange={e => setForm(f => ({ ...f, content: e.target.value }))}
-                    placeholder="증상, 발생 상황, 시도해본 방법 등 자세히 적어주세요"
-                    rows={5}
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-400 resize-none"
-                  />
-                </div>
-
-                {/* 공개 범위 */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-2">공개 범위</label>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setForm(f => ({ ...f, isPublic: true }))}
-                      className={`flex-1 py-2.5 rounded-xl text-sm font-bold transition-all ${
-                        form.isPublic ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-500'
-                      }`}
-                    >
-                      🌐 전체 공개
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForm(f => ({ ...f, isPublic: false }))}
-                      className={`flex-1 py-2.5 rounded-xl text-sm font-bold transition-all ${
-                        !form.isPublic ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-500'
-                      }`}
-                    >
-                      🔒 우리 회사만
+              {filtered.length === 0 ? (
+                <div className="lf-p12-card">
+                  <div className="lf-p12-empty">
+                    <span className="lf-p12-tile is-lg"><AdminIcon name="message" size={20} /></span>
+                    <b>질문이 없습니다</b>
+                    <span>첫 번째 질문을 남겨보세요!</span>
+                    <button type="button" className="lf-p12-b is-pri" onClick={() => setShowWrite(true)}>
+                      <AdminIcon name="plus" size={16} />
+                      <span>질문하기</span>
                     </button>
                   </div>
-                  <p className="text-xs text-gray-400 mt-1.5">
-                    {form.isPublic
-                      ? '모든 Pro 이상 구독자가 볼 수 있습니다'
-                      : `${myCompanyName} 소속 멤버만 볼 수 있습니다`}
-                  </p>
+                </div>
+              ) : (
+                <div className="lf-p12-sec" style={{ gap: 8 }}>
+                  {filtered.map(item => (
+                    <div
+                      key={item.id}
+                      className="lf-p12-qa-card"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${item.title} — 질문 열기`}
+                      onClick={() => setSelected(item)}
+                      onKeyDown={e => {
+                        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                          e.preventDefault();
+                          setSelected(item);
+                        }
+                      }}
+                    >
+                      <div className="lf-p12-qa-main">
+                        <div className="lf-p12-qa-badges">
+                          <BrandBadge item={item} />
+                          <span className={`lf-p12-tag is-${ADMIN_TAG_TONE[item.tag] || 'neutral'}`}>
+                            {item.tag}
+                          </span>
+                          {!item.isPublic && (
+                            <span className="lf-p12-tag is-danger">
+                              <AdminIcon name="lock" size={12} />
+                              우리 회사만
+                            </span>
+                          )}
+                          {item.authorUid === userInfo?.uid && (
+                            <span className="lf-p12-tag is-ok">내 질문</span>
+                          )}
+                        </div>
+                        <div className="lf-p12-qa-title">{item.title}</div>
+                        <div className="lf-p12-qa-snip">{item.content}</div>
+                        <div className="lf-p12-qa-meta">
+                          <span><AdminIcon name="pen" size={12} /> {item.authorName}</span>
+                          {item.companyName && <span><AdminIcon name="building" size={12} /> {item.companyName}</span>}
+                          <span><AdminIcon name="message" size={12} /> 답변 {item.answerCount}개</span>
+                          <span><AdminIcon name="calendar" size={12} /> {toDateStr(item.createdAt)}</span>
+                        </div>
+                      </div>
+                      <div className="lf-p12-qa-side">
+                        <span className={`lf-p12-qa-ans${item.answerCount > 0 ? ' has' : ''}`}>
+                          <AdminIcon name="message" size={13} /> {item.answerCount}
+                        </span>
+                        <span className="lf-p12-qa-by">{item.authorName}</span>
+                        <span className="lf-p12-qa-date">{toDateStr(item.createdAt).slice(0, 10)}</span>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            className="lf-p12-b is-dng is-sm"
+                            aria-label="질문 삭제"
+                            onClick={e => { e.stopPropagation(); deleteQna(item.id); }}
+                            onKeyDown={e => e.stopPropagation()}
+                          >
+                            <AdminIcon name="trash" size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ── 상세 화면 ── */}
+        {selected && (
+          <>
+            {/* 질문 카드 */}
+            <article className="lf-p12-card">
+              <div className="lf-p12-card-b" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="lf-p12-qa-badges">
+                      <BrandBadge item={selected} />
+                      <span className={`lf-p12-tag is-${ADMIN_TAG_TONE[selected.tag] || 'neutral'}`}>
+                        {selected.tag}
+                      </span>
+                      {!selected.isPublic && (
+                        <span className="lf-p12-tag is-danger">
+                          <AdminIcon name="lock" size={12} />
+                          우리 회사만
+                        </span>
+                      )}
+                      {selected.authorUid === userInfo?.uid && (
+                        <span className="lf-p12-tag is-ok">내 질문</span>
+                      )}
+                    </div>
+                  </div>
+                  {isSuperAdmin && (
+                    <button type="button" className="lf-p12-b is-dng is-sm" onClick={() => deleteQna(selected.id)}>
+                      <AdminIcon name="trash" size={14} />
+                      <span>삭제</span>
+                    </button>
+                  )}
+                </div>
+                <h2 className="lf-p12-qa-h2">{selected.title}</h2>
+                <div className="lf-p12-q-content">{selected.content}</div>
+                <div className="lf-p12-qa-meta">
+                  <span>
+                    <AdminIcon name="pen" size={12} />
+                    {' '}{selected.authorName}{selected.companyName ? ` · ${selected.companyName}` : ''}
+                  </span>
+                  <span style={{ marginLeft: 'auto' }}>
+                    <AdminIcon name="calendar" size={12} /> {toDateStr(selected.createdAt)}
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            {/* 답변 목록 */}
+            <div className="lf-p12-sec" style={{ gap: 8 }}>
+              <div className="lf-p12-sec-t">
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <AdminIcon name="message" size={16} /> 답변 {answers.length}개
+                </h2>
+              </div>
+              {answers.length === 0 ? (
+                <div className="lf-p12-card">
+                  <div className="lf-p12-empty">
+                    <span className="lf-p12-tile is-lg"><AdminIcon name="message" size={20} /></span>
+                    <b>아직 답변이 없습니다.</b>
+                    <span>첫 번째 답변을 남겨보세요!</span>
+                  </div>
+                </div>
+              ) : (
+                answers.map((ans, idx) => (
+                  <div
+                    key={ans.id}
+                    className={`lf-p12-ans-card${ans.authorUid === userInfo?.uid ? ' mine' : ''}`}
+                  >
+                    <div className="lf-p12-ans-h">
+                      <span className="lf-p12-ans-num">{idx + 1}</span>
+                      <span className="lf-p12-ans-by">{ans.authorName}</span>
+                      {ans.companyName && <span className="lf-p12-ans-who">· {ans.companyName}</span>}
+                      {ans.authorUid === userInfo?.uid && <span className="lf-p12-tag is-ok">내 답변</span>}
+                      <span className="lf-p12-ans-date">{toDateStr(ans.createdAt)}</span>
+                    </div>
+                    <div className="lf-p12-ans-body">{ans.content}</div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* 답변 입력 */}
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-h">
+                <span className="lf-p12-tile is-sm"><AdminIcon name="pen" size={15} /></span>
+                <h3>답변 작성</h3>
+              </div>
+              <div className="lf-p12-card-b" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <textarea
+                  className="lf-p12-ta"
+                  aria-label="답변 내용"
+                  placeholder="고장 대응 경험이나 해결 방법을 공유해주세요..."
+                  rows={4}
+                  value={answerText}
+                  onChange={e => setAnswerText(e.target.value)}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="lf-p12-small lf-p12-muted" style={{ fontWeight: 600 }}>
+                    {myCompanyName} · {userInfo?.name}
+                  </span>
+                  <button
+                    type="button"
+                    className="lf-p12-b is-pri"
+                    onClick={submitAnswer}
+                    disabled={!answerText.trim() || submitting}
+                  >
+                    <AdminIcon name="check" size={16} />
+                    <span>{submitting ? '등록 중...' : '답변 등록'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* ── 질문 작성 모달 ── */}
+      {showWrite && (
+        <div className="lf-p12-mov" role="presentation" onClick={() => setShowWrite(false)}>
+          <div
+            className="lf-p12-mdl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="기술 질문하기"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile"><AdminIcon name="wrench" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">기술 질문하기</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={() => setShowWrite(false)}>
+                <AdminIcon name="x" size={20} />
+              </button>
+            </div>
+
+            <div className="lf-p12-mdl-b">
+              {/* 제조사 선택 */}
+              <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">제조사 선택 <span className="lf-p12-req">*</span></span>
+                <div className="lf-p12-optgrid c2">
+                  {BRANDS.map(brand => (
+                    <button
+                      key={brand.id}
+                      type="button"
+                      className="lf-p12-opt is-brandopt"
+                      aria-pressed={form.brand === brand.id}
+                      onClick={() => setForm(f => ({ ...f, brand: brand.id, customBrandName: '' }))}
+                    >
+                      <BrandRing brand={brand.id} size={16} />
+                      <span style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>{brand.full}</span>
+                      {form.brand === brand.id && <AdminIcon name="check" size={15} />}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* 등록 버튼 */}
-              <div className="flex gap-3 mt-6">
-                <button
-                  onClick={() => setShowWrite(false)}
-                  className="flex-1 py-3 rounded-2xl border border-gray-200 text-gray-600 font-bold text-sm"
-                >
-                  취소
-                </button>
-                <button
-                  onClick={submitQuestion}
-                  disabled={
-                    !form.title.trim() || !form.content.trim() || !form.brand ||
-                    (form.brand === 'other' && !form.customBrandName.trim()) || submitting
-                  }
-                  className="flex-[2] bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-200 disabled:text-gray-400 text-white font-black py-3 rounded-2xl text-sm transition-colors"
-                >
-                  {submitting ? '등록 중...' : '질문 등록하기'}
-                </button>
+              {form.brand === 'other' && (
+                <div className="lf-p12-fld">
+                  <label className="lf-p12-flabel" htmlFor="qfCustom">
+                    제조사명 <span className="lf-p12-req">*</span>
+                  </label>
+                  <input
+                    id="qfCustom"
+                    className="lf-p12-inp"
+                    type="text"
+                    value={form.customBrandName}
+                    onChange={e => setForm(f => ({ ...f, customBrandName: e.target.value }))}
+                    placeholder="예: 금성엘리베이터, 예스코 등"
+                  />
+                </div>
+              )}
+
+              {/* 기종/모델명 */}
+              {form.brand && (
+                <div className="lf-p12-fld">
+                  <label className="lf-p12-flabel" htmlFor="qfModel">
+                    기종 / 모델명 <span className="lf-p12-muted" style={{ fontWeight: 600 }}>(선택사항)</span>
+                  </label>
+                  <input
+                    id="qfModel"
+                    className="lf-p12-inp"
+                    type="text"
+                    value={form.modelName}
+                    onChange={e => setForm(f => ({ ...f, modelName: e.target.value }))}
+                    placeholder={modelPlaceholder}
+                  />
+                </div>
+              )}
+
+              {/* 태그 */}
+              <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">태그 선택</span>
+                <div className="lf-p12-optgrid c3">
+                  {TAGS.filter(t => t !== '전체').map(tag => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="lf-p12-opt"
+                      aria-pressed={form.tag === tag}
+                      onClick={() => setForm(f => ({ ...f, tag }))}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {/* 제목 */}
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="qfTitle">
+                  제목 <span className="lf-p12-req">*</span>
+                </label>
+                <input
+                  id="qfTitle"
+                  className="lf-p12-inp"
+                  type="text"
+                  value={form.title}
+                  onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
+                  placeholder="예) 도어가 중간에서 멈추고 다시 열려요"
+                />
+              </div>
+
+              {/* 내용 */}
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="qfContent">
+                  상세 내용 <span className="lf-p12-req">*</span>
+                </label>
+                <textarea
+                  id="qfContent"
+                  className="lf-p12-ta"
+                  rows={5}
+                  value={form.content}
+                  onChange={e => setForm(f => ({ ...f, content: e.target.value }))}
+                  placeholder="증상, 발생 상황, 시도해본 방법 등 자세히 적어주세요"
+                />
+              </div>
+
+              {/* 공개 범위 */}
+              <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">공개 범위</span>
+                <div className="lf-p12-optgrid c2">
+                  <button
+                    type="button"
+                    className="lf-p12-opt"
+                    aria-pressed={form.isPublic}
+                    onClick={() => setForm(f => ({ ...f, isPublic: true }))}
+                  >
+                    <AdminIcon name="globe" size={15} />
+                    <span>전체 공개</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="lf-p12-opt"
+                    aria-pressed={!form.isPublic}
+                    onClick={() => setForm(f => ({ ...f, isPublic: false }))}
+                  >
+                    <AdminIcon name="lock" size={15} />
+                    <span>우리 회사만</span>
+                  </button>
+                </div>
+                <p className="lf-p12-fhint">
+                  {form.isPublic
+                    ? '모든 Pro 이상 구독자가 볼 수 있습니다'
+                    : `${myCompanyName} 소속 멤버만 볼 수 있습니다`}
+                </p>
+              </div>
+            </div>
+
+            {/* 등록 버튼 */}
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={() => setShowWrite(false)}>
+                취소
+              </button>
+              <button
+                type="button"
+                className="lf-p12-b is-pri"
+                style={{ flex: 2 }}
+                onClick={submitQuestion}
+                disabled={!canSubmitQuestion}
+              >
+                <AdminIcon name="check" size={16} />
+                <span>{submitting ? '등록 중...' : '질문 등록하기'}</span>
+              </button>
             </div>
           </div>
         </div>
       )}
     </div>
+
+    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
+    <TabBar active="qna" />
+    </>
   );
 }
