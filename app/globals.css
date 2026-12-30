@@ -9416,8 +9416,9 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 :root[data-theme="dark"] .d2-sw.on em { color: #FFFFFF; }
 @container (max-width: 430px) {
   .d2-sw { height: 44px; padding: 0 10px; font-size: 12.5px; }
-  /* 팀이 많아도 헤더 1행 유지 — 칩 줄은 가로 스크롤(스크롤바 숨김) */
+  /* 팀이 많아도 헤더 1행 유지 — 칩 줄은 가로 스크롤(스크롤바 숨김), 제목('홈')은 줄이지 않는다 */
   .d2-top { flex-wrap: nowrap; }
+  .d2-top > div:first-child { flex: 0 0 auto; }
   .d2-switch { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .d2-switch::-webkit-scrollbar { display: none; }
 }
@@ -9500,6 +9501,7 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 }
 @container (min-width: 431px) and (max-width: 899px) {
   .d2-top { min-height: 60px; flex-wrap: nowrap; }
+  .d2-top > div:first-child { flex: 0 0 auto; }
   .d2-switch { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .d2-switch::-webkit-scrollbar { display: none; }
 }
