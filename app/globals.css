@@ -9026,3 +9026,149 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 .lf-fu2-empty b { font-size: 15px; font-weight: 800; color: var(--lf-text); }
 .lf-fu2-em-ic { width: 46px; height: 46px; border-radius: 14px; background: #ECFDF5; color: #047857; display: grid; place-items: center; border: 1px solid #A7F3D0; margin-bottom: 4px; }
 :root[data-theme="dark"] .lf-fu2-em-ic { background: #0F3D2E; color: #6EE7B7; border-color: #1E6B52; }
+
+/* ============================================================
+   AI 자동화 API 키 카드 (/settings) — components/settings/AgentApiKeyCard
+   .lf-ak-* · 기존 슬레이트 네이비 --lf-* 토큰만 사용 (라이트/다크 공용)
+   ============================================================ */
+.lf-ak-card {
+  --ak-ok-bg: #ECFDF5; --ak-ok-fg: #047857; --ak-ok-line: #A7F3D0;
+  --ak-field-bg: #F5F3FF; --ak-field-fg: #6D28D9; --ak-field-line: #DDD6FE;
+  background: var(--lf-surface); border: 1px solid var(--lf-border); border-radius: 14px;
+  padding: 18px; margin-bottom: 16px; min-width: 0; box-sizing: border-box;
+}
+:root[data-theme="dark"] .lf-ak-card {
+  --ak-ok-bg: #103B2C; --ak-ok-fg: #6EE7B7; --ak-ok-line: #1E6B4F;
+  --ak-field-bg: #2E2352; --ak-field-fg: #C4B5FD; --ak-field-line: #6D28D9;
+}
+.lf-ak-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
+.lf-ak-ic { width: 28px; height: 28px; border-radius: 8px; background: var(--lf-accent-soft); color: var(--lf-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.lf-ak-title { font-size: 14.5px; font-weight: 800; color: var(--lf-text); min-width: 0; overflow-wrap: anywhere; }
+.lf-ak-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lf-ak-badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; line-height: 1.3; border: 1px solid transparent; white-space: nowrap;
+}
+.lf-ak-badge i { font-style: normal; font-size: 9px; line-height: 1; }
+.lf-ak-badge--ok { background: var(--ak-ok-bg); color: var(--ak-ok-fg); border-color: var(--ak-ok-line); }
+.lf-ak-badge--warn { background: var(--lf-warn-soft); color: var(--lf-warn-text); border-color: var(--lf-warn-line); }
+.lf-ak-badge--off { background: var(--lf-chip-bg); color: var(--lf-chip-fg); border-color: var(--lf-chip-line); }
+.lf-ak-badge--plain { background: var(--lf-surface-2); color: var(--lf-text-soft); border-color: var(--lf-border); }
+.lf-ak-badge--admin { background: var(--lf-accent-soft); color: var(--lf-chip-fg-co); border-color: var(--lf-chip-line-co); }
+.lf-ak-badge--field { background: var(--ak-field-bg); color: var(--ak-field-fg); border-color: var(--ak-field-line); }
+.lf-ak-badge--mine { background: var(--lf-chip-bg); color: var(--lf-chip-fg); border-color: var(--lf-chip-line); }
+
+.lf-ak-note { font-size: 12px; color: var(--lf-muted); margin: 8px 0 0; line-height: 1.55; overflow-wrap: anywhere; }
+.lf-ak-hint { font-size: 11.5px; color: var(--lf-muted); margin: 6px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.lf-ak-hint code, .lf-ak-note code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.lf-ak-errText { color: var(--lf-danger-text); }
+.lf-ak-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.lf-ak-banner {
+  margin-top: 12px; border-radius: 12px; padding: 12px; border: 1px solid var(--lf-border);
+  display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.55; color: var(--lf-text);
+  overflow-wrap: anywhere; min-width: 0;
+}
+.lf-ak-banner b { font-size: 13px; font-weight: 800; }
+.lf-ak-banner--claim, .lf-ak-banner--warn { background: var(--lf-warn-soft); border-color: var(--lf-warn-line); }
+.lf-ak-banner--claim b, .lf-ak-banner--warn b { color: var(--lf-warn-text); }
+.lf-ak-banner--off { background: var(--lf-chip-bg); border-color: var(--lf-chip-line); }
+.lf-ak-banner--off b { color: var(--lf-text); }
+
+.lf-ak-actions { margin-top: 12px; }
+.lf-ak-panel { margin-top: 12px; border: 1px solid var(--lf-border); border-radius: 12px; padding: 12px; background: var(--lf-surface); min-width: 0; }
+.lf-ak-lab { font-size: 11.5px; color: var(--lf-muted); font-weight: 700; margin-bottom: 6px; }
+.lf-ak-input, .lf-ak-select {
+  width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--lf-border);
+  background: var(--lf-surface); color: var(--lf-text); font-size: 14px; padding: 0 12px;
+  box-sizing: border-box; outline: none; min-width: 0;
+}
+.lf-ak-input:focus, .lf-ak-select:focus { border-color: var(--lf-accent); box-shadow: 0 0 0 3px var(--lf-accent-soft); }
+.lf-ak-seg { display: flex; gap: 4px; }
+.lf-ak-seg-btn {
+  flex: 1 1 0; min-width: 0; min-height: 42px; padding: 4px 6px; border-radius: 10px;
+  border: 1px solid var(--lf-border); background: var(--lf-surface); color: var(--lf-muted);
+  font-size: 12.5px; font-weight: 700; line-height: 1.3; cursor: pointer; white-space: normal;
+}
+.lf-ak-seg-btn.on { background: var(--lf-accent-soft); color: var(--lf-text); border-color: var(--lf-accent-line); font-weight: 800; }
+
+.lf-ak-scope-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 6px; }
+.lf-ak-scope {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 10px;
+  border: 1px solid var(--lf-border); background: var(--lf-surface-2); min-width: 0; cursor: pointer;
+}
+.lf-ak-scope input { margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--lf-accent); }
+.lf-ak-scope-tx { min-width: 0; }
+.lf-ak-scope-tx b { display: block; font-size: 12.5px; font-weight: 700; color: var(--lf-text); line-height: 1.35; overflow-wrap: anywhere; }
+.lf-ak-scope-tx em { display: block; font-style: normal; font-size: 11px; color: var(--lf-muted); margin-top: 2px; line-height: 1.35; overflow-wrap: anywhere; }
+.lf-ak-scope.is-locked { opacity: .65; cursor: not-allowed; }
+
+.lf-ak-listhead {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--lf-border);
+  font-size: 12.5px; font-weight: 800; color: var(--lf-text);
+}
+.lf-ak-count { font-size: 11.5px; color: var(--lf-muted); font-weight: 700; white-space: nowrap; }
+.lf-ak-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.lf-ak-key {
+  border: 1px solid var(--lf-border); border-radius: 12px; padding: 12px;
+  background: var(--lf-surface-2); min-width: 0; box-sizing: border-box;
+}
+.lf-ak-key.is-revoked { opacity: .82; }
+.lf-ak-key-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.lf-ak-name { font-size: 13.5px; font-weight: 800; color: var(--lf-text); overflow-wrap: anywhere; min-width: 0; line-height: 1.4; }
+.lf-ak-key.is-revoked .lf-ak-name, .lf-ak-key.is-revoked .lf-ak-mask { color: var(--lf-muted); }
+.lf-ak-mask {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13.5px; font-weight: 700; color: var(--lf-text);
+  background: var(--lf-surface); border: 1px dashed var(--lf-border-strong); border-radius: 8px;
+  padding: 6px 10px; margin-top: 8px; overflow-wrap: anywhere; letter-spacing: .2px; line-height: 1.4;
+}
+.lf-ak-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11.5px; color: var(--lf-text-soft); line-height: 1.5; }
+.lf-ak-meta span { min-width: 0; overflow-wrap: anywhere; }
+.lf-ak-meta i { font-style: normal; color: var(--lf-muted); margin-right: 4px; font-weight: 700; }
+.lf-ak-key-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.lf-ak-mini {
+  min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--lf-border);
+  background: var(--lf-surface); color: var(--lf-text-soft); font-size: 12.5px; font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.lf-ak-mini:hover { background: var(--lf-bg); }
+.lf-ak-mini:disabled { opacity: .55; cursor: default; }
+.lf-ak-mini--danger { color: var(--lf-danger-text); border-color: var(--lf-danger-line); background: var(--lf-danger-soft); }
+
+.lf-ak-edit-actions { display: flex; gap: 8px; margin-top: 14px; }
+.lf-ak-logs { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--lf-border); }
+.lf-ak-loglist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lf-ak-logrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--lf-text-soft); line-height: 1.4; min-width: 0; }
+.lf-ak-logtime { color: var(--lf-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lf-ak-logst { font-weight: 800; padding: 1px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.lf-ak-logst--ok { background: var(--ak-ok-bg); color: var(--ak-ok-fg); }
+.lf-ak-logst--bad { background: var(--lf-danger-soft); color: var(--lf-danger-text); }
+.lf-ak-logact { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+.lf-ak-logms { color: var(--lf-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.lf-ak-modal-ov {
+  position: fixed; inset: 0; z-index: 1200; background: rgba(15, 23, 42, .58);
+  display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
+}
+.lf-ak-modal {
+  width: 100%; max-width: 440px; max-height: calc(100vh - 32px); overflow-y: auto;
+  background: var(--lf-surface); border: 1px solid var(--lf-border); border-radius: 16px;
+  padding: 18px; box-shadow: 0 20px 50px rgba(15, 23, 42, .35); box-sizing: border-box;
+}
+.lf-ak-modal-title { font-size: 15px; font-weight: 800; color: var(--lf-text); margin: 0 0 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.lf-ak-secret {
+  display: block; margin-top: 12px; padding: 12px; border-radius: 10px;
+  border: 1px solid var(--lf-border-strong); background: var(--lf-bg); color: var(--lf-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px; font-weight: 700; letter-spacing: .3px; line-height: 1.5;
+  overflow-wrap: anywhere; word-break: break-all; user-select: all; -webkit-user-select: all;
+}
+.lf-ak-modal-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+@media (max-width: 410px) {
+  .lf-ak-card { padding: 14px; }
+  .lf-ak-seg-btn { font-size: 12px; padding: 4px 4px; }
+  .lf-ak-mini { padding: 0 10px; }
+}

@@ -8,6 +8,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import UiCard from "@/components/ui/UiCard";
 import UiButton from "@/components/ui/UiButton";
 import { useToast, useConfirm } from "@/components/ui/UiFeedbackProvider";
+import AgentApiKeyCard from "@/components/settings/AgentApiKeyCard";
 import { LF, lfSelectStyle } from "@/lib/ui-tokens";
 import { fetchUserProfile } from "@/lib/account";
 import {
@@ -626,6 +627,11 @@ export default function SettingsPage() {
             </>
           )}
         </Card>
+
+        {/* AI 자동화 API 키 — 회사 관리자 전용 (개인 계정 미표시) */}
+        {isAdmin && !isPersonal && (
+          <AgentApiKeyCard uid={uid} companyId={companyId} name={name} role={role} superAdmin={superAdmin} />
+        )}
 
         {/* 초대코드로 회사 합류 — 개인 계정 전용 진입점 */}
         {isPersonal && (
