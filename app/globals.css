@@ -1768,7 +1768,7 @@ details[open] .chev { transform: rotate(180deg); }
    PC(≥720px): 가운데 다이얼로그 · 모바일(≤719px): 풀폭 바텀시트
    기존 .lf-ts-* 규칙은 건드리지 않고 모달 전용 클래스만 추가.
    ============================================================ */
-.lf-tsm-ov { position: fixed; inset: 0; z-index: 60; background: rgba(15,23,42,.52); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.lf-tsm-ov { position: fixed; inset: 0; z-index: 70; background: rgba(15,23,42,.52); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .lf-tsm-ov, .lf-tsm-ov * { box-sizing: border-box; }
 .lf-tsm-ov button { font-family: inherit; cursor: pointer; }
 .lf-tsm-ov a { text-decoration: none; }
@@ -5229,6 +5229,12 @@ button.d2-kpi:active { background: #FAFBFC; }
 .aw { position: fixed; right: 18px; bottom: 18px; z-index: 60; font-family: var(--lf-font); }
 .aw.collapsed-chip { right: 18px; bottom: 18px; }
 .aw.aw-narrow, .aw.aw-narrow.collapsed-chip { right: 12px; bottom: 92px; }
+/* P2 수정(2026-12-31): 모달(오버레이)이 열려 있는 동안에는 미처리 업무 플로팅 위젯을 숨긴다.
+   390px 에서 현장 상세 시트(.lf-tsm-ov)·고장 접수 모달(.lf-fault-modal-ov) 위에 칩이 떠 버튼을 가리던 문제.
+   모달이 닫히면 원래 자리(1920 우하단 18/18 · 390 칩)로 그대로 돌아온다. */
+body:has(.lf-tsm-ov) .aw,
+body:has(.lf-fault-modal-ov) .aw,
+body:has(.lf-mo) .aw { display: none !important; }
 /* 모바일(≤767 = 하단 알약 바가 뜨는 폭): 바 12+62 · 힌트 21+27(칩 19+간격 4+핸들 4) → 힌트 꼭대기 122px + 10 여유 = 132px.
    힌트('위로 올리면 전체메뉴')·알약 바와 위젯(칩·펼친 카드·오류 카드)의 교차 0. */
 @media (max-width: 767px) {

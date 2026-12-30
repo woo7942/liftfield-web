@@ -8,6 +8,7 @@ import { checkTenantGate } from '@/lib/tenantGate';
 import { accountTypeOf } from '@/lib/account';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { pickStartPage } from '@/lib/userPrefs';
+import { safeRedirectPath } from '@/lib/safeRedirect';
 
 function LoginContent() {
   const router = useRouter();
@@ -18,7 +19,7 @@ function LoginContent() {
   const [error, setError] = useState('');
   const [trialBanner, setTrialBanner] = useState('');
 
-  const redirectParam = searchParams.get('redirect') || '';
+  const redirectParam = safeRedirectPath(searchParams.get('redirect'), '');
   const inviteCodeMatch = redirectParam.match(/code=([^&]+)/);
   const inviteCode = inviteCodeMatch ? inviteCodeMatch[1] : '';
 
@@ -95,6 +96,7 @@ function LoginContent() {
       const isMember = userData.role === 'member';
 
       // 설정 › 현장 편의 › 기본 시작 화면 (저장값이 없으면 기존 흐름 '/dashboard' 그대로)
+      // P2 보안 수정(2026-12-31): 내부 경로('/'로 시작, '//'·'\'·'://' 없음)만 허용 — 오픈 리다이렉트 차단
       const redirectUrl = redirectParam || pickStartPage('/dashboard');
       if (redirectUrl.startsWith('/join')) {
         router.push(redirectUrl);

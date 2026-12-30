@@ -4,6 +4,7 @@
 //  · part_name·quantity·unit·replaced_on·memo·photo_path 만 받는다.
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/api-auth';
+import { isValidReplacementPhotoPath } from '@/lib/replacementPhotoPath';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -57,8 +58,8 @@ export async function POST(req: NextRequest) {
   const memo = typeof body.memo === 'string' ? body.memo.trim().slice(0, 500) : '';
   const photoPathRaw = typeof body.photo_path === 'string' ? body.photo_path.trim() : '';
   const photoPath = photoPathRaw ? photoPathRaw.slice(0, 300) : null;
-  if (photoPath && !photoPath.startsWith(`${companyId}/`)) {
-    return NextResponse.json({ error: '사진 경로가 올바르지 않아요.' }, { status: 422, headers: NO_STORE });
+  if (photoPath && !isValidReplacementPhotoPath(photoPath, companyId)) {
+    return NextResponse.json({ error: '사진 경로가 올바르지 않아요.' }, { status: 400, headers: NO_STORE });
   }
 
   try {

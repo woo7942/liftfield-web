@@ -39,6 +39,80 @@ self.addEventListener('notificationclick', function (event) {
   );
 });
 
+// ── 서비스워커 재구독 인증 — P1 보안 수정(2026-12-31) ─────────────────────
+//  · /api/push/resubscribe 는 로그인 세션(Authorization: Bearer)을 요구한다.
+//  · 서비스워커는 localStorage 를 못 읽으므로, 앱(lib/pushClient.ts)이 로그인 세션을
+//    IndexedDB('lf-push-auth' / 'kv' 키 'session')에 캐시해 둔 값을 읽는다.
+//  · 토큰이 만료됐으면 refresh_token 으로 Supabase Auth 에서 갱신을 1회 시도한다.
+//  · 캐시가 없거나 갱신이 실패하면 조용히 넘어간다 — 앱을 열 때 lib/pushClient.ts 가
+//    현재 구독을 push_subscriptions 에 다시 upsert 하므로 푸시 수신은 유지된다.
+function readSwAuth() {
+  return new Promise(function (resolve) {
+    try {
+      if (typeof indexedDB === 'undefined') return resolve(null);
+      var req = indexedDB.open('lf-push-auth', 1);
+      req.onupgradeneeded = function () {
+        try { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); } catch (e) {}
+      };
+      req.onerror = function () { resolve(null); };
+      req.onsuccess = function () {
+        var db = req.result;
+        try {
+          var tx = db.transaction('kv', 'readonly');
+          var g = tx.objectStore('kv').get('session');
+          g.onsuccess = function () { try { db.close(); } catch (e) {} resolve(g.result || null); };
+          g.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      };
+    } catch (e) { resolve(null); }
+  });
+}
+
+function saveSwAuth(rec) {
+  return new Promise(function (resolve) {
+    try {
+      var req = indexedDB.open('lf-push-auth', 1);
+      req.onerror = function () { resolve(); };
+      req.onsuccess = function () {
+        var db = req.result;
+        try {
+          var tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(rec, 'session');
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+          tx.onerror = function () { resolve(); };
+        } catch (e) { resolve(); }
+      };
+    } catch (e) { resolve(); }
+  });
+}
+
+async function swAccessToken() {
+  var rec = await readSwAuth();
+  if (!rec || !rec.access_token) return null;
+  var now = Date.now();
+  if (!rec.expires_at || rec.expires_at * 1000 > now + 60000) return rec.access_token;
+  if (rec.refresh_token && rec.supabase_url && rec.anon_key) {
+    try {
+      var r = await fetch(String(rec.supabase_url).replace(/\/+$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': rec.anon_key },
+        body: JSON.stringify({ refresh_token: rec.refresh_token }),
+      });
+      if (r.ok) {
+        var j = await r.json();
+        if (j && j.access_token) {
+          rec.access_token = j.access_token;
+          rec.refresh_token = j.refresh_token || rec.refresh_token;
+          rec.expires_at = j.expires_at || 0;
+          await saveSwAuth(rec);
+          return rec.access_token;
+        }
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
 // 브라우저가 푸시 구독을 갈아끼울 때(pushsubscriptionchange) 새 구독을 서버에 다시 등록한다.
 //  · oldSubscription 의 endpoint 행을 찾아 새 endpoint/keys 로 교체 (/api/push/resubscribe)
 //  · 새 구독 객체가 이벤트에 없으면 기존 applicationServerKey 로 다시 subscribe 한다
@@ -66,9 +140,11 @@ self.addEventListener('pushsubscriptionchange', function (event) {
         const p256dh = (j.keys && j.keys.p256dh) || '';
         const auth = (j.keys && j.keys.auth) || '';
         if (!endpoint || !p256dh || !auth || !oldEndpoint) return;
+        var token = await swAccessToken();
+        if (!token) return; // 로그인 세션 캐시 없음 → 앱 열 때 pushClient 가 재등록
         await fetch('/api/push/resubscribe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
           body: JSON.stringify({ oldEndpoint: oldEndpoint, endpoint: endpoint, p256dh: p256dh, auth: auth }),
         });
       } catch (e) {

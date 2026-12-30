@@ -242,6 +242,16 @@ export default function WorkPage() {
   const [inspects, setInspects] = useState<any[]>([]);
   const [activeSites, setActiveSites] = useState(0);
   const [completedToday, setCompletedToday] = useState(0);
+  // P2 수정(2026-12-31): 날짜 표시는 마운트 후에만 계산한다.
+  //  · 렌더 중 new Date() 를 쓰면 정적 사전렌더 HTML(빌드/재배포 시점 날짜)과
+  //    클라이언트(자정 넘긴 날짜)가 달라져 매일 00시~재배포 사이 React #418 이 났다.
+  //  · 서버·클라이언트 첫 렌더는 빈 문자열로 같고, useEffect 에서 오늘 날짜를 채운다.
+  const [dateLabel, setDateLabel] = useState("");
+  useEffect(() => {
+    const now = new Date();
+    const weekday = ["일", "월", "화", "수", "목", "금", "토"][now.getDay()];
+    setDateLabel(`${now.getMonth() + 1}월 ${now.getDate()}일 ${weekday}요일`);
+  }, []);
 
   // ── P2-8: /work 홈 60초 폴링 최적화 ─────────────────────────────
   //  · 탭이 숨겨진 동안(document.hidden)에는 60초 폴링을 건너뛴다(배터리·egress 절약).
@@ -476,9 +486,6 @@ export default function WorkPage() {
   const companyName = pick(userRaw, ["company_display_name", "company_name", "company", "corp_name"], "-");
   const teamName = pick(userRaw, ["team", "team_name"], "-");
 
-  const _now = new Date();
-  const _weekday = ["일", "월", "화", "수", "목", "금", "토"][_now.getDay()];
-  const dateLabel = `${_now.getMonth() + 1}월 ${_now.getDate()}일 ${_weekday}요일`;
   const headerEyebrow = [
     dateLabel,
     !personal && teamName && teamName !== "-" ? teamName : "",

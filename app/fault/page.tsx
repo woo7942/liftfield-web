@@ -5,6 +5,7 @@ import { useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiClient';
+import { escapeHtml, escapeHtmlMultiline } from '@/lib/escapeHtml';
 import { C, Icon, pick } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
@@ -644,8 +645,9 @@ export default function FaultPage() {
     const site = sites.find(s => s.id === fault.site_id);
     const docTitle = safeFileTitle(`${fault.site_name} ${fault.hogi_no} 고장처리보고서`);
 
+    // P2 보안 수정(2026-12-31): 인쇄 HTML 에 들어가는 모든 동적 값은 escapeHtml 로 escape
     printHtml(`<!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"/><title>${docTitle}</title>
+<html lang="ko"><head><meta charset="utf-8"/><title>${escapeHtml(docTitle)}</title>
 <style>
   @page { size: A4 portrait; margin: 20mm 15mm; }
   * { box-sizing: border-box; }
@@ -673,40 +675,40 @@ export default function FaultPage() {
     <div class="title">고 장 처 리 보 고 서</div>
   </div>
   <div class="doc-info">
-    <div>문서번호: <strong>${docNo}</strong></div>
-    <div>출력일자: <strong>${todayStr}</strong></div>
+    <div>문서번호: <strong>${escapeHtml(docNo)}</strong></div>
+    <div>출력일자: <strong>${escapeHtml(todayStr)}</strong></div>
   </div>
   <table class="main">
-    <tr><th>현장명</th><td>${fault.site_name||'-'}</td><th>호기</th><td>${fault.hogi_no||'-'}${fault.elevator_no?` (${fault.elevator_no})`:''}</td></tr>
-    <tr><th>주소</th><td colspan="3">${site?.address||'-'}</td></tr>
-    <tr><th>담당자</th><td>${fault.assigned_name||'-'}</td><th>처리상태</th><td><span class="badge">${STATUS_LABEL[fault.status]||fault.status}</span></td></tr>
-    ${fault.reporter_phone?`<tr><th>신고자 연락처</th><td colspan="3">${fault.reporter_phone}</td></tr>`:''}
-    ${fault.maker ? `<tr><th>제조사·모델</th><td colspan="3">${fault.maker} ${fault.model || ''}</td></tr>` : ''}
-     ${fault.error_codes && fault.error_codes.length > 0 ? `<tr><th>에러코드</th><td colspan="3">${fault.error_codes.join(', ')}</td></tr>` : ''}
+    <tr><th>현장명</th><td>${escapeHtml(fault.site_name||'-')}</td><th>호기</th><td>${escapeHtml(fault.hogi_no||'-')}${fault.elevator_no?` (${escapeHtml(fault.elevator_no)})`:''}</td></tr>
+    <tr><th>주소</th><td colspan="3">${escapeHtml(site?.address||'-')}</td></tr>
+    <tr><th>담당자</th><td>${escapeHtml(fault.assigned_name||'-')}</td><th>처리상태</th><td><span class="badge">${escapeHtml(STATUS_LABEL[fault.status]||fault.status)}</span></td></tr>
+    ${fault.reporter_phone?`<tr><th>신고자 연락처</th><td colspan="3">${escapeHtml(fault.reporter_phone)}</td></tr>`:''}
+    ${fault.maker ? `<tr><th>제조사·모델</th><td colspan="3">${escapeHtml(fault.maker)} ${escapeHtml(fault.model || '')}</td></tr>` : ''}
+     ${fault.error_codes && fault.error_codes.length > 0 ? `<tr><th>에러코드</th><td colspan="3">${escapeHtml(fault.error_codes.join(', '))}</td></tr>` : ''}
   </table>
   <div class="section-title">📋 시간 내역</div>
   <table class="time-table">
     <thead><tr><th>고장 발생</th><th>접수</th><th>현장 도착</th><th>처리 완료</th></tr></thead>
     <tbody><tr>
-      <td>${toDateStr(fault.created_at)}</td>
-      <td>${toDateStr(fault.received_at)}</td>
-      <td>${toDateStr(fault.arrived_at)}</td>
-      <td>${toDateStr(fault.completed_at)}</td>
+      <td>${escapeHtml(toDateStr(fault.created_at))}</td>
+      <td>${escapeHtml(toDateStr(fault.received_at))}</td>
+      <td>${escapeHtml(toDateStr(fault.arrived_at))}</td>
+      <td>${escapeHtml(toDateStr(fault.completed_at))}</td>
     </tr></tbody>
   </table>
   <div class="section-title">1. 고장 내용</div>
-  <div class="content-box">${(fault.content||'내용 없음').replace(/\n/g,'<br/>')}</div>
+  <div class="content-box">${escapeHtmlMultiline(fault.content||'내용 없음')}</div>
   <div class="section-title">2. 고장 원인</div>
-  <div class="content-box">${fault.fault_cause?fault.fault_cause.replace(/\n/g,'<br/>'):'<span style="color:#999">미입력</span>'}</div>
+  <div class="content-box">${fault.fault_cause?escapeHtmlMultiline(fault.fault_cause):'<span style="color:#999">미입력</span>'}</div>
   <div class="section-title">3. 처리 내용</div>
-  <div class="content-box">${fault.fault_action?fault.fault_action.replace(/\n/g,'<br/>'):'<span style="color:#999">미입력</span>'}</div>
+  <div class="content-box">${fault.fault_action?escapeHtmlMultiline(fault.fault_action):'<span style="color:#999">미입력</span>'}</div>
   <div class="section-title">4. 비고</div>
-  <div class="content-box">${fault.fault_note?fault.fault_note.replace(/\n/g,'<br/>'):'<span style="color:#999">-</span>'}</div>
+  <div class="content-box">${fault.fault_note?escapeHtmlMultiline(fault.fault_note):'<span style="color:#999">-</span>'}</div>
   <div class="signature">
-    <div style="font-size:10pt;margin-bottom:20px;">${formatKoDate(reportDate)}</div>
+    <div style="font-size:10pt;margin-bottom:20px;">${escapeHtml(formatKoDate(reportDate))}</div>
     <div style="font-size:14pt;font-weight:bold;letter-spacing:6px;">리 프 트 필 드</div>
   </div>
-  <div class="footer">본 문서는 LiftField 시스템에서 자동 생성된 공식 문서입니다. (Doc No. ${docNo})</div>
+  <div class="footer">본 문서는 LiftField 시스템에서 자동 생성된 공식 문서입니다. (Doc No. ${escapeHtml(docNo)})</div>
 </body></html>`);
   };
 
@@ -744,21 +746,22 @@ export default function FaultPage() {
     const rows = targetFaults.map((f, idx) => `
       <tr>
         <td class="c">${idx+1}</td>
-        <td class="c nw">${formatShort(f.created_at)}</td>
-        <td class="c nw">${formatShort(f.received_at)}</td>
-        <td class="c nw">${formatShort(f.arrived_at)}</td>
-        <td class="c nw">${formatShort(f.completed_at)}</td>
-        <td class="l">${faultSiteLabel(f)||'-'}</td>
-        <td class="c">${f.hogi_no||'-'}</td>
-        <td class="l">${(f.content||'-').replace(/\n/g,'<br/>')}</td>
-        <td class="l">${(f.fault_cause||'-').replace(/\n/g,'<br/>')}</td>
-        <td class="l">${(f.fault_action||'-').replace(/\n/g,'<br/>')}</td>
-        <td class="c">${f.assigned_name||'-'}</td>
-        <td class="l">${(f.fault_note||'-').replace(/\n/g,'<br/>')}</td>
+        <td class="c nw">${escapeHtml(formatShort(f.created_at))}</td>
+        <td class="c nw">${escapeHtml(formatShort(f.received_at))}</td>
+        <td class="c nw">${escapeHtml(formatShort(f.arrived_at))}</td>
+        <td class="c nw">${escapeHtml(formatShort(f.completed_at))}</td>
+        <td class="l">${escapeHtml(faultSiteLabel(f)||'-')}</td>
+        <td class="c">${escapeHtml(f.hogi_no||'-')}</td>
+        <td class="l">${escapeHtmlMultiline(f.content||'-')}</td>
+        <td class="l">${escapeHtmlMultiline(f.fault_cause||'-')}</td>
+        <td class="l">${escapeHtmlMultiline(f.fault_action||'-')}</td>
+        <td class="c">${escapeHtml(f.assigned_name||'-')}</td>
+        <td class="l">${escapeHtmlMultiline(f.fault_note||'-')}</td>
       </tr>`).join('');
 
+    // P2 보안 수정(2026-12-31): 인쇄 HTML 에 들어가는 모든 동적 값은 escapeHtml 로 escape
     printHtml(`<!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"/><title>${docTitle}</title>
+<html lang="ko"><head><meta charset="utf-8"/><title>${escapeHtml(docTitle)}</title>
 <style>
   @page { size: A4 landscape; margin: 12mm 8mm; }
   * { box-sizing: border-box; }
@@ -778,8 +781,8 @@ export default function FaultPage() {
     <div class="title">고 장 처 리 내 역 서</div>
   </div>
   <div class="doc-info">
-    <div>문서번호: <strong>${docNo}</strong> &nbsp;|&nbsp; 대상: <strong>${siteName}</strong> &nbsp;|&nbsp; 기간: <strong>${periodStr}</strong> &nbsp;|&nbsp; 총 <strong>${targetFaults.length}건</strong></div>
-    <div>출력일자: <strong>${todayStr}</strong></div>
+    <div>문서번호: <strong>${escapeHtml(docNo)}</strong> &nbsp;|&nbsp; 대상: <strong>${escapeHtml(siteName)}</strong> &nbsp;|&nbsp; 기간: <strong>${escapeHtml(periodStr)}</strong> &nbsp;|&nbsp; 총 <strong>${targetFaults.length}건</strong></div>
+    <div>출력일자: <strong>${escapeHtml(todayStr)}</strong></div>
   </div>
   <table>
     <colgroup>
@@ -796,10 +799,10 @@ export default function FaultPage() {
     <tbody>${rows}</tbody>
   </table>
   <div style="margin-top:12px;text-align:right;">
-    <div style="font-size:9pt;margin-bottom:10px;">${todayStr}</div>
+    <div style="font-size:9pt;margin-bottom:10px;">${escapeHtml(todayStr)}</div>
     <div style="font-size:12pt;font-weight:bold;letter-spacing:5px;">리 프 트 필 드</div>
   </div>
-  <div class="footer">본 문서는 LiftField 시스템에서 자동 생성된 공식 문서입니다. (Doc No. ${docNo})</div>
+  <div class="footer">본 문서는 LiftField 시스템에서 자동 생성된 공식 문서입니다. (Doc No. ${escapeHtml(docNo)})</div>
 </body></html>`);
   };
 
@@ -1449,7 +1452,7 @@ const groupedElevators = useMemo(() => {
 
       {/* ===================== 고장 접수 모달 ===================== */}
       {reportModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="lf-fault-modal-ov fixed inset-0 bg-black/50 flex items-center justify-center p-4" style={{ zIndex: 70 }}>
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[calc(90vh-90px)] overflow-y-auto lf-qk-scope">
 
             <div className="sticky top-0 bg-white border-b px-5 py-4 flex items-center justify-between">
@@ -1884,7 +1887,7 @@ const composedHogi = hogiDisplay.trim();
 
       {/* ===================== 접수 확인 카드 ===================== */}
       {receiveTarget && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center" onClick={() => setReceiveTarget(null)}>
+        <div className="lf-fault-modal-ov fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center" style={{ zIndex: 70 }} onClick={() => setReceiveTarget(null)}>
           <div className="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <span className="px-2 py-0.5 rounded-md text-xs font-bold" style={{ background: tint(LF.warn, 12), color: LF.warn }}>접수대기</span>
@@ -1914,7 +1917,7 @@ const composedHogi = hogiDisplay.trim();
 
       {/* ===================== 상세/처리 모달 ===================== */}
       {detailModal && selectedFault && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="lf-fault-modal-ov fixed inset-0 bg-black/50 flex items-center justify-center p-4" style={{ zIndex: 70 }}>
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[calc(90vh-90px)] overflow-y-auto">
             <div className="sticky top-0 bg-white border-b px-5 py-4 flex items-center justify-between">
               <div>

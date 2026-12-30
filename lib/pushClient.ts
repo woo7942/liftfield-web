@@ -43,6 +43,71 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+/**
+ * 서비스워커 재구독(resubscribe)용 로그인 세션 캐시 — P1 보안 수정(2026-12-31)
+ *  · /api/push/resubscribe 는 이제 로그인 세션(Authorization: Bearer)을 요구한다.
+ *  · 서비스워커는 localStorage 를 못 읽으므로, 앱(로그인 상태)이 세션 토큰을
+ *    IndexedDB('lf-push-auth' / 'kv' 키 'session')에 맡겨 두고 sw.js 의
+ *    pushsubscriptionchange 가 꺼내 Authorization 헤더에 싣는다.
+ *  · 실패해도 푸시 구독 보증에는 영향 없다(앱을 열 때마다 push_subscriptions upsert).
+ */
+const SW_AUTH_DB = "lf-push-auth";
+const SW_AUTH_STORE = "kv";
+
+function openSwAuthDb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === "undefined") return resolve(null);
+      const req = indexedDB.open(SW_AUTH_DB, 1);
+      req.onupgradeneeded = () => {
+        try {
+          if (!req.result.objectStoreNames.contains(SW_AUTH_STORE)) req.result.createObjectStore(SW_AUTH_STORE);
+        } catch { /* noop */ }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function cacheSwAuthSession(): Promise<void> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const s: any = data?.session;
+    const db = await openSwAuthDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(SW_AUTH_STORE, "readwrite");
+        if (s?.access_token) {
+          tx.objectStore(SW_AUTH_STORE).put(
+            {
+              access_token: s.access_token,
+              refresh_token: s.refresh_token || "",
+              expires_at: s.expires_at || 0,
+              supabase_url: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+              anon_key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+              saved_at: Date.now(),
+            },
+            "session"
+          );
+        } else {
+          tx.objectStore(SW_AUTH_STORE).delete("session");
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+    try { db.close(); } catch { /* noop */ }
+  } catch {
+    /* noop */
+  }
+}
+
 export function isPushSupported(): boolean {
   if (typeof window === "undefined" || typeof navigator === "undefined") return false;
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return false;
@@ -118,6 +183,9 @@ export async function ensurePushSubscription(
   }
   if (permission === "default") return { ok: false, reason: "default" };
   if (permission !== "granted") return { ok: false, reason: "denied" };
+
+  // 서비스워커 pushsubscriptionchange 가 쓸 로그인 세션을 IndexedDB 에 캐시(실패해도 계속)
+  try { await cacheSwAuthSession(); } catch { /* noop */ }
 
   try {
     const reg = await getRegistration();
