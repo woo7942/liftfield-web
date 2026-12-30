@@ -34,6 +34,16 @@ interface CompanyGroup {
   admin?: UserDoc;
 }
 
+interface ApiUsage {
+  api_enabled: boolean;
+  active_keys: number;
+  admin_keys: number;
+  field_keys: number;
+  total_keys: number;
+  last_used_at: string | null;
+  webhooks: number;
+}
+
 function formatDate(v?: string | null): string {
   if (!v) return '-';
   const d = new Date(v);
@@ -47,6 +57,7 @@ export default function AdminCompaniesPage() {
   const confirm = useConfirm();
   const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState<UserDoc[]>([]);
+  const [apiUsage, setApiUsage] = useState<Record<string, ApiUsage>>({});
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CompanyGroup | null>(null);
@@ -64,9 +75,24 @@ export default function AdminCompaniesPage() {
       if (!me || me.super_admin !== true) { router.push('/'); return; }
       setAuthReady(true);
       await loadUsers();
+      await loadUsage();
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  const loadUsage = async () => {
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess?.session?.access_token;
+      if (!token) return;
+      const res = await fetch('/api/admin/companies/api-usage', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      if (!res.ok) return;
+      const j = await res.json();
+      setApiUsage((j?.usage && typeof j.usage === 'object' ? j.usage : {}) as Record<string, ApiUsage>);
+    } catch {
+      /* "API 사용 중" 배지 조회 실패는 페이지를 막지 않는다 */
+    }
+  };
 
   const loadUsers = async () => {
     const { data } = await supabase
@@ -340,11 +366,25 @@ export default function AdminCompaniesPage() {
                         <div className="lf-p12-co-admin">관리자: {admin.name} ({admin.email})</div>
                       )}
                     </div>
-                    <span className={`lf-p12-tag is-${info.tone}`}>{info.badge}</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flex: 'none' }}>
+                      {apiUsage[c.company_id] && apiUsage[c.company_id].active_keys > 0 && (
+                        <span
+                          className="lf-p12-tag is-info"
+                          data-testid="co-api-using"
+                          title={`활성 API 키 ${apiUsage[c.company_id].active_keys}개(관리자 ${apiUsage[c.company_id].admin_keys} · 현장 ${apiUsage[c.company_id].field_keys}) · Webhook ${apiUsage[c.company_id].webhooks}개`}
+                        >
+                          API 사용 중 · 키 {apiUsage[c.company_id].active_keys}
+                        </span>
+                      )}
+                      <span className={`lf-p12-tag is-${info.tone}`}>{info.badge}</span>
+                    </div>
                   </div>
 
                   <div className="lf-p12-co-meta">
                     <span>멤버 <b>{c.members.length}</b>명</span>
+                    {apiUsage[c.company_id] && apiUsage[c.company_id].active_keys > 0 && (
+                      <span>API 키 <b>{apiUsage[c.company_id].active_keys}</b>개</span>
+                    )}
                     {admin?.subscription_end_date && (
                       <span>만료일 <b>{formatDate(admin.subscription_end_date)}</b></span>
                     )}

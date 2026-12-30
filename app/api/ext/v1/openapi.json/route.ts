@@ -223,14 +223,75 @@ export async function GET() {
   }));
   add('post', '/api/ext/v1/audit/{logId}/undo', op('audit.undo'));
 
+  // ── Phase 3 — MCP 어댑터 · Webhook 테스트 ──────────────────────
+  add('post', '/api/ext/v1/mcp', {
+    operationId: 'mcp',
+    summary: 'MCP Streamable HTTP 어댑터 (JSON-RPC 2.0 · initialize · ping · tools/list · tools/call)',
+    description:
+      'AI 클라이언트(ChatGPT·Claude·Cursor 등)가 MCP 로 같은 도구를 호출하는 진입점이에요. ' +
+      'Authorization: Bearer <API 키> 로 인증하고 POST 본문에 JSON-RPC 2.0 메시지 하나를 보내요. ' +
+      'tools/list 의 도구 이름은 REST 와 1:1(faults.create · sites.search 등 · 26개)이고, tools/call 은 REST 와 완전히 같은 Scope·현장 키 격리·구독 readonly·레이트리밋·감사 로그·dry_run 미리보기(previews.commit)를 그대로 적용받아요. ' +
+      '응답은 application/json 이며 result.content[0].text 에 REST 응답 JSON 이 들어 있어요(GET/POST SSE 스트림은 제공하지 않아 GET 은 405).',
+    tags: ['meta'],
+    security: [{ bearerKey: [] }],
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object',
+            required: ['jsonrpc', 'method'],
+            properties: {
+              jsonrpc: { type: 'string', const: '2.0' },
+              id: { oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }] },
+              method: { type: 'string', enum: ['initialize', 'ping', 'tools/list', 'tools/call', 'notifications/initialized'] },
+              params: { type: 'object', additionalProperties: true },
+            },
+          },
+          examples: {
+            initialize: { value: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'example', version: '1.0.0' } } } },
+            toolsList: { value: { jsonrpc: '2.0', id: 2, method: 'tools/list' } },
+            toolsCall: { value: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'faults.list', arguments: { limit: 5 } } } },
+          },
+        },
+      },
+    },
+    responses: {
+      '200': { description: 'JSON-RPC 2.0 응답({jsonrpc,id,result}) · 본문 최대 32KB', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+      '400': { description: 'JSON-RPC 형식 오류(-32600 · -32700)', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+      '401': { description: '키 없음·불일치·회수·만료(JSON-RPC error data.code)', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+      '403': { description: '구독 비활성·Scope 없음·현장 키 관리자 도구', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+      '404': { description: '도구 이름 또는 대상 없음', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+      '429': { description: '레이트리밋 초과(Retry-After 헤더)', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+    },
+  });
+  add('post', '/api/ext/v1/webhooks/test', {
+    operationId: 'webhooks_test',
+    summary: '관리자 키로 회사 Webhook 테스트 발송 (webhook.test 이벤트)',
+    description:
+      '등록된 Webhook 엔드포인트(기본: 가장 최근 1개 · body.endpoint_id 로 지정 가능)로 webhook.test 이벤트를 보내요. ' +
+      '관리자 키 전용(현장 키 403 field_key_admin_scope) · 구독·체험 만료 시 403 subscription_inactive_readonly. ' +
+      '서명 헤더 X-LiftField-Signature: t=<unix>,v1=<hmac_sha256(secret, "${t}.${rawBody}")> (5분 창). 실패하면 재시도 큐에 기록(1/5/30분 · 최대 4회 시도).',
+    tags: ['meta'],
+    security: [{ bearerKey: [] }],
+    requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties: { endpoint_id: { type: 'string', description: 'Webhook 엔드포인트 id (생략 시 가장 최근 등록 1개)' } } } } } },
+    responses: {
+      '200': { description: '발송 시도 결과 { ok, endpoint:{id,url}, delivery:{id,event,status,attempts,response_status,next_retry_at,last_error} }', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+      '401': { description: '키 없음·불일치·회수·만료', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      '403': { description: '관리자 키 전용 · 구독 비활성', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      '404': { description: 'Webhook 엔드포인트 없음', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    },
+  });
+
   const spec = {
     openapi: '3.1.0',
     info: {
       title: 'LiftField External API',
-      version: '2.0.0-phase2',
+      version: '3.0.0-phase3',
       description:
         'LiftField 승강기 현장 관리 외부 REST API (AI 플랫폼 비종속 · HTTP Bearer 키). ' +
         `Phase 1 도구 ${PHASE1_TOOL_NAMES.length}개 + Phase 2 도구 ${PHASE2_TOOL_NAMES.length}개 + /me + /openapi.json. ` +
+        'Phase 3: MCP 어댑터 POST /api/ext/v1/mcp (Streamable HTTP · JSON-RPC 2.0 · initialize · ping · tools/list · tools/call — REST 와 1:1 인 같은 26개 도구) · Webhook 테스트 POST /api/ext/v1/webhooks/test (이벤트 5종: fault.created · fault.status_changed · inspection.completed · material.requested · quote.approved · HMAC-SHA256 X-LiftField-Signature). ' +
         '관리자 키(lf_adm_…)는 회사 전체, 현장 키(lf_fld_…)는 본인 팀 데이터만 접근합니다(고정 7 Scope · 타 회사·타 팀 대상은 404). ' +
         '구독·체험이 만료되면 키는 보존되고 읽기 도구만 허용되며 쓰기 도구는 403 subscription_inactive_readonly 로 차단됩니다. ' +
         '모든 쓰기 도구는 body dry_run=true 로 미리보기(DB 쓰기 0 · api_previews 10분 TTL · 1회용)를 만든 뒤 POST /previews/{id}/commit 으로 확정할 수 있고, ' +
@@ -286,6 +347,24 @@ export async function GET() {
       undoable: TOOL_SCOPES[n].undoable === true,
     })),
     'x-liftfield-rate-limits': { admin: { per_minute: 120, per_day: 20000 }, field: { per_minute: 30, per_day: 1000 } },
+    'x-liftfield-mcp': {
+      endpoint: '/api/ext/v1/mcp',
+      method: 'POST',
+      transport: 'streamable-http',
+      protocol: 'json-rpc-2.0',
+      auth: 'Authorization: Bearer lf_adm_… | lf_fld_… (REST 와 같은 키)',
+      methods: ['initialize', 'ping', 'tools/list', 'tools/call'],
+      notifications: ['notifications/initialized'],
+      tools: ALL_TOOL_NAMES.length,
+      protocol_versions: ['2025-06-18', '2025-03-26', '2024-11-05'],
+    },
+    'x-liftfield-webhooks': {
+      events: ['fault.created', 'fault.status_changed', 'inspection.completed', 'material.requested', 'quote.approved'],
+      test_endpoint: '/api/ext/v1/webhooks/test',
+      signature_header: 'X-LiftField-Signature: t=<unix>,v1=<hmac_sha256(secret, `${t}.${rawBody}`)>',
+      signature_tolerance_seconds: 300,
+      retries: { max_attempts: 4, delays_seconds: [60, 300, 1800] },
+    },
   };
 
   return NextResponse.json(spec, { status: 200, headers: { ...NO_STORE_HEADERS, 'Access-Control-Allow-Origin': '*' } });

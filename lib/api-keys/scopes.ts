@@ -71,7 +71,7 @@ export type ToolDef = {
   /** 현장 키 허용 여부(본인 팀 범위로 서버 강제) */
   fieldAllowed: boolean;
   description: string;
-  phase: 1 | 2;
+  phase: 1 | 2 | 3;
   /** body 의 dry_run:true 로 미리보기(api_previews) 지원 */
   dryRun?: boolean;
   /** snapshot_before 로 되돌리기 가능 */

@@ -418,6 +418,18 @@ async function handle(req: NextRequest) {
     }
   }
 
+  // ── Phase 3 API 키 유지보수 훅 (새 크론 없이 편승) ──────────────
+  //   · 재시도 예약이 도래한 Webhook 발송 건 재시도(1/5/30분 · 최대 4회)
+  //   · api_audit_logs 90일 · webhook_deliveries 30일 지난 행 정리
+  let apiMaintenance: any = null;
+  try {
+    const { runApiMaintenance } = await import("@/lib/api-keys/maintenance");
+    apiMaintenance = await runApiMaintenance(sb);
+  } catch (e: any) {
+    warnings.push(`API 유지보수 훅 실패: ${e?.message || e}`);
+    apiMaintenance = { error: e?.message || String(e) };
+  }
+
   return NextResponse.json({
     ok: true,
     dryRun,
@@ -438,6 +450,7 @@ async function handle(req: NextRequest) {
     warnings,
     plans: dryRun ? dryPlans : undefined,
     weekly,
+    apiMaintenance,
   });
 }
 

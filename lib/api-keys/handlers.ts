@@ -5,9 +5,10 @@
 //  · sites.password / access_code / email / emergency_phone(s) / memo 는 응답에 절대 넣지 않는다.
 //  · reporter_phone 은 관리자 키에만 마스킹(010-****-5678), 현장 키에는 미제공.
 // ─────────────────────────────────────────────────────────────
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ExtCtx } from './auth';
+import { ACTION_WEBHOOK_EVENT, emitCompanyWebhookEvent } from './webhooks';
 import { finishAudit, maskPhone } from './audit';
 import { extError, extOk, type ExtErrorCode } from './respond';
 import { displaySiteName, rawSiteName } from '@/lib/site-name';
@@ -82,6 +83,7 @@ export async function sendResult(ctx: ExtCtx, r: HandlerResult): Promise<Respons
       planned: r.body,
     }, 200);
   }
+  const auditAction = r.audit_action || ctx.tool.name;
   await finishAudit(ctx, {
     status_code: r.status,
     error_code: r.error_code ?? null,
@@ -93,6 +95,20 @@ export async function sendResult(ctx: ExtCtx, r: HandlerResult): Promise<Respons
     action: r.audit_action,
     undo_of_log_id: r.undo_of_log_id ?? null,
   });
+  // Phase 3 Webhook — 쓰기 도구 성공 시 주요 이벤트 5종을 회사 Webhook 으로 발송(응답을 막지 않도록 after() · 실패는 기록만)
+  if (r.status < 400) {
+    const eventKey = ACTION_WEBHOOK_EVENT[auditAction];
+    if (eventKey) {
+      const eventData = r.body;
+      try {
+        after(() => {
+          void emitCompanyWebhookEvent(ctx.supabase, ctx.companyId, eventKey, eventData);
+        });
+      } catch {
+        void emitCompanyWebhookEvent(ctx.supabase, ctx.companyId, eventKey, eventData);
+      }
+    }
+  }
   if (r.status >= 400) {
     return extError(ctx, r.status, r.error_code || 'invalid_body', { message: r.error_message, headers: r.headers });
   }

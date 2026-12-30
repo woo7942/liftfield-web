@@ -9144,6 +9144,7 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 .lf-ak-logtime { color: var(--lf-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lf-ak-logst { font-weight: 800; padding: 1px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .lf-ak-logst--ok { background: var(--ak-ok-bg); color: var(--ak-ok-fg); }
+.lf-ak-logst--warn { background: var(--lf-warn-soft); color: var(--lf-warn-text); }
 .lf-ak-logst--bad { background: var(--lf-danger-soft); color: var(--lf-danger-text); }
 .lf-ak-logact { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
 .lf-ak-logms { color: var(--lf-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -9166,6 +9167,27 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   overflow-wrap: anywhere; word-break: break-all; user-select: all; -webkit-user-select: all;
 }
 .lf-ak-modal-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+/* Phase 3 — Webhook · MCP 연동 접이식 섹션 (같은 --lf-* 토큰만 사용) */
+.lf-ak-wh { margin-top: 14px; border-top: 1px dashed var(--lf-border); padding-top: 12px; min-width: 0; }
+.lf-ak-wh-toggle {
+  width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--lf-border); background: var(--lf-surface-2);
+  color: var(--lf-text); font-size: 13px; font-weight: 800; cursor: pointer; text-align: left; box-sizing: border-box;
+}
+.lf-ak-wh-toggle:hover { background: var(--lf-bg); }
+.lf-ak-wh-toggle:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 2px; }
+.lf-ak-wh-toggle-tx { min-width: 0; overflow-wrap: anywhere; }
+.lf-ak-wh-chev { flex: none; font-size: 11.5px; font-weight: 700; color: var(--lf-text-soft); }
+.lf-ak-wh-panel { margin-top: 8px; }
+.lf-ak-wh-copyrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lf-ak-wh-url {
+  flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--lf-border); background: var(--lf-bg);
+  color: var(--lf-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.4;
+  overflow-wrap: anywhere; word-break: break-all;
+}
+.lf-ak-wh-copyrow .lf-ak-mini { flex: none; }
+.lf-ak-wh-urlname { word-break: break-all; }
 
 @media (max-width: 410px) {
   .lf-ak-card { padding: 14px; }

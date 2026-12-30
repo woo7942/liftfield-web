@@ -69,6 +69,22 @@ type LogRow = {
   status_code: number; duration_ms: number | null; actor_name: string | null; team_name: string | null;
   error_code: string | null;
 };
+type WebhookEndpointView = {
+  id: string; url: string; description: string | null; events: string[]; active: boolean;
+  secret_hint: string; created_by_name: string | null; created_at: string; updated_at: string;
+  last_delivery_at: string | null; last_status: number | null;
+};
+type WebhookDeliveryView = {
+  id: number; endpoint_id: string; endpoint_url: string | null; event: string;
+  status: "pending" | "delivered" | "retrying" | "failed"; attempts: number;
+  next_retry_at: string | null; last_error: string | null; response_status: number | null;
+  delivered_at: string | null; created_at: string;
+};
+type WebhookEventOption = { key: string; label: string; desc: string };
+type WebhookData = {
+  endpoints: WebhookEndpointView[]; deliveries: WebhookDeliveryView[]; events: WebhookEventOption[];
+  max_endpoints: number; mcp_endpoint: string; mcp_transport: string; signature_header: string;
+};
 
 export type AgentApiKeyCardProps = {
   uid: string;
@@ -132,6 +148,16 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
 
+  // Webhook · MCP 연동 (접이식 · Phase 3)
+  const [whOpen, setWhOpen] = useState(false);
+  const [whData, setWhData] = useState<WebhookData | null>(null);
+  const [whLoading, setWhLoading] = useState(false);
+  const [whBusy, setWhBusy] = useState<string | null>(null);
+  const [whUrl, setWhUrl] = useState("");
+  const [whDesc, setWhDesc] = useState("");
+  const [whEvents, setWhEvents] = useState<Record<string, boolean>>({});
+  const [whSecret, setWhSecret] = useState<string | null>(null);
+
   const call = useCallback(async <T,>(path: string, method: string = "GET", body?: unknown): Promise<{ ok: boolean; status: number; data: T }> => {
     try {
       const { data: sess } = await supabase.auth.getSession();
@@ -193,6 +219,8 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
   }, [secret]);
 
   const adminScopeOpts = data?.scopes_options?.admin || [];
+  // MCP 엔드포인트는 지금 보고 있는 사이트 origin 기준으로 표시·복사한다(운영 https://liftfield.co.kr · 로컬 검증 포함).
+  const mcpUrl = whData ? `${typeof window !== "undefined" ? window.location.origin : new URL(whData.mcp_endpoint).origin}/api/ext/v1/mcp` : "";
   const memberChoices = useMemo(
     () => (data?.members || []).filter((m) => m.role === "member" && m.team),
     [data]
@@ -359,6 +387,122 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
     } catch {
       toast.info("클립보드 복사가 막혀 있어요. 키를 길게 눌러 복사해 주세요.");
     }
+  };
+
+  // ── Webhook · MCP 연동 ─────────────────────────────────────
+  const loadWh = useCallback(async () => {
+    setWhLoading(true);
+    const r = await call<WebhookData>("/api/admin/api-keys/webhooks");
+    setWhLoading(false);
+    if (!r.ok) {
+      toast.error((r.data as any)?.error || "Webhook 정보를 불러오지 못했어요.");
+      return;
+    }
+    setWhData(r.data);
+    setWhEvents((prev) => (Object.keys(prev).length > 0 ? prev : { "fault.created": true }));
+  }, [call, toast]);
+
+  const toggleWh = async () => {
+    const next = !whOpen;
+    setWhOpen(next);
+    if (next && !whData && !whLoading) await loadWh();
+  };
+
+  const copyMcp = async () => {
+    const url = mcpUrl || `${typeof window !== "undefined" ? window.location.origin : "https://liftfield.co.kr"}/api/ext/v1/mcp`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("MCP 엔드포인트를 복사했어요.");
+    } catch {
+      toast.info("클립보드 복사가 막혀 있어요. 주소를 길게 눌러 복사해 주세요.");
+    }
+  };
+
+  const submitWh = async () => {
+    if (whBusy) return;
+    const url = whUrl.trim();
+    if (!url) {
+      toast.info("Webhook URL 을 입력해 주세요.");
+      return;
+    }
+    const evKeys = Object.entries(whEvents).filter(([, v]) => v).map(([k]) => k);
+    if (evKeys.length === 0) {
+      toast.info("받을 이벤트를 1개 이상 선택해 주세요.");
+      return;
+    }
+    setWhBusy("create");
+    const r = await call<any>("/api/admin/api-keys/webhooks", "POST", { url, events: evKeys, description: whDesc.trim() || undefined });
+    setWhBusy(null);
+    if (!r.ok) {
+      toast.error(r.data?.error || "Webhook 을 등록하지 못했어요.");
+      return;
+    }
+    setWhSecret(r.data.secret);
+    setWhUrl("");
+    setWhDesc("");
+    toast.success("Webhook 을 등록했어요. 서명 시크릿은 지금 한 번만 표시돼요.");
+    await loadWh();
+  };
+
+  const copyWhSecret = async () => {
+    if (!whSecret) return;
+    try {
+      await navigator.clipboard.writeText(whSecret);
+      toast.success("Webhook 시크릿을 복사했어요.");
+    } catch {
+      toast.info("클립보드 복사가 막혀 있어요. 시크릿을 길게 눌러 복사해 주세요.");
+    }
+  };
+
+  const testWh = async (ep: WebhookEndpointView) => {
+    if (whBusy) return;
+    setWhBusy("test:" + ep.id);
+    const r = await call<any>(`/api/admin/api-keys/webhooks/${ep.id}/test`, "POST", {});
+    setWhBusy(null);
+    if (!r.ok) {
+      toast.error(r.data?.error || "테스트 발송에 실패했어요.");
+      return;
+    }
+    if (r.data?.ok) toast.success(`테스트 발송 성공 (HTTP ${r.data.delivery?.response_status ?? 200})`);
+    else toast.error(`테스트 발송 실패: ${r.data?.delivery?.last_error || "응답 오류"} — 재시도 예약(${r.data?.delivery?.attempts ?? 1}/4)`);
+    await loadWh();
+  };
+
+  const toggleWhActive = async (ep: WebhookEndpointView) => {
+    if (whBusy) return;
+    setWhBusy("toggle:" + ep.id);
+    const r = await call<any>(`/api/admin/api-keys/webhooks/${ep.id}`, "PATCH", { active: !ep.active });
+    setWhBusy(null);
+    if (!r.ok) {
+      toast.error(r.data?.error || "Webhook 상태를 바꾸지 못했어요.");
+      return;
+    }
+    toast.success(ep.active ? "Webhook 을 중지했어요." : "Webhook 을 다시 켰어요.");
+    await loadWh();
+  };
+
+  const deleteWh = async (ep: WebhookEndpointView) => {
+    if (whBusy) return;
+    const ok = await confirm({
+      title: "Webhook 을 삭제할까요?",
+      body: `${ep.url}\n삭제하면 이 주소로 더 이상 이벤트가 가지 않고 발송 기록도 함께 지워져요. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      details: [
+        { label: "URL", value: ep.url },
+        { label: "이벤트", value: ep.events.join(", ") },
+      ],
+    });
+    if (!ok) return;
+    setWhBusy("del:" + ep.id);
+    const r = await call<any>(`/api/admin/api-keys/webhooks/${ep.id}`, "DELETE");
+    setWhBusy(null);
+    if (!r.ok) {
+      toast.error(r.data?.error || "Webhook 을 삭제하지 못했어요.");
+      return;
+    }
+    toast.success("Webhook 을 삭제했어요.");
+    await loadWh();
   };
 
   // ── 렌더 ─────────────────────────────────────────────────────
@@ -697,6 +841,133 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
           })}
         </div>
       )}
+
+      {/* Webhook · MCP 연동 (접이식) */}
+      <div className="lf-ak-wh" data-testid="ak-wh-section">
+        <button type="button" className="lf-ak-wh-toggle" data-testid="ak-wh-toggle" aria-expanded={whOpen} onClick={toggleWh}>
+          <span className="lf-ak-wh-toggle-tx">Webhook · MCP 연동</span>
+          <span className="lf-ak-wh-chev" aria-hidden>{whOpen ? "접기" : "펼치기"}</span>
+        </button>
+        {whOpen && (
+          <div className="lf-ak-panel lf-ak-wh-panel" data-testid="ak-wh-panel">
+            {whLoading && !whData ? (
+              <p className="lf-ak-hint" data-testid="ak-wh-loading">불러오는 중…</p>
+            ) : (
+              <>
+                {/* MCP 엔드포인트 */}
+                <div className="lf-ak-lab">MCP 엔드포인트 (Streamable HTTP · JSON-RPC 2.0)</div>
+                <div className="lf-ak-wh-copyrow">
+                  <code className="lf-ak-wh-url" data-testid="ak-mcp-url">{mcpUrl || whData?.mcp_endpoint || "https://liftfield.co.kr/api/ext/v1/mcp"}</code>
+                  <button type="button" className="lf-ak-mini" data-testid="ak-mcp-copy" onClick={copyMcp}>복사</button>
+                </div>
+                <p className="lf-ak-hint">Authorization: Bearer &lt;API 키&gt; · initialize · ping · tools/list · tools/call — 위 API 키와 같은 Scope·감사 로그·dry_run 으로 동작해요.</p>
+
+                {/* Webhook 엔드포인트 목록 */}
+                <div className="lf-ak-listhead" style={{ marginTop: 14 }}>
+                  <span className="lf-ak-lab" style={{ margin: 0 }}>Webhook 엔드포인트</span>
+                  <span className="lf-ak-count" data-testid="ak-wh-count">{whData ? whData.endpoints.length : 0}/{whData?.max_endpoints ?? 5}개</span>
+                </div>
+                {whData && whData.endpoints.length === 0 && (
+                  <p className="lf-ak-note" data-testid="ak-wh-empty">등록된 Webhook 이 없어요. 아래에서 HTTPS 주소를 등록해 보세요.</p>
+                )}
+                {whData && whData.endpoints.length > 0 && (
+                  <div className="lf-ak-list" data-testid="ak-wh-list">
+                    {whData.endpoints.map((ep) => (
+                      <article key={ep.id} className="lf-ak-key" data-testid={`ak-wh-${ep.id}`} data-active={ep.active ? "true" : "false"}>
+                        <div className="lf-ak-key-head">
+                          <span className="lf-ak-name lf-ak-wh-urlname">{ep.url}</span>
+                          <span className={`lf-ak-badge lf-ak-badge--${ep.active ? "ok" : "off"}`} data-testid="ak-wh-status">{ep.active ? "활성" : "중지"}</span>
+                        </div>
+                        <div className="lf-ak-mask" data-testid="ak-wh-hint">시크릿 {ep.secret_hint}</div>
+                        {ep.description && <div className="lf-ak-hint">{ep.description}</div>}
+                        <div className="lf-ak-meta">
+                          <span><i>이벤트</i>{ep.events.map((k) => whData.events.find((e) => e.key === k)?.label || k).join(", ")}</span>
+                          <span><i>마지막 발송</i>{ep.last_delivery_at ? `${fmtDateTime(ep.last_delivery_at)} · HTTP ${ep.last_status ?? "—"}` : "—"}</span>
+                        </div>
+                        <div className="lf-ak-key-actions">
+                          {isActive && (
+                            <button type="button" className="lf-ak-mini" data-testid="ak-wh-test" onClick={() => testWh(ep)} disabled={whBusy === "test:" + ep.id}>
+                              {whBusy === "test:" + ep.id ? "발송 중…" : "테스트 발송"}
+                            </button>
+                          )}
+                          <button type="button" className="lf-ak-mini" data-testid="ak-wh-toggle-active" onClick={() => toggleWhActive(ep)} disabled={whBusy === "toggle:" + ep.id}>
+                            {ep.active ? "중지" : "다시 켜기"}
+                          </button>
+                          <button type="button" className="lf-ak-mini lf-ak-mini--danger" data-testid="ak-wh-delete" onClick={() => deleteWh(ep)} disabled={whBusy === "del:" + ep.id}>
+                            삭제
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {/* 등록 양식 */}
+                {isActive && whData && whData.endpoints.length < whData.max_endpoints && (
+                  <div className="lf-ak-panel" style={{ marginTop: 10 }} data-testid="ak-wh-form">
+                    <div className="lf-ak-lab">새 Webhook URL (HTTPS)</div>
+                    <input className="lf-ak-input" data-testid="ak-wh-url" aria-label="Webhook URL" placeholder="https://example.com/hooks/liftfield" value={whUrl} maxLength={2048} onChange={(e) => setWhUrl(e.target.value)} />
+                    <div className="lf-ak-lab" style={{ marginTop: 10 }}>설명 (선택)</div>
+                    <input className="lf-ak-input" data-testid="ak-wh-desc" aria-label="Webhook 설명" placeholder="예: 사내 알림봇" value={whDesc} maxLength={80} onChange={(e) => setWhDesc(e.target.value)} />
+                    <div className="lf-ak-lab" style={{ marginTop: 10 }}>받을 이벤트</div>
+                    <div className="lf-ak-scope-grid" data-testid="ak-wh-events">
+                      {whData.events.map((ev) => (
+                        <label className="lf-ak-scope" key={ev.key}>
+                          <input type="checkbox" data-testid={`ak-wh-event-${ev.key}`} checked={!!whEvents[ev.key]} onChange={(e) => setWhEvents((p) => ({ ...p, [ev.key]: e.target.checked }))} />
+                          <span className="lf-ak-scope-tx">
+                            <b>{ev.label}</b>
+                            <em>{ev.key} · {ev.desc}</em>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    <div style={{ marginTop: 10 }}>
+                      <UiButton variant="primary" height={44} fullWidth data-testid="ak-wh-submit" onClick={submitWh} disabled={whBusy === "create"}>
+                        {whBusy === "create" ? "등록 중…" : "＋ Webhook 등록"}
+                      </UiButton>
+                    </div>
+                  </div>
+                )}
+                {!isActive && (
+                  <p className="lf-ak-hint" data-testid="ak-wh-inactive-note">구독·체험이 활성 상태일 때 Webhook 등록과 테스트 발송을 할 수 있어요.</p>
+                )}
+
+                {/* 시크릿 1회 표시 */}
+                {whSecret && (
+                  <div className="lf-ak-banner lf-ak-banner--claim" data-testid="ak-wh-secret-banner" style={{ marginTop: 12 }}>
+                    <b>Webhook 서명 시크릿이 발급됐어요 — 지금 한 번만 표시돼요.</b>
+                    <span>수신 서버에서 X-LiftField-Signature 헤더(HMAC-SHA256)를 검증할 때 사용하세요.</span>
+                    <code className="lf-ak-secret" data-testid="ak-wh-secret-plain" aria-label="Webhook 서명 시크릿">{whSecret}</code>
+                    <div className="lf-ak-modal-actions">
+                      <UiButton variant="primary" height={40} data-testid="ak-wh-secret-copy" onClick={copyWhSecret} style={{ flex: 1 }}>복사</UiButton>
+                      <UiButton variant="secondary" height={40} data-testid="ak-wh-secret-close" onClick={() => setWhSecret(null)} style={{ flex: 1 }}>닫기</UiButton>
+                    </div>
+                  </div>
+                )}
+
+                {/* 최근 발송 기록 */}
+                {whData && whData.deliveries.length > 0 && (
+                  <div className="lf-ak-logs" data-testid="ak-wh-deliveries">
+                    <div className="lf-ak-lab">최근 발송 기록</div>
+                    <ul className="lf-ak-loglist">
+                      {whData.deliveries.slice(0, 10).map((d) => (
+                        <li key={d.id} className="lf-ak-logrow" data-testid="ak-wh-delivery-row" data-status={d.status}>
+                          <span className="lf-ak-logtime">{fmtDateTime(d.created_at)}</span>
+                          <span className={`lf-ak-logst lf-ak-logst--${d.status === "delivered" ? "ok" : d.status === "retrying" || d.status === "pending" ? "warn" : "bad"}`}>
+                            {d.status === "delivered" ? "성공" : d.status === "retrying" ? "재시도 예약" : d.status === "failed" ? "실패" : "대기"}
+                          </span>
+                          <span className="lf-ak-logact">{d.event}</span>
+                          <span className="lf-ak-logms">시도 {d.attempts}{d.response_status ? ` · HTTP ${d.response_status}` : ""}{d.last_error ? ` · ${d.last_error}` : ""}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
 
       <p className="lf-ak-hint" style={{ marginTop: 12 }}>
         키 원문은 발급 순간에만 한 번 표시되고, 저장소에는 SHA-256 해시만 남아요. 잃어버리면 새로 발급해 주세요. 자세한 사용법은 <code>/api/ext/v1/openapi.json</code> 문서를 보세요.

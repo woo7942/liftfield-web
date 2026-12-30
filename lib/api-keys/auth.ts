@@ -74,6 +74,16 @@ export type ExtCtx = {
 
 export type ExtAuthResult = { ok: true; ctx: ExtCtx } | { ok: false; response: Response };
 
+// 도구 표(TOOL_SCOPES) 밖의 특수 진입점 — 같은 인증·권한·레이트리밋·감사를 그대로 타되 Scope 검사만 없다.
+//  · __me__            : GET /me (유효한 키면 누구나 · 읽기)
+//  · __mcp__           : POST /mcp 의 initialize·ping·tools/list (MCP 어댑터 메타 호출)
+//  · __webhooks_test__ : POST /webhooks/test (관리자 키 전용 · 쓰기 → readonly 403)
+const META_TOOLS: Record<string, ToolDef> = {
+  '__me__': { name: 'me', method: 'GET', path: '/me', scope: '', write: false, fieldAllowed: true, description: '키 정보', phase: 1 },
+  '__mcp__': { name: 'mcp', method: 'POST', path: '/mcp', scope: '', write: false, fieldAllowed: true, description: 'MCP 어댑터 메타 호출', phase: 3 },
+  '__webhooks_test__': { name: 'webhooks.test', method: 'POST', path: '/webhooks/test', scope: '', write: true, fieldAllowed: false, description: 'Webhook 테스트 발송', phase: 3 },
+};
+
 type UserRow = {
   id: string;
   company_id: string | null;
@@ -153,11 +163,8 @@ export async function authenticateExt(req: NextRequest, toolName: string): Promi
   if (keyRow.expires_at && new Date(keyRow.expires_at).getTime() <= Date.now()) return reject(401, 'key_expired');
 
   // 도구 정의 확인(라우트가 넘긴 이름이 표에 없으면 404)
-  //  · '__me__' 는 도구 표 밖의 예외 경로(유효한 키면 누구나 · Scope 검사 없음 · readonly 에서도 허용)
-  const isMe = toolName === '__me__';
-  const tool: ToolDef = isMe
-    ? { name: 'me', method: 'GET', path: '/me', scope: '', write: false, fieldAllowed: true, description: '키 정보', phase: 1 }
-    : TOOL_SCOPES[toolName];
+  //  · META_TOOLS(__me__ · __mcp__ · __webhooks_test__)는 도구 표 밖의 특수 경로 — 공통 6단계를 그대로 탄다
+  const tool: ToolDef | undefined = META_TOOLS[toolName] || TOOL_SCOPES[toolName];
   if (!tool) return reject(404, 'not_found');
 
   // 3) 소유자·팀원 유효성
@@ -213,15 +220,13 @@ export async function authenticateExt(req: NextRequest, toolName: string): Promi
   }
 
   // Scope 검사
-  //  · tool.scope === '' 인 특수 도구(previews.commit · audit.list · audit.undo)는 도구 Scope 검사 생략
-  //    — audit.* 는 fieldAllowed=false 로 현장 키를 막고, previews.commit 은 원래 도구의 Scope 를 핸들러가 재확인한다.
+  //  · tool.scope === '' 인 특수 도구(me · mcp 메타 · previews.commit · audit.* · webhooks.test)는 도구 Scope 검사 생략
+  //    — fieldAllowed=false 인 특수 도구는 현장 키를 막고, previews.commit 은 원래 도구의 Scope 를 핸들러가 재확인한다.
   const scopes = (keyRow.scopes || {}) as Record<string, boolean>;
-  if (!isMe) {
-    if (keyRow.role === 'field' && !tool.fieldAllowed) {
-      return reject(403, 'field_key_admin_scope');
-    }
-    if (tool.scope && scopes[tool.scope] !== true) return reject(403, 'scope_denied');
+  if (keyRow.role === 'field' && !tool.fieldAllowed) {
+    return reject(403, 'field_key_admin_scope');
   }
+  if (tool.scope && scopes[tool.scope] !== true) return reject(403, 'scope_denied');
 
   // 5) 레이트리밋
   const rate = ROLE_RATE[keyRow.role];
