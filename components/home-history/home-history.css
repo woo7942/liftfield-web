@@ -418,6 +418,12 @@
 .rc-del:disabled { opacity: .55; cursor: default; }
 .rc-photo-link { color: var(--lf-accent); text-decoration: underline; font-weight: 700; }
 .qr-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.qr-stage video.qr-video { opacity: 0; visibility: hidden; }
+.qr-stage video.qr-video.on { opacity: 1; visibility: visible; }
+.qr-canvas { display: none; }
+.qr-cam-note { margin-top: 8px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--lf-surface-2); border: 1px solid var(--lf-border); font-size: 11.5px; font-weight: 600; color: var(--q-ink-2); line-height: 1.45; }
+.qr-cam-note-t { flex: 1 1 auto; min-width: 0; }
+.qr-cam-retry { flex: 0 0 auto; min-height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--lf-accent-line); background: var(--lf-accent-soft); color: var(--lf-accent); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .qr-mock { cursor: pointer; box-sizing: border-box; }
 .qr-mock input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .qr-stage-note { position: absolute; left: 10px; bottom: 10px; z-index: 2; right: 10px; text-align: center; font-size: 10.5px; font-weight: 700; color: #E2E8F0; text-shadow: 0 1px 2px rgba(0,0,0,.6); }

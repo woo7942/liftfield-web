@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase';
 import { authJsonFetch } from '@/lib/auth-fetch';
 import { apiFetch } from '@/lib/apiClient';
 import { parseQrElevatorNo } from '@/lib/teamSitesRegister';
+import jsQR from 'jsqr';
 import { useBackClose } from '@/lib/useBackClose';
 import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 import PageTitleLogo from '@/components/PageTitleLogo';
@@ -282,9 +283,12 @@ export default function HomeHistoryFlow({ variant }: Props) {
   const [qrTone, setQrTone] = useState<'' | 'ok' | 'err'>('');
   const [qrShake, setQrShake] = useState(false);
   const [qrStage, setQrStage] = useState<'static' | 'camera'>('static');
+  const [qrCamState, setQrCamState] = useState<'idle' | 'starting' | 'on' | 'denied' | 'unavailable' | 'insecure' | 'failed'>('idle');
+  const [qrCamRetry, setQrCamRetry] = useState(0);
   const [qrDecoding, setQrDecoding] = useState(false);
   const qrInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const qrBusyRef = useRef(false);
   const qrAliveRef = useRef(false);
@@ -381,48 +385,90 @@ export default function HomeHistoryFlow({ variant }: Props) {
     if (v) { try { v.srcObject = null; } catch { /* noop */ } }
   }, []);
 
-  // QR 모달이 열려 있는 동안 카메라(가능한 경우) + BarcodeDetector 루프
+  // QR 이미지(비디오 프레임 · 사진) → 문자열. canvas getImageData + jsQR (BarcodeDetector 없는 환경 폴백)
+  const decodeQrCanvas = useCallback((src: CanvasImageSource, sw: number, sh: number): string => {
+    if (!sw || !sh) return '';
+    try {
+      const MAX = 720;
+      const scale = Math.min(1, MAX / Math.max(sw, sh));
+      const dw = Math.max(1, Math.round(sw * scale));
+      const dh = Math.max(1, Math.round(sh * scale));
+      const cv = qrCanvasRef.current || document.createElement('canvas');
+      cv.width = dw; cv.height = dh;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return '';
+      ctx.drawImage(src, 0, 0, dw, dh);
+      const img = ctx.getImageData(0, 0, dw, dh);
+      const res = jsQR(img.data, dw, dh, { inversionAttempts: 'attemptBoth' });
+      return res && typeof res.data === 'string' ? res.data : '';
+    } catch { return ''; }
+  }, []);
+
+  // QR 모달이 열려 있는 동안 카메라 + 판독 루프
+  //  · <video> 는 모달이 열려 있으면 항상 DOM 에 마운트(준비 전엔 CSS 로 숨김) → srcObject 연결 타이밍 버그 제거
+  //  · BarcodeDetector(네이티브) 우선 · 없거나 실패하면 canvas + jsQR 폴백(삼성인터넷·iOS 사파리·웹뷰)
   useEffect(() => {
-    if (!qrOpen) { stopCamera(); setQrStage('static'); return; }
+    if (!qrOpen) { stopCamera(); setQrStage('static'); setQrCamState('idle'); return; }
     qrAliveRef.current = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
     setQrStage('static');
+    setQrCamState('starting');
 
     (async () => {
-      const w = window as any;
-      const BD = w.BarcodeDetector;
+      if (typeof window !== 'undefined' && window.isSecureContext === false) { if (!cancelled) setQrCamState('insecure'); return; }
       const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
-      if (!BD || !md || typeof md.getUserMedia !== 'function') return; // 정적 스티커 안내 + 직접 입력
+      if (!md || typeof md.getUserMedia !== 'function') { if (!cancelled) setQrCamState('unavailable'); return; }
       let stream: MediaStream | null = null;
       try {
         stream = await md.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      } catch { return; }
+      } catch (err: any) {
+        if (cancelled) return;
+        const name = String((err && err.name) || '');
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') setQrCamState('denied');
+        else if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') setQrCamState('unavailable');
+        else setQrCamState('failed');
+        return;
+      }
       if (cancelled) { stream.getTracks().forEach((t) => { try { t.stop(); } catch { /* noop */ } }); return; }
       streamRef.current = stream;
+
+      // 네이티브 BarcodeDetector(있으면) — 생성 실패 시 jsQR 폴백
+      let detector: any = null;
+      const BD = (window as any).BarcodeDetector;
+      if (BD) { try { detector = new BD({ formats: ['qr_code'] }); } catch { detector = null; } }
+
+      // stream 획득 즉시 srcObject 연결 + play() 후 화면 전환 (play() 완료를 기다리지 않아 영상 준비가 늦어도 모달이 멈추지 않는다)
       const v = videoRef.current;
-      if (v) { v.srcObject = stream; try { await v.play(); } catch { /* noop */ } }
-      let detector: any;
-      try { detector = new BD({ formats: ['qr_code'] }); } catch { return; }
+      if (v) {
+        try { v.srcObject = stream; void v.play().catch(() => { /* noop */ }); } catch { /* noop */ }
+      }
       if (cancelled) return;
       setQrStage('camera');
+      setQrCamState('on');
 
       const tick = async () => {
         if (cancelled || !qrAliveRef.current) return;
         const vv = videoRef.current;
+        if (vv && vv.paused) { try { void vv.play().catch(() => { /* noop */ }); } catch { /* noop */ } }
         if (vv && vv.readyState >= 2 && vv.videoWidth > 0) {
-          try {
-            const codes = await detector.detect(vv);
-            const hit = (codes || []).find((c: any) => c && typeof c.rawValue === 'string' && c.rawValue);
-            if (hit && !qrBusyRef.current) {
-              const no = parseQrElevatorNo(hit.rawValue);
-              if (no) {
-                setQrInput(`${no.slice(0, 4)}-${no.slice(4)}`);
-                void resolveNumberRef.current(no);
-                return;
-              }
+          let raw = '';
+          if (detector) {
+            try {
+              const codes = await detector.detect(vv);
+              const hit = (codes || []).find((c: any) => c && typeof c.rawValue === 'string' && c.rawValue);
+              if (hit) raw = hit.rawValue;
+            } catch { /* 프레임 판독 실패 → jsQR 폴백 시도 */ }
+          }
+          if (!raw) raw = decodeQrCanvas(vv, vv.videoWidth, vv.videoHeight);
+          if (raw && !qrBusyRef.current) {
+            const no = parseQrElevatorNo(raw);
+            if (no) {
+              setQrInput(`${no.slice(0, 4)}-${no.slice(4)}`);
+              void resolveNumberRef.current(no);
+              return;
             }
-          } catch { /* 프레임 판독 실패는 무시 */ }
+          }
         }
         if (!cancelled) timer = setTimeout(tick, 350);
       };
@@ -436,7 +482,21 @@ export default function HomeHistoryFlow({ variant }: Props) {
       stopCamera();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qrOpen, stopCamera]);
+  }, [qrOpen, qrCamRetry, stopCamera, decodeQrCanvas]);
+
+  const retryCamera = useCallback(() => {
+    setQrCamState('starting');
+    setQrCamRetry((n) => n + 1);
+  }, []);
+  const qrCamNotice = qrCamState === 'denied'
+    ? '카메라 권한이 꺼져 있어요. 주소창의 카메라 아이콘에서 허용으로 바꾼 뒤 다시 켜 주세요.'
+    : qrCamState === 'unavailable'
+      ? '이 기기에서 카메라를 찾지 못했어요. 아래 사진 촬영·번호 입력을 이용해 주세요.'
+      : qrCamState === 'insecure'
+        ? '카메라는 보안 연결(HTTPS)에서만 열려요. 아래 사진 촬영·번호 입력을 이용해 주세요.'
+        : qrCamState === 'failed'
+          ? '카메라를 열지 못했어요. 다시 시도하거나 아래 사진 촬영·번호 입력을 이용해 주세요.'
+          : '';
 
   // ── QR 입력 파싱 안내 ────────────────────────────
   const qrParsedInfo = useMemo(() => {
@@ -548,37 +608,49 @@ export default function HomeHistoryFlow({ variant }: Props) {
     void resolveNumber(plain);
   }, [qrInput, resolveNumber, qrShakeNow]);
 
-  // QR 사진 촬영·선택 → BarcodeDetector 로 해석 (카메라가 안 열리는 환경 대응)
+  // QR 사진 촬영·선택 → BarcodeDetector(있으면) → 실패·미지원 시 canvas + jsQR 폴백
   const onQrFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = (e.target.files || [])[0];
     e.target.value = '';
     if (!file) return;
-    const BD = (window as any).BarcodeDetector;
-    if (!BD) {
-      setQrTone('err');
-      setQrMsgState('이 브라우저에서는 사진 속 QR을 해석할 수 없어요. 승강기 번호를 직접 입력해 주세요.');
-      return;
-    }
     setQrDecoding(true);
+    let objectUrl = '';
     try {
       let source: any = null;
-      if (typeof createImageBitmap === 'function') source = await createImageBitmap(file);
+      if (typeof createImageBitmap === 'function') {
+        try { source = await createImageBitmap(file); } catch { source = null; }
+      }
       if (!source) {
         source = await new Promise((res, rej) => {
           const img = new Image();
           img.onload = () => res(img);
           img.onerror = rej;
-          img.src = URL.createObjectURL(file);
+          objectUrl = URL.createObjectURL(file);
+          img.src = objectUrl;
         });
       }
-      const detector = new BD({ formats: ['qr_code'] });
-      const codes = await detector.detect(source);
+      const sw: number = (source && (source.width || source.naturalWidth)) || 0;
+      const sh: number = (source && (source.height || source.naturalHeight)) || 0;
+      let raw = '';
+      const BD = (window as any).BarcodeDetector;
+      if (BD && sw > 0 && sh > 0) {
+        try {
+          const detector = new BD({ formats: ['qr_code'] });
+          const codes = await detector.detect(source);
+          const hit = (codes || []).find((c: any) => c && typeof c.rawValue === 'string' && c.rawValue);
+          if (hit) raw = hit.rawValue;
+        } catch { /* jsQR 폴백 */ }
+      }
+      if (!raw && sw > 0 && sh > 0) raw = decodeQrCanvas(source, sw, sh);
+      if (source && typeof source.close === 'function') { try { source.close(); } catch { /* noop */ } }
       setQrDecoding(false);
-      const hit = (codes || []).find((c: any) => c && typeof c.rawValue === 'string' && c.rawValue);
-      const no = hit ? parseQrElevatorNo(hit.rawValue) : null;
+      const no = raw ? parseQrElevatorNo(raw) : null;
       if (no) {
         setQrInput(`${no.slice(0, 4)}-${no.slice(4)}`);
         void resolveNumber(no);
+      } else if (raw) {
+        setQrTone('err');
+        setQrMsgState('QR에서 승강기 7자리 번호를 찾지 못했어요. 번호를 직접 입력해 주세요.');
       } else {
         setQrTone('err');
         setQrMsgState('사진에서 QR을 찾지 못했어요. QR이 크게 보이도록 가까이서 다시 찍어 주세요.');
@@ -587,6 +659,8 @@ export default function HomeHistoryFlow({ variant }: Props) {
       setQrDecoding(false);
       setQrTone('err');
       setQrMsgState('사진을 읽지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     }
   };
 
@@ -985,14 +1059,20 @@ export default function HomeHistoryFlow({ variant }: Props) {
 
         <div className="qr-stage" aria-hidden="true">
           <div className="qr-cam" />
-          <span className="qr-stage-cap">{qrStage === 'camera' ? '카메라 스캔 중 · 승강기안전공단 QR 스티커' : '카 내부 · 승강기안전공단 QR 스티커'}</span>
-          {qrStage === 'camera' ? (
-            <video ref={videoRef} playsInline muted autoPlay />
-          ) : (
+          <span className="qr-stage-cap">{qrStage === 'camera' ? '카메라 스캔 중 · 승강기안전공단 QR 스티커' : qrCamState === 'starting' ? '카메라 여는 중…' : '카 내부 · 승강기안전공단 QR 스티커'}</span>
+          <video ref={videoRef} className={`qr-video${qrStage === 'camera' ? ' on' : ''}`} playsInline muted autoPlay />
+          <canvas ref={qrCanvasRef} className="qr-canvas" />
+          {qrStage !== 'camera' && (
             <div className="qr-sticker"><QrStickerMock /></div>
           )}
           <div className="qr-frame" />
         </div>
+        {qrCamNotice && (
+          <div className="qr-cam-note" role="status">
+            <span className="qr-cam-note-t">{qrCamNotice}</span>
+            <button type="button" className="qr-cam-retry" onClick={retryCamera}>카메라 다시 켜기</button>
+          </div>
+        )}
 
         <p className={`qr-msg${qrTone ? ' ' + qrTone : ''}`} role="status">{qrMsg}</p>
 
