@@ -4313,11 +4313,13 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .lf-adm-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#fff;color:#2B4257;font-size:10.5px;font-weight:800;letter-spacing:.02em}
 .lf-adm-t2{font-size:11.5px;font-weight:500;color:#C7D6E2;line-height:1.4;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lf-adm-acts{display:flex;gap:8px;flex:0 0 auto;margin-left:auto}
-.lf-adm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 15px;border-radius:11px;font-size:13px;font-weight:800;letter-spacing:-.1px;cursor:pointer;white-space:nowrap;box-sizing:border-box;border:1px solid transparent;font-family:inherit}
-.lf-adm-btn.sec{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.40)}
-.lf-adm-btn.pri{background:#fff;color:#1F3140;border-color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.14)}
-.lf-adm-btn .ic{font-size:15px;line-height:1}
-.lf-adm-btn:hover{filter:brightness(1.05)}
+.lf-adm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 12px;border-radius:10px;font-size:14px;font-weight:700;letter-spacing:-.1px;cursor:pointer;white-space:nowrap;box-sizing:border-box;border:1px solid transparent;font-family:inherit;box-shadow:none;transition:background-color .14s ease}
+.lf-adm-btn.sec{background:transparent;color:#E2E8F0;border-color:transparent;box-shadow:none}
+.lf-adm-btn.sec:hover{background:rgba(255,255,255,.10)}
+.lf-adm-btn.pri{background:#FFFFFF;color:#12263A;border-color:#FFFFFF;box-shadow:none;padding:0 18px}
+.lf-adm-btn.pri:hover{background:#F1F5F9}
+.lf-adm-btn .ic{font-size:15px;line-height:1;display:inline-flex;align-items:center}
+.lf-adm-btn .ic svg{width:16px;height:16px;display:block}
 
 /* ── 공통 모달 (.lf-mo-*) ── */
 .lf-mo{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font-family:var(--lf-font,'Pretendard','Noto Sans KR',sans-serif);color:#0F172A;-webkit-font-smoothing:antialiased}
@@ -6630,8 +6632,10 @@ button.d2-kpi:active { background: #FAFBFC; }
 :root[data-theme="dark"] .lf-adm-bar{background:#22364C;color:#F1F5F9}
 :root[data-theme="dark"] .lf-adm-ico{background:rgba(30,41,59,0.13)}
 :root[data-theme="dark"] .lf-adm-badge{background:#1E293B;color:#CBD5E1}
-:root[data-theme="dark"] .lf-adm-btn.sec{background:rgba(30,41,59,0.08);color:#F1F5F9}
-:root[data-theme="dark"] .lf-adm-btn.pri{background:#1E293B;color:#F1F5F9;border-color:#334155}
+:root[data-theme="dark"] .lf-adm-btn.sec{background:transparent;color:#E2E8F0;border-color:transparent}
+:root[data-theme="dark"] .lf-adm-btn.sec:hover{background:rgba(148,163,184,.14)}
+:root[data-theme="dark"] .lf-adm-btn.pri{background:#F8FAFC;color:#12263A;border-color:#F8FAFC}
+:root[data-theme="dark"] .lf-adm-btn.pri:hover{background:#E2E8F0}
 :root[data-theme="dark"] .lf-mo{color:#F1F5F9}
 :root[data-theme="dark"] .lf-mo-sheet{background:#1E293B}
 :root[data-theme="dark"] .lf-mo-head{border-bottom:1px solid #334155}
@@ -9193,10 +9197,12 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   전 메뉴 헤더 액션 버튼 통일 — After 시안 반영
-   (work/ui-audit/header-buttons-redesign/after.css · 184/184 PASS)
-   · 공통 액션 버튼: 44px · 13.5px/700 · 모노라인 아이콘 15px(stroke 2) · 패딩 0 14 · gap 7 · r12
-   · 2위계: Primary(라이트 #2B4257 / 다크 #2563EB) · Secondary 틴트 · Danger(로그아웃)
+   전 메뉴 헤더 액션 버튼 통일 — C안 · 심플 플랫 반영
+   (work/ui-audit/header-buttons-abc/variants.css .lfv-c 블록 이식)
+   · 공통 액션 버튼: 44px · 14px/700 · 모노라인 아이콘 16px(stroke 2, 아이콘 전용 18px/44×44) · r10
+   · Secondary: 테두리·박스·그림자 없는 투명 텍스트+아이콘 (라이트 #33475B / 다크 #C8D3E0, hover 연한 틴트)
+   · Primary: 진한 플랫 박스 (라이트 #12263A / 다크 #2563EB · 그림자 0 · 패딩 0 18)
+   · Danger(로그아웃 등): 깔끔한 플랫 텍스트+아이콘 (라이트 #B91C1C / 다크 #F87171)
    · 위젯(팀 전환 칩 · 연차 팀/보기 세그먼트 · 월 이동): 40px(폰 44) · 13/700 · r11
    · 폰(≤430): 뒤로 44 아이콘 · 보조 액션 44 아이콘 · eyebrow 숨김 → 헤더 1행 60px
    ══════════════════════════════════════════════════════════════════════════ */
@@ -9307,18 +9313,18 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 }
 .lfh-acts { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; }
 
-/* ── 공통 액션 버튼 (After 규격) ── */
+/* ── 공통 액션 버튼 (C안 · 심플 플랫) ── */
 :root .lfh-btn {
   height: 44px;
-  padding: 0 14px;
-  border-radius: 12px;
+  padding: 0 12px;
+  border-radius: 10px;
   border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: -.1px;
   line-height: 1;
@@ -9326,38 +9332,53 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   flex: 0 0 auto;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color .14s ease, filter .14s ease, box-shadow .14s ease;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color .14s ease, color .14s ease;
 }
-:root .lfh-btn > svg { width: 15px; height: 15px; display: block; flex: 0 0 auto; stroke-linecap: round; stroke-linejoin: round; }
+:root .lfh-btn > svg { width: 16px; height: 16px; display: block; flex: 0 0 auto; stroke-linecap: round; stroke-linejoin: round; }
 :root .lfh-btn .lbl { display: inline-block; }
 :root .lfh-btn .car { width: 11px; height: 11px; opacity: .7; margin-left: -1px; }
 :root .lfh-btn:disabled { opacity: .55; cursor: default; }
 :root .lfh-btn:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 2px; }
 
-:root .lfh-btn.lfh-primary {
-  background: var(--lfh-pri-bg);
-  color: var(--lfh-pri-fg);
-  border-color: var(--lfh-pri-line);
-  box-shadow: var(--lfh-pri-shadow);
-}
-:root .lfh-btn.lfh-primary:hover:not(:disabled) { filter: brightness(1.08); }
+/* Secondary — 테두리·박스·그림자 없는 투명 텍스트+아이콘 (hover 연한 틴트만) */
 :root .lfh-btn.lfh-secondary {
-  background: var(--lfh-sec-bg);
-  color: var(--lfh-sec-fg);
-  border-color: var(--lfh-sec-line);
-  box-shadow: inset 0 1px 0 var(--lfh-sec-hi);
-}
-:root .lfh-btn.lfh-secondary:hover:not(:disabled) { filter: brightness(.97); }
-:root .lfh-btn.lfh-danger {
-  background: var(--lfh-danger-bg);
-  color: var(--lfh-danger);
-  border-color: var(--lfh-danger-line);
+  background: transparent;
+  color: #33475B;
+  border-color: transparent;
   box-shadow: none;
 }
-:root .lfh-btn.lfh-danger:hover:not(:disabled) { filter: brightness(.97); }
+:root .lfh-btn.lfh-secondary:hover:not(:disabled) { background: rgba(43, 66, 87, .07); }
+/* Primary — 진한 플랫 박스 (라이트 #12263A · 그림자 0) */
+:root .lfh-btn.lfh-primary {
+  background: #12263A;
+  color: #FFFFFF;
+  border-color: #12263A;
+  box-shadow: none;
+  padding: 0 18px;
+}
+:root .lfh-btn.lfh-primary:hover:not(:disabled) { background: #0C1D2E; }
+/* Danger(로그아웃 등) — 플랫 텍스트+아이콘 (라이트 #B91C1C) */
+:root .lfh-btn.lfh-danger {
+  background: transparent;
+  color: #B91C1C;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root .lfh-btn.lfh-danger:hover:not(:disabled) { background: rgba(185, 28, 28, .07); }
+/* 다크 — Secondary #C8D3E0 · Primary #2563EB · Danger #F87171 */
+:root[data-theme="dark"] .lfh-btn.lfh-secondary { background: transparent; color: #C8D3E0; border-color: transparent; box-shadow: none; }
+:root[data-theme="dark"] .lfh-btn.lfh-secondary:hover:not(:disabled) { background: rgba(148, 163, 184, .12); }
+:root[data-theme="dark"] .lfh-btn.lfh-primary { background: #2563EB; color: #FFFFFF; border-color: #2563EB; box-shadow: none; }
+:root[data-theme="dark"] .lfh-btn.lfh-primary:hover:not(:disabled) { background: #1D4ED8; }
+:root[data-theme="dark"] .lfh-btn.lfh-danger { background: transparent; color: #F87171; border-color: transparent; box-shadow: none; }
+:root[data-theme="dark"] .lfh-btn.lfh-danger:hover:not(:disabled) { background: rgba(248, 113, 113, .10); }
 :root .lfh-btn.lfh-icon { width: 44px; padding: 0; }
 :root .lfh-btn.lfh-icon > svg { width: 18px; height: 18px; }
-:root .lfh-btn.on { box-shadow: inset 0 0 0 2px var(--lfh-sec-line); }
+/* 활성(메뉴 열림·토글 켜짐) — 박스 대신 연한 틴트 */
+:root .lfh-btn.on { background: rgba(43, 66, 87, .10); color: #33475B; box-shadow: none; }
+:root[data-theme="dark"] .lfh-btn.on { background: rgba(148, 163, 184, .16); color: #C8D3E0; }
 
 /* ── 점검 지도 월 이동 위젯 (제목 옆) ── */
 .lfh-nav { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
@@ -9384,6 +9405,7 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   .lfh-compact .lfh-logo, .lfh-compact .lfh-h1row > .lf-ptl { display: none; }
   :root .lfh-back { width: 44px; height: 44px; padding: 0; }
   :root .lfh-back .lbl { display: none; }
+  :root .lfh-btn.lfh-primary { padding: 0 16px; }
   :root .lfh-collapse-sm { width: 44px; padding: 0; }
   :root .lfh-collapse-sm .lbl, :root .lfh-collapse-sm .car { display: none; }
   .lfh-date { display: none; }
@@ -9426,23 +9448,27 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   .d2-sw { padding: 0 8px; font-size: 12px; }
 }
 
-/* ── /work 헤더 아이콘 버튼 — Secondary / Danger 토큰 통일 (44 유지) ── */
+/* ── /work 헤더 아이콘 버튼 — C안(심플 플랫) 투명 44×44 · r10 · 아이콘 18 · Secondary/Danger ── */
 .w2-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); }
 .w2-headin { min-height: 60px; padding: 8px 16px; gap: 8px; }
 .w2 .w2-hbtn {
-  width: 44px; height: 44px; padding: 0; border-radius: 12px;
-  border: 1px solid var(--lfh-sec-line); background: var(--lfh-sec-bg); color: var(--lfh-sec-fg);
-  box-shadow: inset 0 1px 0 var(--lfh-sec-hi);
+  width: 44px; height: 44px; padding: 0; border-radius: 10px;
+  border: 1px solid transparent; background: transparent; color: #33475B;
+  box-shadow: none;
 }
 .w2 .w2-hbtn svg { width: 18px; height: 18px; }
-.w2 .w2-hbtn:active { filter: brightness(.96); }
-.w2 .w2-hbtn.danger { color: var(--lfh-danger); border-color: var(--lfh-danger-line); background: var(--lfh-danger-bg); box-shadow: none; }
+.w2 .w2-hbtn:hover { background: rgba(43, 66, 87, .07); }
+.w2 .w2-hbtn:active { background: rgba(43, 66, 87, .12); filter: none; }
+.w2 .w2-hbtn.danger { color: #B91C1C; border-color: transparent; background: transparent; box-shadow: none; }
+.w2 .w2-hbtn.danger:hover { background: rgba(185, 28, 28, .07); }
 :root[data-theme="dark"] .w2 .w2-hbtn {
-  border: 1px solid var(--lfh-sec-line); background: var(--lfh-sec-bg); color: var(--lfh-sec-fg);
-  box-shadow: inset 0 1px 0 var(--lfh-sec-hi);
+  border: 1px solid transparent; background: transparent; color: #C8D3E0;
+  box-shadow: none;
 }
-:root[data-theme="dark"] .w2 .w2-hbtn:active { filter: brightness(1.1); }
-:root[data-theme="dark"] .w2 .w2-hbtn.danger { color: var(--lfh-danger); border-color: var(--lfh-danger-line); background: var(--lfh-danger-bg); }
+:root[data-theme="dark"] .w2 .w2-hbtn:hover { background: rgba(148, 163, 184, .12); }
+:root[data-theme="dark"] .w2 .w2-hbtn:active { background: rgba(148, 163, 184, .18); filter: none; }
+:root[data-theme="dark"] .w2 .w2-hbtn.danger { color: #F87171; border-color: transparent; background: transparent; }
+:root[data-theme="dark"] .w2 .w2-hbtn.danger:hover { background: rgba(248, 113, 113, .10); }
 
 /* ── /leave 헤더 (팀 필터 칩 + 보기 전환 세그먼트) — 40px(폰 44) · 13/700 · r11 ── */
 .lv-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); }
@@ -9477,10 +9503,11 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 :root[data-theme="dark"] .lm-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); }
 :root[data-theme="dark"] .lm-eyebrow { color: var(--lfh-muted); }
 
-/* ── /team-sites 관리자 도구 바 버튼 — 공통 규격(13.5/700 · r12 · 패딩 14 · gap 7 · 아이콘 15) ── */
-.lf-adm-btn { gap: 7px; padding: 0 14px; border-radius: 12px; font-size: 13.5px; font-weight: 700; letter-spacing: -.1px; }
+/* ── /team-sites 관리자 도구 바 버튼 — C안 심플 플랫 (44 · 14/700 · r10 · gap 6 · 아이콘 16) ── */
+.lf-adm-btn { gap: 6px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 700; letter-spacing: -.1px; }
+.lf-adm-btn.pri { padding: 0 18px; }
 .lf-adm-btn .ic { display: inline-flex; align-items: center; justify-content: center; font-size: 0; }
-.lf-adm-btn .ic svg { width: 15px; height: 15px; display: block; }
+.lf-adm-btn .ic svg { width: 16px; height: 16px; display: block; }
 .lf-adm-ico { font-size: 0; }
 .lf-adm-ico svg { width: 18px; height: 18px; display: block; }
 

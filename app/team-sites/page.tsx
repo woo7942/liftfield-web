@@ -1558,7 +1558,7 @@ export default function TeamSitesPage() {
                 setShowAddModal(true);
               }}
             >
-              + 추가
+              + 현장 추가
             </HeaderButton>
           ) : undefined
         }
@@ -1652,7 +1652,7 @@ export default function TeamSitesPage() {
               <>
                 <p className="lf-ts-empty-t">{selectedTeam}에 배정된 현장이 없어요</p>
                 {canEdit && (
-                  <p className="lf-ts-empty-sub">+ 추가 버튼으로 배정하거나, 기존 현장을 수정해 팀을 바꿀 수 있어요</p>
+                  <p className="lf-ts-empty-sub">+ 현장 추가 버튼으로 배정하거나, 기존 현장을 수정해 팀을 바꿀 수 있어요</p>
                 )}
               </>
             ) : (

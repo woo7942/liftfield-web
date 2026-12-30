@@ -1,9 +1,9 @@
 "use client";
 
 // components/ui/HeaderButton.tsx
-// 전 메뉴 헤더 액션 버튼 통일 (After 시안 — work/ui-audit/header-buttons-redesign)
-// · 44px · 13.5px/700 · 모노라인 아이콘 15px(stroke 2, 아이콘 전용 18px) · 패딩 0 14 · gap 7 · r12
-// · 2위계: Primary(#2B4257 / 다크 #2563EB) · Secondary 틴트 · Danger(로그아웃)
+// 전 메뉴 헤더 액션 버튼 통일 — C안 · 심플 플랫 (work/ui-audit/header-buttons-abc/variants.css .lfv-c)
+// · 44px · 14px/700 · 모노라인 아이콘 16px(stroke 2, 아이콘 전용 18px/44×44) · r10 · gap 6
+// · Secondary 투명 텍스트+아이콘(#33475B / 다크 #C8D3E0) · Primary 플랫 박스(#12263A / 다크 #2563EB) · Danger 플랫(#B91C1C / 다크 #F87171)
 // · collapse: 폰(≤430)에서 라벨을 숨기고 44×44 아이콘만 (aria-label 유지)
 // · 스타일은 전부 app/globals.css 의 .lfh-* 클래스 (인라인 style 없음)
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
@@ -95,10 +95,10 @@ const PATHS: Record<HeaderIconName, ReactNode> = {
   ),
 };
 
-/** 모노라인 SVG (stroke 2 · round) — 기본 15px, 헤더 아이콘 전용은 18px */
+/** 모노라인 SVG (stroke 2 · round) — 기본 16px, 헤더 아이콘 전용은 18px */
 export function HeaderIcon({
   name,
-  size = 15,
+  size = 16,
   className,
 }: {
   name: HeaderIconName;
@@ -156,7 +156,7 @@ export default function HeaderButton({
   if (className) cls.push(className);
   const ico =
     typeof icon === "string" ? (
-      <HeaderIcon name={icon as HeaderIconName} size={iconOnly ? 18 : 15} />
+      <HeaderIcon name={icon as HeaderIconName} size={iconOnly ? 18 : 16} />
     ) : (
       icon
     );

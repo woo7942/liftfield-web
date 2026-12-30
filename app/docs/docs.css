@@ -437,8 +437,8 @@ table.doc-info td.wrapcell { line-height: 1.45; }
 
 /* 도구 메뉴 (가져오기 · 백업 · 여러 건 한 번에) */
 .docsRoot .tools {position: relative;}
-.docsRoot .tools-btn {gap: 7px;}
-.docsRoot .tools-btn.on {border-color: var(--lfh-sec-line); color: var(--lfh-sec-fg); background: var(--lfh-sec-bg); box-shadow: inset 0 0 0 2px var(--lfh-sec-line);}
+.docsRoot .tools-btn {gap: 6px;}
+.docsRoot .tools-btn.on {color: #33475B; background: rgba(43, 66, 87, .10); box-shadow: none;}
 .docsRoot .tools-btn .car {transition: transform .16s; opacity: .55;}
 .docsRoot .tools-btn.on .car {transform: rotate(180deg);}
 .docsRoot .tools-menu {
@@ -518,7 +518,7 @@ table.doc-info td.wrapcell { line-height: 1.45; }
   .docsRoot .phead-r {width: 100%; margin-left: 0; justify-content: flex-end; gap: 8px;}
   .docsRoot .phead-r .btn.pri {flex: 1 1 auto; min-width: 0; justify-content: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
-  .docsRoot .tools-btn {height: 44px; padding: 0 14px;}
+  .docsRoot .tools-btn {height: 44px; padding: 0 12px;}
 
   /* 뒤를 덮는 막 */
   .docsRoot .toolsheet-bg {
@@ -667,7 +667,7 @@ table.doc-info th, table.doc-info td {
 :root[data-theme="dark"] .docsRoot .bin2:not(.on) .b2-s {background: #1E293B; border-color: #475569; color: #94A3B8;}
 :root[data-theme="dark"] .docsRoot .bin2.on .b2-s {background: #2563EB; color: #FFFFFF;}
 :root[data-theme="dark"] .docsRoot .b2-m {color: #94A3B8;}
-:root[data-theme="dark"] .docsRoot .tools-btn.on {background: var(--lfh-sec-bg); border-color: var(--lfh-sec-line); color: var(--lfh-sec-fg);}
+:root[data-theme="dark"] .docsRoot .tools-btn.on {background: rgba(148, 163, 184, .16); color: #C8D3E0;}
 :root[data-theme="dark"] .docsRoot .tools-menu {background: #1E293B; border-color: #475569;}
 :root[data-theme="dark"] .docsRoot .tm-h {color: #94A3B8;}
 :root[data-theme="dark"] .docsRoot .tm-item:hover {background: #2A394E;}

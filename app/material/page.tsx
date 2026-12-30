@@ -909,8 +909,8 @@ export default function MaterialPage() {
         title={isPersonal ? '자재기록' : '자재신청 관리'}
         right={
           <>
-            <HeaderButton variant="secondary" icon="filetext" onClick={() => { setPdfBusy(false); setPdfModal(true); }}>PDF</HeaderButton>
-            <HeaderButton variant="primary" onClick={() => setRegisterModal(true)}>{isPersonal ? '+ 자재기록' : '+ 자재신청'}</HeaderButton>
+            <HeaderButton variant="secondary" collapse icon="filetext" aria-label={isPersonal ? '자재 기록 현황 PDF 저장' : '자재 신청 현황 PDF 저장'} onClick={() => { setPdfBusy(false); setPdfModal(true); }}>PDF 저장</HeaderButton>
+            <HeaderButton variant="primary" onClick={() => setRegisterModal(true)}>{isPersonal ? '+ 자재 기록' : '+ 자재 신청'}</HeaderButton>
           </>
         }
       />

@@ -583,7 +583,7 @@ export default function SchedulePage() {
                 className={showCo ? 'on' : undefined}
                 aria-label="회사 정보"
                 onClick={() => setShowCo(!showCo)}>회사 정보</HeaderButton>
-              <HeaderButton variant="primary" icon="plus" onClick={newSched}>새 점검 일정</HeaderButton>
+              <HeaderButton variant="primary" onClick={newSched}>+ 일정 등록</HeaderButton>
             </>
           }
         />
@@ -658,10 +658,10 @@ export default function SchedulePage() {
           title={`${cur.site || '새 점검 일정'} / ${fmtShort(cur.dateFrom)} ${cur.start}–${cur.end}`}
           right={
             <>
-              <HeaderButton variant="secondary" onClick={() => dup(cur)}
-                icon="copy">복제</HeaderButton>
-              <HeaderButton variant="secondary" onClick={() => pdf(cur)} disabled={!!busy}
-                icon="download">PDF 저장</HeaderButton>
+              <HeaderButton variant="secondary" collapse onClick={() => dup(cur)}
+                icon="copy" aria-label="복제">복제</HeaderButton>
+              <HeaderButton variant="secondary" collapse onClick={() => pdf(cur)} disabled={!!busy}
+                icon="download" aria-label="PDF 저장">PDF 저장</HeaderButton>
             </>
           }
         />

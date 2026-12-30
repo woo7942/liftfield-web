@@ -1154,18 +1154,19 @@ const groupedElevators = useMemo(() => {
           <>
             <HeaderButton
               variant="secondary"
+              collapse
               onClick={() => { setPdfBusy(null); setPdfModal(true); }}
               icon="filetext"
-              aria-label="고장 보고서 PDF"
+              aria-label="고장 보고서 PDF 저장"
             >
-              PDF
+              PDF 저장
             </HeaderButton>
             <HeaderButton
               variant="primary"
               onClick={() => setReportModal(true)}
-              aria-label="고장 접수"
+              aria-label="고장 등록"
             >
-              + 신고
+              + 고장등록
             </HeaderButton>
           </>
         }

@@ -858,11 +858,11 @@ ${docHTML}
                       variant="secondary"
                       icon="gear"
                       collapse
-                      aria-label={isPersonal ? '견적 정보 설정' : '회사정보 설정'}
+                      aria-label={isPersonal ? '견적 정보 설정' : '회사 정보'}
                       onClick={() => setTab('company')}
-                    >{isPersonal ? '견적 정보 설정' : '회사정보 설정'}</HeaderButton>
+                    >{isPersonal ? '견적 정보 설정' : '회사 정보'}</HeaderButton>
                   )}
-                  <HeaderButton variant="primary" onClick={() => { resetCreateForm(); setShowCreate(true); }}>+ 새 견적서</HeaderButton>
+                  <HeaderButton variant="primary" onClick={() => { resetCreateForm(); setShowCreate(true); }}>+ 견적 작성</HeaderButton>
                 </>
               }
             />
