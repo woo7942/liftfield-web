@@ -1,0 +1,277 @@
+"use client";
+// components/settings/MemberApiKeyCard.tsx
+// ─────────────────────────────────────────────────────────────
+// /settings 「내 AI 연동 (현장 키)」 카드 — 회사 팀원(role='member') 전용 · 보안 마스킹 읽기 전용
+//  · GET /api/me/api-key (로그인 세션 access_token 을 Bearer 로) — 본인 현장 키 메타데이터만 받는다
+//  · 원문 키·key_hash 는 서버가 아예 반환하지 않는다 · 이 카드는 조회·MCP 주소 복사만 가능
+//    (발급·수정·회수·타 팀원 키 조회 불가)
+//  · 기존 .lf-ak-* 슬레이트 네이비 토큰·다크/라이트·Toast 재사용
+// ─────────────────────────────────────────────────────────────
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import UiButton from "@/components/ui/UiButton";
+import { useToast } from "@/components/ui/UiFeedbackProvider";
+
+type AccessState = "active" | "readonly" | "expired" | "inactive";
+
+type MemberKey = {
+  id: string;
+  name: string;
+  key_prefix: string;
+  key_last4: string;
+  team_name: string;
+  scopes_count: number;
+  scopes_total: number;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  rate_per_min: number;
+  rate_per_day: number;
+  access_state: AccessState;
+};
+
+type MeApiKeyData = {
+  visible: boolean;
+  api_state?: "active" | "readonly" | "none";
+  mcp_endpoint?: string;
+  keys?: MemberKey[];
+  error?: string;
+  code?: string;
+};
+
+export type MemberApiKeyCardProps = {
+  uid: string;
+  companyId: string;
+};
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "—";
+  const t = new Date(d.getTime() + 9 * 3600 * 1000);
+  return `${t.getUTCFullYear()}.${String(t.getUTCMonth() + 1).padStart(2, "0")}.${String(t.getUTCDate()).padStart(2, "0")}`;
+}
+function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "—";
+  const t = new Date(d.getTime() + 9 * 3600 * 1000);
+  return `${String(t.getUTCMonth() + 1).padStart(2, "0")}.${String(t.getUTCDate()).padStart(2, "0")} ${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
+}
+/** 평문 없이 접두·마지막 4자만 보여 주는 마스킹 (예: lf_fld_cce8••••••••1a5d) */
+function maskKey(prefix: string, last4: string): string {
+  return `${prefix}••••••••${last4}`;
+}
+function statusLabel(s: AccessState): string {
+  return s === "active" ? "활성" : s === "readonly" ? "읽기 전용" : s === "expired" ? "만료" : "사용 중지";
+}
+function statusTone(s: AccessState): "ok" | "warn" | "off" {
+  return s === "active" ? "ok" : s === "readonly" ? "warn" : "off";
+}
+
+function IconKey({ s = 14 }: { s?: number }) {
+  return (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="7.5" cy="15.5" r="3.5" />
+      <path d="M10 13l9-9M16.5 6.5L19 9M13.5 9.5L16 12" />
+    </svg>
+  );
+}
+
+export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardProps) {
+  const toast = useToast();
+
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [data, setData] = useState<MeApiKeyData | null>(null);
+  const [mcpOpen, setMcpOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadErr(null);
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess?.session?.access_token;
+      if (!token) {
+        setData(null);
+        setLoadErr("로그인이 필요해요.");
+        setLoading(false);
+        return;
+      }
+      const res = await fetch("/api/me/api-key", {
+        method: "GET",
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const j = (await res.json().catch(() => ({}))) as MeApiKeyData;
+      if (!res.ok) {
+        setData(null);
+        setLoadErr(j?.error || "현장 키 정보를 불러오지 못했어요.");
+      } else {
+        setData(j);
+      }
+    } catch {
+      setData(null);
+      setLoadErr("네트워크 오류로 불러오지 못했어요.");
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (uid && companyId) load();
+  }, [uid, companyId, load]);
+
+  const mcpUrl =
+    data?.mcp_endpoint ||
+    (typeof window !== "undefined" ? `${window.location.origin}/api/ext/v1/mcp` : "https://liftfield.co.kr/api/ext/v1/mcp");
+
+  const copyMcp = async () => {
+    try {
+      await navigator.clipboard.writeText(mcpUrl);
+      toast.success("MCP 주소를 복사했어요.");
+    } catch {
+      toast.info("클립보드 복사가 막혀 있어요. 주소를 길게 눌러 복사해 주세요.");
+    }
+  };
+
+  const header = (
+    <div className="lf-ak-head">
+      <span className="lf-ak-ic"><IconKey s={14} /></span>
+      <span className="lf-ak-title">내 AI 연동 (현장 키)</span>
+    </div>
+  );
+
+  if (loading && !data) {
+    return (
+      <section className="lf-ak-card" data-testid="member-api-key-card" aria-label="내 AI 연동 (현장 키)">
+        {header}
+        <p className="lf-ak-note" data-testid="mak-loading">불러오는 중…</p>
+      </section>
+    );
+  }
+
+  if (loadErr && !data) {
+    return (
+      <section className="lf-ak-card" data-testid="member-api-key-card" aria-label="내 AI 연동 (현장 키)">
+        {header}
+        <p className="lf-ak-note lf-ak-errText" data-testid="mak-load-error">{loadErr}</p>
+        <div style={{ marginTop: 10 }}>
+          <UiButton variant="secondary" height={44} fullWidth data-testid="mak-retry" onClick={load}>다시 불러오기</UiButton>
+        </div>
+      </section>
+    );
+  }
+
+  // 개인 계정·관리자이거나 응답이 없으면 카드를 그리지 않는다
+  if (!data || data.visible === false) return null;
+
+  const keys = data.keys || [];
+  const hasKey = keys.length > 0;
+  const readonly = data.api_state === "readonly";
+  const inactive = data.api_state === "none";
+  const allExpired = hasKey && keys.every((k) => k.access_state === "expired");
+
+  return (
+    <section className="lf-ak-card" data-testid="member-api-key-card" aria-label="내 AI 연동 (현장 키)">
+      {header}
+
+      {readonly && (
+        <div className="lf-ak-banner lf-ak-banner--warn" data-testid="mak-readonly-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          <b>구독·체험이 만료되어 지금은 읽기 전용이에요.</b>
+          <span>키는 그대로 보존돼요. 조회는 계속 쓸 수 있고, 등록·수정 도구만 막혀요. 재구독하면 같은 키로 자동으로 다시 열려요.</span>
+        </div>
+      )}
+      {inactive && (
+        <div className="lf-ak-banner lf-ak-banner--off" data-testid="mak-inactive-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          <b>지금은 API 이용 권한이 없어요.</b>
+          <span>구독·체험이 활성 상태가 되면 같은 키로 다시 쓸 수 있어요. 자세한 내용은 관리자에게 문의해 주세요.</span>
+        </div>
+      )}
+
+      {hasKey ? (
+        <>
+          <div className="lf-ak-list" style={{ marginTop: 0 }} data-testid="mak-key-list">
+            {keys.map((k) => (
+              <article
+                className="lf-ak-key"
+                key={k.id}
+                data-testid={`mak-key-${k.id}`}
+                data-state={k.access_state}
+              >
+                <div className="lf-ak-key-head">
+                  <span className="lf-ak-name">{k.name || "현장 키"}</span>
+                  <span
+                    className={`lf-ak-badge lf-ak-badge--${statusTone(k.access_state)}`}
+                    data-testid="mak-key-status"
+                    data-state={k.access_state}
+                  >
+                    <i aria-hidden>●</i> {statusLabel(k.access_state)}
+                  </span>
+                </div>
+                <div className="lf-ak-mask" data-testid="mak-key-mask">{maskKey(k.key_prefix, k.key_last4)}</div>
+                <div className="lf-ak-meta" data-testid="mak-key-meta">
+                  <span><i>팀</i> {k.team_name || "—"}</span>
+                  <span><i>권한</i> {k.scopes_count}/{k.scopes_total}</span>
+                  <span><i>만료</i> {k.expires_at ? fmtDate(k.expires_at) : "없음"}</span>
+                  <span><i>마지막 호출</i> {k.last_used_at ? fmtDateTime(k.last_used_at) : "없음"}</span>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {allExpired && (
+            <p className="lf-ak-hint" data-testid="mak-expired-note">
+              만료된 현장 키예요. 계속 쓰려면 관리자에게 재발급을 요청해 주세요.
+            </p>
+          )}
+
+          <div className="lf-ak-lab" style={{ marginTop: 14 }}>MCP 주소</div>
+          <div className="lf-ak-wh-copyrow">
+            <code className="lf-ak-wh-url" data-testid="mak-mcp-url">{mcpUrl}</code>
+          </div>
+          <div className="lf-ak-actions">
+            <UiButton variant="tonal" height={44} fullWidth data-testid="mak-mcp-copy" onClick={copyMcp}>
+              MCP 주소 복사
+            </UiButton>
+          </div>
+          <p className="lf-ak-hint" data-testid="mak-security-note">
+            보안을 위해 원문 키는 표시되지 않아요. 분실 시 관리자에게 재발급을 요청해 주세요.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="lf-ak-note" data-testid="mak-empty" style={{ marginTop: 0 }}>
+            아직 발급된 현장 키가 없어요. 관리자에게 현장 키 발급을 요청해 주세요.
+          </p>
+          <div className="lf-ak-wh" data-testid="mak-empty-mcp-section">
+            <button
+              type="button"
+              className="lf-ak-wh-toggle"
+              data-testid="mak-mcp-toggle"
+              aria-expanded={mcpOpen}
+              onClick={() => setMcpOpen((v) => !v)}
+            >
+              <span className="lf-ak-wh-toggle-tx">MCP 주소</span>
+              <span className="lf-ak-wh-chev">{mcpOpen ? "접기 ▴" : "보기 ▾"}</span>
+            </button>
+            {mcpOpen && (
+              <div className="lf-ak-wh-panel" data-testid="mak-mcp-panel">
+                <div className="lf-ak-wh-copyrow">
+                  <code className="lf-ak-wh-url" data-testid="mak-mcp-url">{mcpUrl}</code>
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <UiButton variant="tonal" height={44} fullWidth data-testid="mak-mcp-copy" onClick={copyMcp}>
+                    MCP 주소 복사
+                  </UiButton>
+                </div>
+              </div>
+            )}
+          </div>
+          <p className="lf-ak-hint" data-testid="mak-security-note">
+            보안을 위해 원문 키는 표시되지 않아요. 분실 시 관리자에게 재발급을 요청해 주세요.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

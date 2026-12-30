@@ -9,6 +9,7 @@ import UiCard from "@/components/ui/UiCard";
 import UiButton from "@/components/ui/UiButton";
 import { useToast, useConfirm } from "@/components/ui/UiFeedbackProvider";
 import AgentApiKeyCard from "@/components/settings/AgentApiKeyCard";
+import MemberApiKeyCard from "@/components/settings/MemberApiKeyCard";
 import { LF, lfSelectStyle } from "@/lib/ui-tokens";
 import { fetchUserProfile } from "@/lib/account";
 import {
@@ -627,6 +628,11 @@ export default function SettingsPage() {
             </>
           )}
         </Card>
+
+        {/* 내 AI 연동 (현장 키) — 회사 팀원 전용 · 보안 마스킹 읽기 전용 (현장 편의 바로 아래) */}
+        {!isPersonal && !isAdmin && (
+          <MemberApiKeyCard uid={uid} companyId={companyId} />
+        )}
 
         {/* AI 자동화 API 키 — 회사 관리자 전용 (개인 계정 미표시) */}
         {isAdmin && !isPersonal && (
