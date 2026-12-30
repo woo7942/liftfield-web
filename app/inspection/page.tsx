@@ -13,6 +13,7 @@ import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import PdfmIcon from '@/components/ui/PdfmIcon';
 import { displaySiteName } from '@/lib/site-name';
+import { escapeHtml, escapeHtmlMultiline } from '@/lib/escapeHtml';
 import { LF, LFH } from '@/lib/ui-tokens';
 import { NV, todayStr } from '@/components/inspection-calendar/util';
 import { useBackClose } from '@/lib/useBackClose';
@@ -737,16 +738,18 @@ export default function InspectionPage() {
       wrapper.style.fontFamily = "'Pretendard','Malgun Gothic',sans-serif";
 
       const rows = targets.map(t => {
-        const note = t.note
-          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-          .replace(/\n/g, '<br/>');
+        // P3-5(2026-12-31): innerHTML 에 들어가는 모든 동적 값(현장명·주소·비고)을 escape 한다.
+        //  · 비고는 escape 먼저, 그 뒤 개행만 <br/> 로 바꾼다(escapeHtmlMultiline).
+        const name = escapeHtml(t.name);
+        const address = escapeHtml(t.address || '');
+        const note = escapeHtmlMultiline(t.note);
         return `
           <div style="border:1px solid #e5e7eb;border-radius:12px;padding:16px 20px;margin-bottom:14px;">
             <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
-              <span style="font-size:16px;font-weight:800;color:#1f2937;">${t.name}</span>
+              <span style="font-size:16px;font-weight:800;color:#1f2937;">${name}</span>
               <span style="font-size:12px;color:#6b7280;">${tm}월 점검 · ${t.done}/${t.total}호기 완료</span>
             </div>
-            <div style="font-size:12px;color:#9ca3af;margin-bottom:8px;">${t.address || ''}</div>
+            <div style="font-size:12px;color:#9ca3af;margin-bottom:8px;">${address}</div>
             <div style="font-size:13px;color:#374151;line-height:1.6;">${note}</div>
           </div>
         `;

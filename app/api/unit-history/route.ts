@@ -8,11 +8,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/api-auth';
 import { displaySiteName } from '@/lib/site-name';
+import { checkSimpleRateLimit } from '@/lib/simpleRateLimit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+// P3-6(2026-12-31): 7자리 번호 대량 대입으로 전국 캐시를 훑지 못하도록 사용자당 분당 조회 제한
+const UNIT_HISTORY_RATE_PER_MIN = 60;
 
 type Row = Record<string, any>;
 
@@ -48,6 +51,14 @@ export async function GET(req: NextRequest) {
   const auth = await requireApiUser(req);
   if (!auth.ok) return auth.response;
   const { supabaseAdmin: db, companyId, userId, role, isSuperAdmin } = auth;
+
+  const rl = checkSimpleRateLimit(`unit-history:${userId}`, UNIT_HISTORY_RATE_PER_MIN, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.' },
+      { status: 429, headers: { ...NO_STORE, 'Retry-After': String(rl.retryAfterSec) } }
+    );
+  }
 
   const raw = new URL(req.url).searchParams.get('elevator_no') || '';
   const digits = raw.replace(/[^0-9]/g, '');

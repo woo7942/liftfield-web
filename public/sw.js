@@ -1,3 +1,14 @@
+// P3-2(2026-12-31): 새 서비스워커가 모든 탭을 닫기 전에도 즉시 교체·제어하도록 보강.
+//  · install → skipWaiting() (대기 중인 새 SW 를 바로 활성화)
+//  · activate → clients.claim() (열린 탭을 새 SW 가 즉시 제어 — 푸시 핸들러 수정이 바로 반영)
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('push', function (event) {
   const data = event.data ? event.data.json() : {};
   const title = data.title || '알림';

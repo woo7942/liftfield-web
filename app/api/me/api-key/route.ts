@@ -22,24 +22,20 @@ function meJson(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
 }
 
-/** 요청 origin — 프록시(Vercel)의 x-forwarded-host/proto 우선, 없으면 req.url */
-function requestOrigin(req: NextRequest): string {
-  const h = req.headers;
-  const host = (h.get('x-forwarded-host') || h.get('host') || '').split(',')[0].trim();
-  let proto = (h.get('x-forwarded-proto') || '').split(',')[0].trim();
-  if (!proto) {
+/** P3-7(2026-12-31): 고정 앱 origin — 요청 헤더(x-forwarded-host 등)를 신뢰하지 않는다.
+ *  · NEXT_PUBLIC_APP_URL 이 올바른 http(s) URL 이면 그 origin, 아니면 운영 도메인. */
+const DEFAULT_APP_ORIGIN = 'https://liftfield.co.kr';
+function trustedAppOrigin(): string {
+  const raw = (process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  if (raw) {
     try {
-      proto = new URL(req.url).protocol.replace(':', '');
+      const u = new URL(raw);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin;
     } catch {
-      proto = 'https';
+      /* 잘못된 값 무시 → 기본 origin */
     }
   }
-  if (host) return `${proto || 'https'}://${host}`;
-  try {
-    return new URL(req.url).origin;
-  } catch {
-    return 'https://liftfield.co.kr';
-  }
+  return DEFAULT_APP_ORIGIN;
 }
 
 export async function GET(req: NextRequest) {
@@ -76,7 +72,7 @@ export async function GET(req: NextRequest) {
   const companyId = auth.companyId;
   const userId = auth.userId;
 
-  const mcp_endpoint = `${requestOrigin(req)}/api/ext/v1/mcp`;
+  const mcp_endpoint = `${trustedAppOrigin()}/api/ext/v1/mcp`;
 
   const { state } = await getCompanyApiState(supabase, companyId);
   const apiState = state.state; // active | readonly | none

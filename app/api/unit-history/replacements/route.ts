@@ -5,11 +5,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/api-auth';
 import { isValidReplacementPhotoPath } from '@/lib/replacementPhotoPath';
+import { checkSimpleRateLimit } from '@/lib/simpleRateLimit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+// P3-6(2026-12-31): 교체기록 생성 남용 방지 — 사용자당 분당 등록 제한
+const REPLACEMENTS_RATE_PER_MIN = 30;
 const UNIT_OPTIONS = ['EA', '개', 'SET', '조', 'm'];
 
 function isValidYmd(s: string): boolean {
@@ -27,6 +30,14 @@ export async function POST(req: NextRequest) {
   const auth = await requireApiUser(req);
   if (!auth.ok) return auth.response;
   const { supabaseAdmin: db, companyId, userId, role, isSuperAdmin } = auth;
+
+  const rl = checkSimpleRateLimit(`unit-history-repl:${userId}`, REPLACEMENTS_RATE_PER_MIN, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.' },
+      { status: 429, headers: { ...NO_STORE, 'Retry-After': String(rl.retryAfterSec) } }
+    );
+  }
 
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== 'object') {

@@ -164,18 +164,74 @@ function isPrivateIpv4(host: string): boolean {
   return false;
 }
 
-function isPrivateIpv6(host: string): boolean {
-  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (h === '::1' || h === '::') return true;
-  if (h.startsWith('fc') || h.startsWith('fd')) return true; // unique local fc00::/7
-  if (/^fe[89ab]/.test(h)) return true; // link-local fe80::/10
-  if (h.startsWith('ff')) return true; // multicast
-  const mapped = h.match(/^::ffff:(.+)$/);
-  if (mapped) {
-    const tail = mapped[1];
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(tail)) return isPrivateIpv4(tail);
-    return true;
+/** IPv6 문자열을 8개 hextet 배열로 정규화 (:: 축약 · IPv4 꼬리표기 · %zone 지원). 해석 불가면 null */
+function parseIpv6Hextets(host: string): number[] | null {
+  let s = String(host || '').replace(/^\[|\]$/g, '').toLowerCase().split('%')[0].trim();
+  if (!s || !s.includes(':')) return null;
+  // IPv4 꼬리표기 (예: ::ffff:127.0.0.1) → 두 hextet 으로 변환
+  const lastColon = s.lastIndexOf(':');
+  const tail = s.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const p = tail.split('.').map(Number);
+    if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = ((p[0] << 8) | p[1]).toString(16);
+    const lo = ((p[2] << 8) | p[3]).toString(16);
+    s = s.slice(0, lastColon + 1) + hi + ':' + lo;
   }
+  const parts = s.split('::');
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(':') : [];
+  const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  if (parts.length === 1 && left.length !== 8) return null;
+  if (left.length + right.length > 8) return null;
+  const fill = parts.length === 2 ? 8 - left.length - right.length : 0;
+  const all = [...left, ...Array.from({ length: fill }, () => '0'), ...right];
+  if (all.length !== 8) return null;
+  const out: number[] = [];
+  for (const x of all) {
+    if (!/^[0-9a-f]{1,4}$/.test(x)) return null;
+    out.push(parseInt(x, 16));
+  }
+  return out;
+}
+
+// P3-3(2026-12-31): IPv6 특수 대역 강화 — NAT64(64:ff9b::/96) · 6to4(2002::/16) · Teredo(2001:0::/32) ·
+// IPv4-mapped(::ffff:0:0/96) · IPv4-compatible(::a.b.c.d) · IPv4-translated(::ffff:0:a.b.c.d) 차단.
+// 해석할 수 없는 IPv6 리터럴은 보수적으로 차단(true)한다.
+export function isPrivateIpv6(host: string): boolean {
+  const h = String(host || '').replace(/^\[|\]$/g, '').toLowerCase().split('%')[0].trim();
+  if (!h) return true;
+  if (h === '::1' || h === '::') return true;
+  const g = parseIpv6Hextets(h);
+  if (!g) return true;
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = g;
+  const embeddedV4 = () => `${(g6 >> 8) & 255}.${g6 & 255}.${(g7 >> 8) & 255}.${g7 & 255}`;
+  // ::ffff:a.b.c.d — IPv4-mapped IPv6 → 내장 IPv4 로 판정
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) return isPrivateIpv4(embeddedV4());
+  // ::a.b.c.d — IPv4-compatible IPv6(폐기) → 내장 IPv4 로 판정
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return isPrivateIpv4(embeddedV4());
+  // ::ffff:0:a.b.c.d — IPv4-translated(폐기) 차단
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) return true;
+  // NAT64 — well-known 64:ff9b::/96 · local-use 64:ff9b:1::/48 차단
+  if (g0 === 0x0064 && g1 === 0xff9b) return true;
+  // 6to4 2002::/16 차단 (내장 IPv4 로 우회 가능)
+  if (g0 === 0x2002) return true;
+  // Teredo 2001:0000::/32 차단
+  if (g0 === 0x2001 && g1 === 0x0000) return true;
+  // 문서용 2001:db8::/32 차단
+  if (g0 === 0x2001 && g1 === 0x0db8) return true;
+  // discard 100::/64 차단
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
+  // unique local fc00::/7
+  if ((g0 & 0xfe00) === 0xfc00) return true;
+  // link-local fe80::/10
+  if ((g0 & 0xffc0) === 0xfe80) return true;
+  // site-local fec0::/10 (폐기)
+  if ((g0 & 0xffc0) === 0xfec0) return true;
+  // multicast ff00::/8
+  if ((g0 & 0xff00) === 0xff00) return true;
+  // benchmarking 2001:2::/48
+  if (g0 === 0x2001 && g1 === 0x0002 && g2 === 0x0000) return true;
   return false;
 }
 
