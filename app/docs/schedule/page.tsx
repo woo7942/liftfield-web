@@ -613,7 +613,7 @@ export default function SchedulePage() {
             <div className="emptybox">
               <b>아직 만든 점검 일정이 없습니다</b>
               <p>현장 · 날짜 · 시간을 넣으면 오른쪽에 A4 안내문이 바로 만들어집니다.<br />게시판 · 승강기 안에 붙일 안내문을 PDF로 내려받으세요.</p>
-              <div className="eb-btns"><UiButton variant="primary" onClick={newSched}>새 점검 일정</UiButton></div>
+              <div className="eb-btns"><UiButton variant="primary" onClick={newSched}>+ 일정 등록</UiButton></div>
             </div>
           ) : (
             <div className="sc-list">
