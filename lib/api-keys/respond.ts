@@ -24,6 +24,8 @@ export const EXT_ERRORS = {
   scope_denied: '이 키에는 이 도구의 권한(Scope)이 없어요.',
   field_key_admin_scope: '현장 키로는 관리자 전용 도구를 사용할 수 없어요.',
   not_found: '대상을 찾을 수 없어요.',
+  conflict: '그 사이 다른 변경이 있어 처리하지 못했어요. 최신 상태를 다시 확인해 주세요.',
+  not_undoable: '이 작업은 되돌릴 수 없어요.',
   ambiguous_match: '후보가 2곳 이상이에요. 현장을 직접 지정해 주세요.',
   validation_failed: '값이 올바르지 않아요.',
   rate_limited: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.',

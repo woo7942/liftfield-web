@@ -14,6 +14,17 @@ import { displaySiteName, rawSiteName } from '@/lib/site-name';
 import { buildQuickSites, parseQuickFault } from '@/lib/quick-fault-parse';
 import { collectExamOccurrences } from '@/lib/examAlerts';
 import { sendPushToUsers } from '@/lib/sendPush';
+import { createPreviewRow, PREVIEW_TTL_SECONDS } from './previewStore';
+
+export type PreviewPlan = {
+  tool: string;
+  target_type: string;
+  target_id?: string | null;
+  /** 확정 실행(applyPlan)에 그대로 넘길 계획 */
+  payload: Record<string, any>;
+  /** undo 용 스냅샷 */
+  snapshot_before?: unknown;
+};
 
 export type HandlerResult = {
   status: number;
@@ -27,15 +38,50 @@ export type HandlerResult = {
   snapshot_after?: unknown;
   undoable?: boolean;
   audit_action?: string;
+  /** 있으면 dry_run 미리보기로 저장하고 DB 쓰기 없이 응답한다 */
+  preview?: PreviewPlan;
+  /** 되돌리기(audit.undo) 감사 행에 원본 로그 id 연결 */
+  undo_of_log_id?: number | null;
 };
 
-const ok = (body: unknown, extra?: Partial<HandlerResult>): HandlerResult => ({ status: 200, body, ...extra });
-const created = (body: unknown, extra?: Partial<HandlerResult>): HandlerResult => ({ status: 201, body, ...extra });
-const fail = (status: number, code: ExtErrorCode, message?: string, extra?: Partial<HandlerResult>): HandlerResult => ({
+export const ok = (body: unknown, extra?: Partial<HandlerResult>): HandlerResult => ({ status: 200, body, ...extra });
+export const created = (body: unknown, extra?: Partial<HandlerResult>): HandlerResult => ({ status: 201, body, ...extra });
+export const fail = (status: number, code: ExtErrorCode, message?: string, extra?: Partial<HandlerResult>): HandlerResult => ({
   status, error_code: code, error_message: message, ...extra,
 });
 
 export async function sendResult(ctx: ExtCtx, r: HandlerResult): Promise<Response> {
+  // dry_run=true — DB 쓰기 0. 계획만 api_previews(10분 TTL)에 저장하고 미리보기를 돌려준다.
+  if (r.preview) {
+    const row = await createPreviewRow(ctx.supabase, ctx.companyId, ctx.key.id, r.preview);
+    if (!row) {
+      await finishAudit(ctx, { status_code: 500, error_code: 'internal_error', dry_run: true, target_type: r.preview.target_type, target_id: r.preview.target_id ?? null, action: r.preview.tool });
+      return extError(ctx, 500, 'internal_error', { message: '미리보기를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.' });
+    }
+    await finishAudit(ctx, {
+      status_code: 200,
+      dry_run: true,
+      target_type: r.preview.target_type,
+      target_id: r.preview.target_id ?? null,
+      snapshot_before: r.preview.snapshot_before ?? null,
+      snapshot_after: null,
+      undoable: false,
+      action: r.preview.tool,
+    });
+    return extOk(ctx, {
+      dry_run: true,
+      wrote: false,
+      preview: {
+        id: row.id,
+        tool: r.preview.tool,
+        expires_at: row.expires_at,
+        expires_in_seconds: PREVIEW_TTL_SECONDS,
+        commit_method: 'POST',
+        commit_endpoint: `/api/ext/v1/previews/${row.id}/commit`,
+      },
+      planned: r.body,
+    }, 200);
+  }
   await finishAudit(ctx, {
     status_code: r.status,
     error_code: r.error_code ?? null,
@@ -45,6 +91,7 @@ export async function sendResult(ctx: ExtCtx, r: HandlerResult): Promise<Respons
     snapshot_after: r.snapshot_after,
     undoable: r.undoable,
     action: r.audit_action,
+    undo_of_log_id: r.undo_of_log_id ?? null,
   });
   if (r.status >= 400) {
     return extError(ctx, r.status, r.error_code || 'invalid_body', { message: r.error_message, headers: r.headers });
@@ -68,7 +115,8 @@ function addDaysYmd(ymd: string, days: number): string {
   const t = new Date(Date.UTC(y, m - 1, d + days));
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
 }
-const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+export { addDaysYmd };
 
 export async function readJsonBody(req: NextRequest): Promise<{ ok: true; body: Record<string, any> } | { ok: false; result: HandlerResult }> {
   const text = await req.text().catch(() => '');
@@ -86,25 +134,25 @@ export async function readJsonBody(req: NextRequest): Promise<{ ok: true; body: 
   return { ok: true, body: parsed };
 }
 
-function str(v: unknown, max = 200): string {
+export function str(v: unknown, max = 200): string {
   return typeof v === 'string' ? v.trim().slice(0, max) : '';
 }
-function intParam(v: string | null, def: number, min: number, max: number): number {
+export function intParam(v: string | null, def: number, min: number, max: number): number {
   if (v == null || v === '') return def;
   const n = Number(v);
   if (!Number.isFinite(n)) return def;
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
-function optStr(v: unknown, max: number): string | null {
+export function optStr(v: unknown, max: number): string | null {
   const s = str(v, max);
   return s ? s : null;
 }
-function isField(ctx: ExtCtx): boolean {
+export function isField(ctx: ExtCtx): boolean {
   return ctx.role === 'field';
 }
 
 /** 현장 키의 팀 조건을 쿼리에 적용 (관리자 키는 회사 전체) */
-function scopeSitesQuery(ctx: ExtCtx, q: any): any {
+export function scopeSitesQuery(ctx: ExtCtx, q: any): any {
   let out = q.eq('company_id', ctx.companyId);
   if (isField(ctx)) {
     out = ctx.teamName ? out.eq('team', ctx.teamName) : out.eq('team_id', ctx.teamId || '__none__');
@@ -112,7 +160,7 @@ function scopeSitesQuery(ctx: ExtCtx, q: any): any {
   return out;
 }
 
-async function fetchAllRows(supabase: SupabaseClient, table: string, cols: string, apply: (q: any) => any, page = 1000, maxPages = 10): Promise<any[]> {
+export async function fetchAllRows(supabase: SupabaseClient, table: string, cols: string, apply: (q: any) => any, page = 1000, maxPages = 10): Promise<any[]> {
   const all: any[] = [];
   for (let p = 0; p < maxPages; p++) {
     const from = p * page;
@@ -124,7 +172,7 @@ async function fetchAllRows(supabase: SupabaseClient, table: string, cols: strin
   return all;
 }
 
-type SiteRow = {
+export type SiteRow = {
   id: string; site_name?: string | null; name?: string | null; address?: string | null;
   team?: string | null; team_id?: string | null; elevator_count?: number | null;
   phone?: string | null; contract_type?: string | null; company_id?: string | null;
@@ -143,7 +191,7 @@ function siteBrief(s: SiteRow) {
   };
 }
 
-async function loadSiteForCtx(ctx: ExtCtx, siteId: string): Promise<{ site: SiteRow | null; forbidden: boolean; error?: any }> {
+export async function loadSiteForCtx(ctx: ExtCtx, siteId: string): Promise<{ site: SiteRow | null; forbidden: boolean; error?: any }> {
   const { data, error } = await ctx.supabase
     .from('sites')
     .select('id, site_name, name, address, team, team_id, elevator_count, phone, contract_type, company_id')
@@ -406,6 +454,63 @@ export async function handleFaultsList(ctx: ExtCtx, req: NextRequest): Promise<H
 }
 
 // ── 6) faults.create ─────────────────────────────────────────
+export type FaultCreatePlan = {
+  site_id: string;
+  site_name: string;
+  team: string;
+  hogi_no: string;
+  content: string;
+  payload: Record<string, any>;
+};
+
+/** 바로 실행 또는 preview commit 에서 호출 — fault_reports insert + 담당 팀 푸시 */
+export async function applyFaultCreate(ctx: ExtCtx, plan: FaultCreatePlan): Promise<HandlerResult> {
+  const { site_id: siteId, site_name: siteName, team, hogi_no: hogiNo, content, payload } = plan;
+  const { data: ins, error: insErr } = await ctx.supabase.from('fault_reports').insert(payload).select('id').single();
+  if (insErr) throw insErr;
+  const faultId = ins?.id ?? null;
+
+  // 담당 팀원 웹 푸시 (기존 앱 접수와 같은 문구·태그)
+  let notified = 0;
+  if (team) {
+    try {
+      const { data: members } = await ctx.supabase
+        .from('users')
+        .select('id, team')
+        .eq('company_id', ctx.companyId)
+        .eq('team', team)
+        .eq('is_active', true)
+        .is('deleted_at', null);
+      let ids = (members || []).map((u: any) => String(u.id)).filter(Boolean);
+      // 현장 키로 접수한 본인이 구독 중이면 본인에게는 보내지 않는다(앱 접수와 달리 현장 AI 대행이므로)
+      if (isField(ctx)) ids = ids.filter((id) => id !== ctx.actorUserId);
+      if (ids.length > 0) {
+        const res = await sendPushToUsers(ids, {
+          title: `🚨 ${siteName} 고장 접수`,
+          body: `${hogiNo} - ${content}`,
+          url: '/fault',
+          tag: `fault-${siteName}-${hogiNo}-${Date.now()}`,
+        });
+        notified = Number(res?.sent ?? 0);
+      }
+    } catch (e: any) {
+      console.warn('[api-keys] 고장 접수 푸시 예외:', e?.message || e);
+    }
+  }
+  return created(
+    {
+      id: faultId,
+      site: { id: siteId, name: siteName, team: team || null },
+      hogi_no: hogiNo,
+      content,
+      status: '접수대기',
+      team: team || null,
+      notified,
+    },
+    { target_type: 'fault_report', target_id: faultId != null ? String(faultId) : null, snapshot_after: { status: '접수대기', hogi_no: hogiNo, site_id: siteId } }
+  );
+}
+
 export async function handleFaultsCreate(ctx: ExtCtx, req: NextRequest): Promise<HandlerResult> {
   const parsed = await readJsonBody(req);
   if (!parsed.ok) return parsed.result;
@@ -447,49 +552,20 @@ export async function handleFaultsCreate(ctx: ExtCtx, req: NextRequest): Promise
     fault_action: '',
     fault_note: '',
   };
-  const { data: ins, error: insErr } = await ctx.supabase.from('fault_reports').insert(payload).select('id').single();
-  if (insErr) throw insErr;
-  const faultId = ins?.id ?? null;
-
-  // 담당 팀원 웹 푸시 (기존 앱 접수와 같은 문구·태그)
-  let notified = 0;
-  if (team) {
-    try {
-      const { data: members } = await ctx.supabase
-        .from('users')
-        .select('id, team')
-        .eq('company_id', ctx.companyId)
-        .eq('team', team)
-        .eq('is_active', true)
-        .is('deleted_at', null);
-      let ids = (members || []).map((u: any) => String(u.id)).filter(Boolean);
-      // 현장 키로 접수한 본인이 구독 중이면 본인에게는 보내지 않는다(앱 접수와 달리 현장 AI 대행이므로)
-      if (isField(ctx)) ids = ids.filter((id) => id !== ctx.actorUserId);
-      if (ids.length > 0) {
-        const res = await sendPushToUsers(ids, {
-          title: `🚨 ${siteName} 고장 접수`,
-          body: `${hogiNo} - ${content}`,
-          url: '/fault',
-          tag: `fault-${siteName}-${hogiNo}-${Date.now()}`,
-        });
-        notified = Number(res?.sent ?? 0);
-      }
-    } catch (e: any) {
-      console.warn('[api-keys] 고장 접수 푸시 예외:', e?.message || e);
-    }
+  const plan: FaultCreatePlan = { site_id: site.id, site_name: siteName, team, hogi_no: hogiNo, content, payload };
+  if (b.dry_run === true) {
+    return {
+      status: 200,
+      body: {
+        tool: 'faults.create',
+        target: { site: { id: site.id, name: siteName, team: team || null }, hogi_no: hogiNo },
+        before: null,
+        after: { status: '접수대기', content, hogi_no: hogiNo, team: team || null },
+      },
+      preview: { tool: 'faults.create', target_type: 'fault_report', target_id: null, payload: plan as any, snapshot_before: null },
+    };
   }
-  return created(
-    {
-      id: faultId,
-      site: { id: site.id, name: siteName, team: team || null },
-      hogi_no: hogiNo,
-      content,
-      status: '접수대기',
-      team: team || null,
-      notified,
-    },
-    { target_type: 'fault_report', target_id: faultId != null ? String(faultId) : null, snapshot_after: { status: '접수대기', hogi_no: hogiNo, site_id: site.id } }
-  );
+  return applyFaultCreate(ctx, plan);
 }
 
 // ── 7) faults.update_status ──────────────────────────────────
@@ -499,6 +575,61 @@ const FAULT_TRANSITIONS: Record<string, string[]> = {
   '처리중': ['완료'],
   '완료': [],
 };
+export type FaultUpdatePlan = {
+  fault_id: string;
+  upd: Record<string, any>;
+  before: Record<string, any>;
+  after_status: string;
+};
+
+export async function applyFaultUpdate(ctx: ExtCtx, plan: FaultUpdatePlan): Promise<HandlerResult> {
+  const { fault_id, upd, before, after_status } = plan;
+  const { data: curRow, error: curErr } = await ctx.supabase
+    .from('fault_reports')
+    .select('id, site_id, site_name, hogi_no, status, received_at, arrived_at, completed_at, fault_cause, fault_action, fault_note')
+    .eq('id', fault_id)
+    .eq('company_id', ctx.companyId)
+    .maybeSingle();
+  if (curErr) throw curErr;
+  const cur = curRow as any;
+  if (!cur) return fail(404, 'not_found');
+  const { error: upErr } = await ctx.supabase.from('fault_reports').update(upd).eq('id', fault_id).eq('company_id', ctx.companyId);
+  if (upErr) throw upErr;
+  return ok(
+    {
+      ok: true,
+      fault: {
+        id: cur.id,
+        site_id: cur.site_id ?? null,
+        site_name: cur.site_name ?? null,
+        hogi_no: cur.hogi_no ?? null,
+        status: after_status,
+        received_at: upd.received_at ?? cur.received_at ?? null,
+        arrived_at: upd.arrived_at ?? cur.arrived_at ?? null,
+        completed_at: upd.completed_at ?? cur.completed_at ?? null,
+        fault_cause: upd.fault_cause ?? cur.fault_cause ?? null,
+        fault_action: upd.fault_action ?? cur.fault_action ?? null,
+        fault_note: upd.fault_note ?? cur.fault_note ?? null,
+      },
+    },
+    {
+      target_type: 'fault_report',
+      target_id: String(cur.id),
+      undoable: true,
+      snapshot_before: before,
+      snapshot_after: {
+        status: after_status,
+        received_at: upd.received_at ?? cur.received_at ?? null,
+        arrived_at: upd.arrived_at ?? cur.arrived_at ?? null,
+        completed_at: upd.completed_at ?? cur.completed_at ?? null,
+        fault_cause: upd.fault_cause ?? cur.fault_cause ?? null,
+        fault_action: upd.fault_action ?? cur.fault_action ?? null,
+        fault_note: upd.fault_note ?? cur.fault_note ?? null,
+      },
+    }
+  );
+}
+
 export async function handleFaultUpdate(ctx: ExtCtx, faultId: string, req: NextRequest): Promise<HandlerResult> {
   if (!/^\d{1,18}$/.test(faultId)) return fail(404, 'not_found');
   const parsed = await readJsonBody(req);
@@ -532,43 +663,29 @@ export async function handleFaultUpdate(ctx: ExtCtx, faultId: string, req: NextR
   if (b.fault_cause !== undefined) upd.fault_cause = str(b.fault_cause, 500);
   if (b.fault_action !== undefined) upd.fault_action = str(b.fault_action, 500);
   if (b.fault_note !== undefined) upd.fault_note = str(b.fault_note, 500);
-
-  const { error: upErr } = await ctx.supabase.from('fault_reports').update(upd).eq('id', f.id).eq('company_id', ctx.companyId);
-  if (upErr) throw upErr;
-
-  return ok(
-    {
-      ok: true,
-      fault: {
-        id: f.id,
-        site_id: f.site_id ?? null,
-        site_name: f.site_name ?? null,
-        hogi_no: f.hogi_no ?? null,
-        status: target,
-        received_at: upd.received_at ?? f.received_at ?? null,
-        arrived_at: upd.arrived_at ?? f.arrived_at ?? null,
-        completed_at: upd.completed_at ?? f.completed_at ?? null,
-        fault_cause: upd.fault_cause ?? f.fault_cause ?? null,
-        fault_action: upd.fault_action ?? f.fault_action ?? null,
-        fault_note: upd.fault_note ?? f.fault_note ?? null,
+  const before = {
+    status: cur,
+    received_at: f.received_at ?? null,
+    arrived_at: f.arrived_at ?? null,
+    completed_at: f.completed_at ?? null,
+    fault_cause: f.fault_cause ?? null,
+    fault_action: f.fault_action ?? null,
+    fault_note: f.fault_note ?? null,
+  };
+  const plan: FaultUpdatePlan = { fault_id: String(f.id), upd, before, after_status: target };
+  if (b.dry_run === true) {
+    return {
+      status: 200,
+      body: {
+        tool: 'faults.update_status',
+        target: { fault_report: { id: f.id, site_name: f.site_name ?? null, hogi_no: f.hogi_no ?? null } },
+        before,
+        after: { status: target, ...('received_at' in upd ? { received_at: upd.received_at } : {}), ...('arrived_at' in upd ? { arrived_at: upd.arrived_at } : {}), ...('completed_at' in upd ? { completed_at: upd.completed_at } : {}) },
       },
-    },
-    {
-      target_type: 'fault_report',
-      target_id: String(f.id),
-      undoable: true,
-      snapshot_before: {
-        status: cur,
-        received_at: f.received_at ?? null,
-        arrived_at: f.arrived_at ?? null,
-        completed_at: f.completed_at ?? null,
-        fault_cause: f.fault_cause ?? null,
-        fault_action: f.fault_action ?? null,
-        fault_note: f.fault_note ?? null,
-      },
-      snapshot_after: { status: target },
-    }
-  );
+      preview: { tool: 'faults.update_status', target_type: 'fault_report', target_id: String(f.id), payload: plan as any, snapshot_before: before },
+    };
+  }
+  return applyFaultUpdate(ctx, plan);
 }
 
 // ── 점검 대기 계산 공용 ──────────────────────────────────────
@@ -771,6 +888,68 @@ export async function handleInspectionsComplete(ctx: ExtCtx, req: NextRequest): 
     updated_at: now,
   };
 
+  // 현장 점검 노트(site_inspections) 미리 읽기 — 기존 비고·점검일 보존, 새로 완료된 경우에만 점검일 갱신
+  let prevNote: any = null;
+  try {
+    const { data: noteRows } = await ctx.supabase
+      .from('site_inspections')
+      .select('id, note, inspection_date')
+      .eq('company_id', ctx.companyId).eq('site_id', siteId).eq('year', year).eq('month', month)
+      .limit(1);
+    prevNote = (noteRows && noteRows[0]) || null;
+  } catch { prevNote = null; }
+  const noteVal = b.note !== undefined ? str(b.note, 500) : (prevNote?.note ?? '');
+  const siteInspectDate = !wasCompleted ? inspectionDate : (prevNote?.inspection_date ?? inspectionDate);
+
+  const snapshotBefore = existing
+    ? { completed: existing.completed === true, completed_by: existing.completed_by ?? null, completed_at: existing.completed_at ?? null, inspection_date: existing.inspection_date ?? null }
+    : null;
+  const snapshotAfter = {
+    site_id: siteId, elevator_id: elevatorId, unit_no: unitNo, year, month,
+    completed: true, completed_by: unitPayload.completed_by, completed_at: unitPayload.completed_at, inspection_date: unitPayload.inspection_date,
+  };
+  const plan: InspectionCompletePlan = {
+    site_id: siteId, site_name: displaySiteName(site), elevator_id: elevatorId, unit_no: unitNo, hogi_no: hogiLabel,
+    year, month, unitPayload,
+    note: { prevNoteId: prevNote?.id ?? null, noteVal, siteInspectDate },
+    existing_id: existing?.id ?? null,
+    snapshot_before: snapshotBefore,
+    snapshot_after: snapshotAfter,
+  };
+  if (b.dry_run === true) {
+    return {
+      status: 200,
+      body: {
+        tool: 'inspections.complete',
+        target: { site_id: siteId, site_name: displaySiteName(site), hogi_no: hogiLabel || null, year, month },
+        before: snapshotBefore,
+        after: snapshotAfter,
+      },
+      preview: { tool: 'inspections.complete', target_type: 'site_inspection_unit', target_id: existing?.id ?? null, payload: plan as any, snapshot_before: snapshotBefore },
+    };
+  }
+  return applyInspectionComplete(ctx, plan);
+}
+
+export type InspectionCompletePlan = {
+  site_id: string;
+  site_name: string;
+  elevator_id: string | null;
+  unit_no: number | null;
+  hogi_no: string;
+  year: number;
+  month: number;
+  unitPayload: Record<string, any>;
+  note: { prevNoteId: string | null; noteVal: string; siteInspectDate: string };
+  existing_id: string | null;
+  snapshot_before: Record<string, any> | null;
+  snapshot_after: Record<string, any>;
+};
+
+/** 바로 실행 또는 preview commit 에서 호출 — site_inspection_units upsert + site_inspections 비고 갱신 */
+export async function applyInspectionComplete(ctx: ExtCtx, plan: InspectionCompletePlan): Promise<HandlerResult> {
+  const { site_id: siteId, elevator_id: elevatorId, unit_no: unitNo, year, month, unitPayload, note, snapshot_before, snapshot_after } = plan;
+  const now = new Date().toISOString();
   if (elevatorId) {
     const { error: upErr } = await ctx.supabase.from('site_inspection_units').upsert(unitPayload, { onConflict: 'elevator_id,year,month' });
     if (upErr) {
@@ -791,24 +970,15 @@ export async function handleInspectionsComplete(ctx: ExtCtx, req: NextRequest): 
     }
   }
 
-  // 현장 점검 노트(site_inspections) — 기존 비고·점검일 보존, 새로 완료된 경우에만 점검일 갱신
   try {
-    const { data: noteRows } = await ctx.supabase
-      .from('site_inspections')
-      .select('id, note, inspection_date')
-      .eq('company_id', ctx.companyId).eq('site_id', siteId).eq('year', year).eq('month', month)
-      .limit(1);
-    const prevNote = (noteRows && noteRows[0]) || null;
-    const noteVal = b.note !== undefined ? str(b.note, 500) : (prevNote?.note ?? '');
-    const siteInspectDate = !wasCompleted ? inspectionDate : (prevNote?.inspection_date ?? inspectionDate);
-    if (prevNote?.id) {
+    if (note.prevNoteId) {
       await ctx.supabase.from('site_inspections').update({
-        note: noteVal, inspection_date: siteInspectDate, updated_at: now,
-      }).eq('id', prevNote.id).eq('company_id', ctx.companyId);
+        note: note.noteVal, inspection_date: note.siteInspectDate, updated_at: now,
+      }).eq('id', note.prevNoteId).eq('company_id', ctx.companyId);
     } else {
       await ctx.supabase.from('site_inspections').insert({
         company_id: ctx.companyId, site_id: siteId, year, month,
-        note: noteVal, inspection_date: siteInspectDate, updated_at: now,
+        note: note.noteVal, inspection_date: note.siteInspectDate, updated_at: now,
       });
     }
   } catch (e: any) {
@@ -825,10 +995,10 @@ export async function handleInspectionsComplete(ctx: ExtCtx, req: NextRequest): 
     {
       ok: true,
       site_id: siteId,
-      site_name: displaySiteName(site),
+      site_name: plan.site_name,
       elevator_id: elevatorId,
       unit_no: unitNo,
-      hogi_no: hogiLabel || null,
+      hogi_no: plan.hogi_no || null,
       year, month,
       completed: true,
       completed_by: unitPayload.completed_by,
@@ -838,16 +1008,43 @@ export async function handleInspectionsComplete(ctx: ExtCtx, req: NextRequest): 
     },
     {
       target_type: 'site_inspection_unit',
-      target_id: existing?.id || `${siteId}:${elevatorId || `unit${unitNo}`}:${year}-${month}`,
+      target_id: plan.existing_id || `${siteId}:${elevatorId || `unit${unitNo}`}:${year}-${month}`,
       undoable: true,
-      snapshot_before: existing ? { completed: existing.completed === true, completed_by: existing.completed_by ?? null, completed_at: existing.completed_at ?? null, inspection_date: existing.inspection_date ?? null } : null,
-      snapshot_after: { completed: true, completed_by: unitPayload.completed_by, completed_at: unitPayload.completed_at, inspection_date: unitPayload.inspection_date },
+      snapshot_before,
+      snapshot_after,
     }
   );
 }
+
 function countOrZero(c: number | null): number { return typeof c === 'number' ? c : 0; }
 
 // ── 10) materials.request ────────────────────────────────────
+export type MaterialRequestPlan = {
+  payload: Record<string, any>;
+  site: { id: string; name: string; team: string | null };
+};
+
+/** 바로 실행 또는 preview commit 에서 호출 — material_requests insert */
+export async function applyMaterialRequest(ctx: ExtCtx, plan: MaterialRequestPlan): Promise<HandlerResult> {
+  const { payload } = plan;
+  const { data: ins, error: insErr } = await ctx.supabase.from('material_requests').insert(payload).select('id').single();
+  if (insErr) throw insErr;
+  return created(
+    {
+      id: ins?.id ?? null,
+      site: plan.site,
+      hogi_no: payload.hogi_no || null,
+      material_name: payload.material_name,
+      quantity: payload.quantity,
+      unit: payload.unit,
+      status: '신청중',
+      requester_name: payload.requester_name,
+      request_at: payload.request_at,
+    },
+    { target_type: 'material_request', target_id: ins?.id != null ? String(ins.id) : null, snapshot_after: { status: '신청중', material_name: payload.material_name, quantity: payload.quantity } }
+  );
+}
+
 export async function handleMaterialsRequest(ctx: ExtCtx, req: NextRequest): Promise<HandlerResult> {
   const parsed = await readJsonBody(req);
   if (!parsed.ok) return parsed.result;
@@ -883,22 +1080,23 @@ export async function handleMaterialsRequest(ctx: ExtCtx, req: NextRequest): Pro
     status: '신청중',
     request_at: now,
   };
-  const { data: ins, error: insErr } = await ctx.supabase.from('material_requests').insert(payload).select('id').single();
-  if (insErr) throw insErr;
-  return created(
-    {
-      id: ins?.id ?? null,
-      site: { id: site.id, name: rawSiteName(site), team: payload.team },
-      hogi_no: payload.hogi_no || null,
-      material_name: materialName,
-      quantity: qty,
-      unit: payload.unit,
-      status: '신청중',
-      requester_name: payload.requester_name,
-      request_at: now,
-    },
-    { target_type: 'material_request', target_id: ins?.id != null ? String(ins.id) : null, snapshot_after: { status: '신청중', material_name: materialName, quantity: qty } }
-  );
+  const plan: MaterialRequestPlan = {
+    payload,
+    site: { id: site.id, name: rawSiteName(site), team: payload.team },
+  };
+  if (b.dry_run === true) {
+    return {
+      status: 200,
+      body: {
+        tool: 'materials.request',
+        target: { site: plan.site, hogi_no: payload.hogi_no || null },
+        before: null,
+        after: { status: '신청중', material_name: materialName, quantity: qty, unit: payload.unit, hogi_no: payload.hogi_no || null },
+      },
+      preview: { tool: 'materials.request', target_type: 'material_request', target_id: null, payload: plan as any, snapshot_before: null },
+    };
+  }
+  return applyMaterialRequest(ctx, plan);
 }
 
 // ── 11) summary.morning_briefing ─────────────────────────────

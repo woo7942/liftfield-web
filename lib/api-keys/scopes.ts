@@ -1,10 +1,14 @@
 // lib/api-keys/scopes.ts
 // ─────────────────────────────────────────────────────────────
-// API 키 v2 Phase 1 — Scope 카탈로그 · 도구 레지스트리(단일 출처)
+// API 키 v2 — Scope 카탈로그 · 도구 레지스트리(단일 출처)
 //  · REST 라우트( /api/ext/v1/* )·OpenAPI 생성·관리 UI 가 이 표를 함께 읽는다.
 //  · delete:permanent 는 "잠금 고정" — 어떤 키에도 저장·발급할 수 없다(이중 차단).
 //  · Phase 1 공개 도구 11개(D-4) — 쓰기 도구 = faults.create · faults.update_status ·
 //    inspections.complete · materials.request (구독/체험 만료 시 403 subscription_inactive_readonly).
+//  · Phase 2: 현장 키 격리 완결(고정 7 Scope) · 관리자 운영 도구(검사일정·지적·견적·연차·자재조회·현장메모·주간요약)
+//    · dry_run=true 미리보기(api_previews · TTL 10분) → POST /previews/{id}/commit
+//    · 감사 이력(GET /audit) · 되돌리기(POST /audit/{logId}/undo)
+//  · delete:permanent 는 TOOL_SCOPES 에 없고 서버 허용 목록에도 없다(영구 삭제 도구 없음).
 // ─────────────────────────────────────────────────────────────
 
 export type KeyRole = 'admin' | 'field';
@@ -33,16 +37,17 @@ export const ADMIN_SCOPES: ScopeDef[] = [
   { key: 'faults:write', group: '고장', label: '고장 접수·상태 변경', desc: '고장 접수와 접수→처리중→완료 상태 변경', adminDefault: false, field: true, phase: 1 },
   { key: 'inspections:read', group: '점검', label: '점검 대기 조회', desc: '이번 달 미완료 점검 목록', adminDefault: false, field: true, phase: 1 },
   { key: 'inspections:write', group: '점검', label: '점검 완료 처리', desc: '호기 점검 완료 처리', adminDefault: false, field: true, phase: 1 },
-  { key: 'exams:read', group: '검사·지적', label: '검사일정·지적 조회', desc: '검사일정과 지적사항 조회', adminDefault: false, field: false, phase: 2 },
-  { key: 'exams:write', group: '검사·지적', label: '검사일정 등록·변경', desc: '검사일정 등록·시각 변경', adminDefault: false, field: false, phase: 2 },
-  { key: 'defects:write', group: '검사·지적', label: '지적사항 상태 변경', desc: '지적사항 상태 변경', adminDefault: false, field: false, phase: 2 },
+  { key: 'exams:read', group: '검사·지적', label: '검사일정·지적 조회', desc: '검사일정(schedule_events)과 지적사항 조회', adminDefault: false, field: false, phase: 2 },
+  { key: 'exams:write', group: '검사·지적', label: '검사일정 등록·변경', desc: '검사일정 등록·변경', adminDefault: false, field: false, phase: 2 },
+  { key: 'defects:write', group: '검사·지적', label: '지적사항 상태 변경', desc: '지적사항 항목 조치 체크·상태 변경(미대응→대응중→완료)', adminDefault: false, field: false, phase: 2 },
   { key: 'quotes:read', group: '견적', label: '견적 조회', desc: '견적 목록·상태 조회', adminDefault: false, field: false, phase: 2 },
-  { key: 'quotes:draft', group: '견적', label: '견적 초안 생성', desc: '견적 초안 생성', adminDefault: false, field: false, phase: 2 },
+  { key: 'quotes:draft', group: '견적', label: '견적 초안 생성', desc: '견적 초안 생성(승인대기 상태)', adminDefault: false, field: false, phase: 2 },
   { key: 'quotes:publish', group: '견적', label: '견적 승인·발행', desc: '견적 승인·발행(별도 Scope · 기본 잠금)', adminDefault: false, field: false, phase: 2 },
+  { key: 'materials:read', group: '자재·연차', label: '자재 조회', desc: '자재 신청 내역 조회(관리자 키 전용)', adminDefault: false, field: false, phase: 2 },
   { key: 'materials:write', group: '자재·연차', label: '자재 신청', desc: '자재 신청 등록', adminDefault: false, field: true, phase: 1 },
   { key: 'leave:read', group: '자재·연차', label: '연차 조회', desc: '연차 신청·사용 내역 조회', adminDefault: false, field: false, phase: 2 },
   { key: 'leave:write', group: '자재·연차', label: '연차 신청', desc: '연차 신청 등록', adminDefault: false, field: false, phase: 2 },
-  { key: 'summary:read', group: '요약', label: '아침·주간 요약', desc: '아침 요약(오늘 점검·미처리 고장·검사 D-3)', adminDefault: true, field: false, phase: 1 },
+  { key: 'summary:read', group: '요약', label: '아침·주간 요약', desc: '아침 요약(오늘 점검·미처리 고장·검사 D-3) · 주간 운영 요약', adminDefault: true, field: false, phase: 1 },
   { key: 'delete:permanent', group: '파괴적 작업', label: '영구 삭제 (잠금)', desc: '어떤 키에도 열 수 없음', adminDefault: false, field: false, locked: true, phase: 3 },
 ];
 
@@ -50,25 +55,31 @@ export const ADMIN_SCOPE_KEYS: string[] = ADMIN_SCOPES.map((s) => s.key);
 export const LOCKED_SCOPES: string[] = ADMIN_SCOPES.filter((s) => s.locked).map((s) => s.key);
 /** 관리자 키 기본 4종(시안 유지) */
 export const ADMIN_DEFAULT_SCOPES: string[] = ADMIN_SCOPES.filter((s) => s.adminDefault).map((s) => s.key);
-/** 현장 키 고정 7종 */
+/** 현장 키 고정 7종 — 이 목록 밖 Scope 는 현장 키에 저장·발급할 수 없다 */
 export const FIELD_SCOPES: string[] = ADMIN_SCOPES.filter((s) => s.field).map((s) => s.key);
 
-/** Phase 1 공개 도구 11개 + /me + /openapi.json */
+/** 공개 도구( /api/ext/v1/* ) + Phase 2 커밋·감사 도구 */
 export type ToolDef = {
   name: string;
   method: 'GET' | 'POST' | 'PATCH';
   /** /api/ext/v1 이후 경로 */
   path: string;
+  /** 필요 Scope — '' 이면 별도 Scope 없음(유효한 키이면 허용 · previews.commit 은 원래 도구 Scope 를 핸들러가 재확인) */
   scope: string;
   /** DB 쓰기 도구 여부 — 구독/체험 만료(readonly) 시 true 면 403 */
   write: boolean;
   /** 현장 키 허용 여부(본인 팀 범위로 서버 강제) */
   fieldAllowed: boolean;
   description: string;
-  phase: 1;
+  phase: 1 | 2;
+  /** body 의 dry_run:true 로 미리보기(api_previews) 지원 */
+  dryRun?: boolean;
+  /** snapshot_before 로 되돌리기 가능 */
+  undoable?: boolean;
 };
 
 export const TOOL_SCOPES: Record<string, ToolDef> = {
+  // ── Phase 1 ───────────────────────────────────────────────
   'sites.search': {
     name: 'sites.search', method: 'GET', path: '/sites', scope: 'sites:read', write: false, fieldAllowed: true,
     description: '현장 이름·주소로 검색 (현장 키는 본인 팀만)', phase: 1,
@@ -90,32 +101,98 @@ export const TOOL_SCOPES: Record<string, ToolDef> = {
     description: '고장 목록 (상태·기간 필터 · 현장 키는 본인 팀만)', phase: 1,
   },
   'faults.create': {
-    name: 'faults.create', method: 'POST', path: '/faults', scope: 'faults:write', write: true, fieldAllowed: true,
-    description: '고장 접수 + 담당 팀 알림 (현장 키는 본인 팀 현장만)', phase: 1,
+    name: 'faults.create', method: 'POST', path: '/faults', scope: 'faults:write', write: true, fieldAllowed: true, dryRun: true,
+    description: '고장 접수 + 담당 팀 알림 (현장 키는 본인 팀 현장만 · dry_run=true 미리보기)', phase: 1,
   },
   'faults.update_status': {
-    name: 'faults.update_status', method: 'PATCH', path: '/faults/{id}', scope: 'faults:write', write: true, fieldAllowed: true,
-    description: '고장 상태 변경: 접수대기→접수/처리중→완료 + 원인·조치·메모', phase: 1,
+    name: 'faults.update_status', method: 'PATCH', path: '/faults/{id}', scope: 'faults:write', write: true, fieldAllowed: true, dryRun: true, undoable: true,
+    description: '고장 상태 변경: 접수대기→접수/처리중→완료 + 원인·조치·메모 (되돌리기 가능)', phase: 1,
   },
   'inspections.pending_list': {
     name: 'inspections.pending_list', method: 'GET', path: '/inspections/pending', scope: 'inspections:read', write: false, fieldAllowed: true,
     description: '그 달 미완료 점검 목록 (기본값 = KST 이번 달)', phase: 1,
   },
   'inspections.complete': {
-    name: 'inspections.complete', method: 'POST', path: '/inspections/complete', scope: 'inspections:write', write: true, fieldAllowed: true,
-    description: '호기 점검 완료 처리 (완료일·비고)', phase: 1,
+    name: 'inspections.complete', method: 'POST', path: '/inspections/complete', scope: 'inspections:write', write: true, fieldAllowed: true, dryRun: true, undoable: true,
+    description: '호기 점검 완료 처리 (완료일·비고 · 되돌리기 가능)', phase: 1,
   },
   'materials.request': {
-    name: 'materials.request', method: 'POST', path: '/materials', scope: 'materials:write', write: true, fieldAllowed: true,
+    name: 'materials.request', method: 'POST', path: '/materials', scope: 'materials:write', write: true, fieldAllowed: true, dryRun: true,
     description: '자재 신청 등록 (현장·호기·품목·수량)', phase: 1,
   },
   'summary.morning_briefing': {
     name: 'summary.morning_briefing', method: 'GET', path: '/summary/morning', scope: 'summary:read', write: false, fieldAllowed: false,
     description: '아침 요약 — 오늘 점검·미처리 고장·검사 D-3', phase: 1,
   },
+
+  // ── Phase 2 ───────────────────────────────────────────────
+  'sites.update_memo': {
+    name: 'sites.update_memo', method: 'PATCH', path: '/sites/{siteId}/memo', scope: 'sites:write', write: true, fieldAllowed: false, dryRun: true, undoable: true,
+    description: '현장 메모·특이사항 수정 (관리자 키 전용 · 되돌리기 가능)', phase: 2,
+  },
+  'exams.list': {
+    name: 'exams.list', method: 'GET', path: '/schedules', scope: 'exams:read', write: false, fieldAllowed: false,
+    description: '검사일정·일정 목록 (from~to 기간 · schedule_events)', phase: 2,
+  },
+  'schedules.upsert': {
+    name: 'schedules.upsert', method: 'POST', path: '/schedules', scope: 'exams:write', write: true, fieldAllowed: false, dryRun: true, undoable: true,
+    description: '검사일정 등록(id 없음) · 변경(id 있음 → 되돌리기 가능)', phase: 2,
+  },
+  'defects.list': {
+    name: 'defects.list', method: 'GET', path: '/defects', scope: 'exams:read', write: false, fieldAllowed: false,
+    description: '미대응 검사 지적사항 목록 (호기별 최신 검사 기준)', phase: 2,
+  },
+  'defects.update_status': {
+    name: 'defects.update_status', method: 'PATCH', path: '/defects/{id}', scope: 'defects:write', write: true, fieldAllowed: false, dryRun: true, undoable: true,
+    description: '지적사항 항목 조치 체크·상태 변경 (미대응→대응중→완료 · 되돌리기 가능)', phase: 2,
+  },
+  'quotes.list': {
+    name: 'quotes.list', method: 'GET', path: '/quotes', scope: 'quotes:read', write: false, fieldAllowed: false,
+    description: '견적 목록·상태 조회 (sites.company_id 경유 격리)', phase: 2,
+  },
+  'quotes.create_draft': {
+    name: 'quotes.create_draft', method: 'POST', path: '/quotes', scope: 'quotes:draft', write: true, fieldAllowed: false, dryRun: true,
+    description: '견적 초안 생성 (승인대기 상태 · created_by=키 소유자)', phase: 2,
+  },
+  'quotes.approve': {
+    name: 'quotes.approve', method: 'POST', path: '/quotes/{id}/approve', scope: 'quotes:publish', write: true, fieldAllowed: false, dryRun: true,
+    description: '견적 승인 (quotes:publish 를 명시적으로 켠 관리자 키만 · 되돌리기 불가)', phase: 2,
+  },
+  'materials.list': {
+    name: 'materials.list', method: 'GET', path: '/materials', scope: 'materials:read', write: false, fieldAllowed: false,
+    description: '자재 신청 내역 조회 (관리자 키 전용)', phase: 2,
+  },
+  'leave.list': {
+    name: 'leave.list', method: 'GET', path: '/leave', scope: 'leave:read', write: false, fieldAllowed: false,
+    description: '연차·휴가 신청 내역 조회', phase: 2,
+  },
+  'leave.request': {
+    name: 'leave.request', method: 'POST', path: '/leave', scope: 'leave:write', write: true, fieldAllowed: false, dryRun: true,
+    description: '연차·휴가 신청 등록 (status=pending · 대상 기본값 = 키 소유자)', phase: 2,
+  },
+  'summary.weekly_overview': {
+    name: 'summary.weekly_overview', method: 'GET', path: '/summary/weekly', scope: 'summary:read', write: false, fieldAllowed: false,
+    description: '주간 운영 요약 — 계약 만료·미결제 견적·미착수 현장·미대응 지적', phase: 2,
+  },
+  'previews.commit': {
+    name: 'previews.commit', method: 'POST', path: '/previews/{id}/commit', scope: '', write: true, fieldAllowed: true,
+    description: 'dry_run 미리보기 확정 실행 (1회용 · TTL 10분 · 원래 도구의 Scope·현장 키 허용을 재확인)', phase: 2,
+  },
+  'audit.list': {
+    name: 'audit.list', method: 'GET', path: '/audit', scope: '', write: false, fieldAllowed: false,
+    description: '이 키의 감사 이력 (호출·변경·되돌림 · 마스킹)', phase: 2,
+  },
+  'audit.undo': {
+    name: 'audit.undo', method: 'POST', path: '/audit/{logId}/undo', scope: '', write: true, fieldAllowed: false,
+    description: '되돌리기 — snapshot_before 복원 (그 뒤 변경이 있으면 409 충돌)', phase: 2,
+  },
 };
 
-export const PHASE1_TOOL_NAMES: string[] = Object.keys(TOOL_SCOPES);
+export const PHASE1_TOOL_NAMES: string[] = Object.keys(TOOL_SCOPES).filter((n) => TOOL_SCOPES[n].phase === 1);
+export const PHASE2_TOOL_NAMES: string[] = Object.keys(TOOL_SCOPES).filter((n) => TOOL_SCOPES[n].phase === 2);
+export const ALL_TOOL_NAMES: string[] = Object.keys(TOOL_SCOPES);
+/** body dry_run 미리보기를 지원하는 쓰기 도구 */
+export const DRY_RUN_TOOL_NAMES: string[] = Object.keys(TOOL_SCOPES).filter((n) => TOOL_SCOPES[n].dryRun === true);
 
 export function isScopeAllowedForRole(role: KeyRole, scope: string): boolean {
   if (LOCKED_SCOPES.includes(scope)) return false;
@@ -153,7 +230,7 @@ export function normalizeScopes(role: KeyRole, input: unknown, fallbackDefaults:
   return out;
 }
 
-/** Scope 요약 문자열 (예: "4/17개 · 현장·호기, 고장, 요약") */
+/** Scope 요약 문자열 (예: "4/18개 · 현장·호기, 고장, 요약") */
 export function summarizeScopes(role: KeyRole, scopes: Record<string, boolean> | null | undefined): { on: number; total: number; labels: string[] } {
   const list = role === 'field' ? ADMIN_SCOPES.filter((s) => FIELD_SCOPES.includes(s.key)) : ADMIN_SCOPES.filter((s) => !s.locked);
   const labels = list.filter((s) => scopes && scopes[s.key] === true).map((s) => s.label);

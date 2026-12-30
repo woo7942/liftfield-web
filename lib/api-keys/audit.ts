@@ -31,6 +31,7 @@ export type AuditRow = {
   snapshot_before?: unknown;
   snapshot_after?: unknown;
   undoable?: boolean;
+  undo_of_log_id?: number | null;
 };
 
 export function clientMeta(req: NextRequest): { ip: string | null; userAgent: string | null } {
@@ -77,6 +78,8 @@ export async function finishAudit(
     snapshot_after?: unknown;
     undoable?: boolean;
     action?: string;
+    dry_run?: boolean;
+    undo_of_log_id?: number | null;
   }
 ): Promise<void> {
   const duration = Date.now() - ctx.startedAt;
@@ -93,6 +96,7 @@ export async function finishAudit(
     method: ctx.method,
     endpoint: ctx.endpoint,
     team_name: ctx.teamName,
+    dry_run: args.dry_run === true,
     target_type: args.target_type ?? null,
     target_id: args.target_id != null ? String(args.target_id) : null,
     status_code: args.status_code,
@@ -103,6 +107,7 @@ export async function finishAudit(
     snapshot_before: args.snapshot_before ?? null,
     snapshot_after: args.snapshot_after ?? null,
     undoable: args.undoable === true,
+    undo_of_log_id: args.undo_of_log_id ?? null,
   });
   try {
     await ctx.supabase.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', ctx.key.id);

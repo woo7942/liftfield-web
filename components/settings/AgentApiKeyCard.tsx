@@ -197,6 +197,10 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
     () => (data?.members || []).filter((m) => m.role === "member" && m.team),
     [data]
   );
+  const selectedMember = useMemo(
+    () => memberChoices.find((m) => m.id === issueMember) || null,
+    [memberChoices, issueMember]
+  );
   const ent = data?.entitlement;
 
   const openSecret = (k: { name: string; role: string; plaintext: string }) => setSecret(k);
@@ -498,6 +502,11 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
               {memberChoices.length === 0 && (
                 <p className="lf-ak-hint">팀이 지정된 팀원이 없어 현장 키를 발급할 수 없어요.</p>
               )}
+              {selectedMember && (
+                <p className="lf-ak-hint" data-testid="ak-issue-team-fixed" data-team={selectedMember.team}>
+                  <b>팀 자동 고정: {selectedMember.team}</b> — 이 팀 현장 데이터만 열려요(타 팀·타 회사는 404).
+                </p>
+              )}
             </>
           )}
 
@@ -541,17 +550,19 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
                     />
                     <span className="lf-ak-scope-tx">
                       <b>{s.label}</b>
-                      <em>{s.group}{s.locked ? " · 잠금 고정" : s.phase && s.phase > 1 ? " · Phase 2" : ""}</em>
+                      <em>{s.group}{s.locked ? " · 잠금 고정" : ""}</em>
                     </span>
                   </label>
                 ))}
               </div>
-              <p className="lf-ak-hint">영구 삭제(delete:permanent)는 어떤 키에도 열 수 없게 잠겨 있어요.</p>
+              <p className="lf-ak-hint">모든 권한을 켤 수 있어요. 영구 삭제(delete:permanent)만 어떤 키에도 열 수 없게 잠겨 있고, 견적 승인(quotes:publish)은 직접 켜야 동작해요.</p>
             </>
           )}
           {issueRole === "field" && (
             <p className="lf-ak-hint" style={{ marginTop: 10 }}>
-              현장 키는 고정 7종(현장·호기 조회, 고장 조회/접수/상태, 점검 대기/완료, 자재 신청)만 가지며 본인 팀 데이터만 열려요. 타 팀·관리자 도구는 403/404 로 막혀요.
+              현장 키는 고정 7종(현장·호기 조회, 고장 조회/접수/상태, 점검 대기/완료, 자재 신청)만 가지며 본인 팀 데이터만 열려요.
+              타 팀·타 회사 대상은 404, 관리자 도구(검사일정·지적·견적·연차·자재조회·주간요약·현장 메모·감사/되돌리기)는 403 으로 막혀요.
+              쓰기 도구는 <code>dry_run=true</code> 미리보기 → 확정(10분 안 · 1회용)으로 쓸 수 있어요.
             </p>
           )}
 

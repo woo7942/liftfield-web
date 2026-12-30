@@ -1,6 +1,6 @@
 // GET /api/ext/v1/openapi.json — 공개 OpenAPI 3.1 문서 (인증 불필요 · 실제 키·회사 정보 0)
 import { NextResponse } from 'next/server';
-import { TOOL_SCOPES, ADMIN_SCOPE_KEYS, FIELD_SCOPES, PHASE1_TOOL_NAMES } from '@/lib/api-keys/scopes';
+import { TOOL_SCOPES, ADMIN_SCOPE_KEYS, FIELD_SCOPES, PHASE1_TOOL_NAMES, PHASE2_TOOL_NAMES, ALL_TOOL_NAMES } from '@/lib/api-keys/scopes';
 import { NO_STORE_HEADERS } from '@/lib/api-keys/respond';
 
 export const dynamic = 'force-dynamic';
@@ -8,37 +8,55 @@ export const runtime = 'nodejs';
 
 const SERVER_URL = 'https://liftfield.co.kr';
 
+const ID_PARAM_DESC: Record<string, string> = {
+  'faults.update_status': '고장 접수 ID',
+  'quotes.approve': '견적 ID',
+  'defects.update_status': '검사 지적사항 행 ID (safety_inspections.id)',
+  'previews.commit': '미리보기 ID (dry_run 응답의 preview.id · 1회용 · TTL 10분)',
+  'audit.undo': '되돌릴 감사 로그 ID (GET /audit 의 logs[].id)',
+};
+
 function op(toolName: string, extra?: Record<string, unknown>) {
   const t = TOOL_SCOPES[toolName];
   const params: any[] = [];
   if (t.path.includes('{siteId}')) params.push({ name: 'siteId', in: 'path', required: true, schema: { type: 'string' }, description: '현장 ID' });
   if (t.path.includes('{elevatorId}')) params.push({ name: 'elevatorId', in: 'path', required: true, schema: { type: 'string' }, description: '호기 ID' });
-  if (t.path.includes('{id}')) params.push({ name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: '고장 접수 ID' });
+  if (t.path.includes('{id}')) params.push({ name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: ID_PARAM_DESC[t.name] || '대상 ID' });
+  if (t.path.includes('{logId}')) params.push({ name: 'logId', in: 'path', required: true, schema: { type: 'string' }, description: ID_PARAM_DESC['audit.undo'] });
+  const scopeLabel = t.scope ? `필요 Scope: ${t.scope}` : '별도 Scope 없음(이 키의 기록만 · 원래 도구 Scope 는 커밋 시 재확인)';
   return {
     operationId: t.name.replace(/\./g, '_'),
     summary: t.description,
-    description: `도구 이름: ${t.name} · 필요 Scope: ${t.scope} · ${t.fieldAllowed ? '현장 키 허용(본인 팀 범위)' : '관리자 키 전용'} · DB 쓰기: ${t.write ? '있음' : '없음'}`,
-    tags: [t.scope.split(':')[0]],
+    description: `도구 이름: ${t.name} · ${scopeLabel} · ${t.fieldAllowed ? '현장 키 허용(본인 팀 범위)' : '관리자 키 전용'} · DB 쓰기: ${t.write ? '있음' : '없음'}${t.dryRun ? ' · body dry_run=true 로 미리보기(쓰기 0)' : ''}${t.undoable ? ' · 되돌리기 가능(snapshot_before)' : ''}`,
+    tags: [t.scope ? t.scope.split(':')[0] : 'meta'],
     security: [{ bearerKey: [] }],
     ...(params.length ? { parameters: params } : {}),
     ...(extra || {}),
     responses: {
       '200': {
-        description: t.write ? '성공(일부 쓰기 도구는 201)' : '성공',
+        description: t.write ? '성공(일부 쓰기 도구는 201 · dry_run=true 는 200 + preview)' : '성공',
         content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
       },
       '401': { description: '키 없음·불일치·회수·만료', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
       '403': { description: '구독 비활성·Scope 없음·현장 키 관리자 도구 차단', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
       '404': { description: '대상 없음(타 회사·타 팀 포함)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      '409': { description: '충돌(이미 확정·만료·되돌릴 수 없음)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
       '422': { description: '값 검증 실패 · 후보 2곳 이상', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
       '429': { description: '레이트리밋 초과(Retry-After 헤더)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
     },
   };
 }
 
+const DRY_RUN_PROP = { dry_run: { type: 'boolean', default: false, description: 'true 면 DB 쓰기 없이 계획만 반환(200 · preview.id → POST /previews/{id}/commit 으로 10분 안에 확정 · 1회용)' } };
+const jsonBody = (required: string[], properties: Record<string, unknown>, extraProps: Record<string, unknown> = {}) => ({
+  requestBody: {
+    required: true,
+    content: { 'application/json': { schema: { type: 'object', required, properties: { ...properties, ...extraProps } } } },
+  },
+});
+
 export async function GET() {
   const paths: Record<string, Record<string, unknown>> = {};
-
   const add = (method: string, path: string, spec: unknown) => {
     if (!paths[path]) paths[path] = {};
     paths[path][method] = spec;
@@ -53,18 +71,18 @@ export async function GET() {
     responses: { '200': { description: '성공', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } } },
   });
 
-  // sites.search
+  // ── Phase 1 ────────────────────────────────────────────────
   add('get', '/api/ext/v1/sites', op('sites.search', {
     parameters: [
       { name: 'q', in: 'query', required: false, schema: { type: 'string', maxLength: 60 }, description: '현장명·주소 검색어 (ilike)' },
       { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
     ],
   }));
-  // sites.get
   add('get', '/api/ext/v1/sites/{siteId}', op('sites.get'));
-  // units.get
+  add('patch', '/api/ext/v1/sites/{siteId}/memo', op('sites.update_memo', {
+    ...jsonBody(['memo'], { memo: { type: 'string', maxLength: 1000, description: '현장 메모·특이사항 (빈 문자열이면 비움)' } }, DRY_RUN_PROP),
+  }));
   add('get', '/api/ext/v1/units/{elevatorId}', op('units.get'));
-  // faults.parse
   add('post', '/api/ext/v1/faults/parse', op('faults.parse', {
     requestBody: {
       required: true,
@@ -78,7 +96,6 @@ export async function GET() {
       },
     },
   }));
-  // faults.list / faults.create
   add('get', '/api/ext/v1/faults', op('faults.list', {
     parameters: [
       { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['접수대기', '접수', '처리중', '완료'] } },
@@ -87,108 +104,138 @@ export async function GET() {
       { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
     ],
   }));
-  add('post', '/api/ext/v1/faults', op('faults.create', {
-    requestBody: {
-      required: true,
-      content: {
-        'application/json': {
-          schema: {
-            type: 'object', required: ['site_id', 'hogi_no', 'content'],
-            properties: {
-              site_id: { type: 'string' },
-              hogi_no: { type: 'string', maxLength: 50, description: '예: 1호기' },
-              content: { type: 'string', maxLength: 500 },
-              reporter_phone: { type: 'string', maxLength: 30 },
-              elevator_no: { type: 'string', maxLength: 50 },
-              equip_type: { type: 'string', maxLength: 30 },
-              extra: { type: 'string', maxLength: 500 },
-            },
-          },
-        },
-      },
-    },
-  }));
-  // faults.update_status
-  add('patch', '/api/ext/v1/faults/{id}', op('faults.update_status', {
-    requestBody: {
-      required: true,
-      content: {
-        'application/json': {
-          schema: {
-            type: 'object', required: ['status'],
-            properties: {
-              status: { type: 'string', enum: ['접수', '처리중', '완료'] },
-              fault_cause: { type: 'string', maxLength: 500 },
-              fault_action: { type: 'string', maxLength: 500 },
-              fault_note: { type: 'string', maxLength: 500 },
-            },
-          },
-        },
-      },
-    },
-  }));
-  // inspections.pending
+  add('post', '/api/ext/v1/faults', op('faults.create', jsonBody(['site_id', 'hogi_no', 'content'], {
+    site_id: { type: 'string' },
+    hogi_no: { type: 'string', maxLength: 50, description: '예: 1호기' },
+    content: { type: 'string', maxLength: 500 },
+    reporter_phone: { type: 'string', maxLength: 30 },
+    elevator_no: { type: 'string', maxLength: 50 },
+    equip_type: { type: 'string', maxLength: 30 },
+    extra: { type: 'string', maxLength: 500 },
+  }, DRY_RUN_PROP)));
+  add('patch', '/api/ext/v1/faults/{id}', op('faults.update_status', jsonBody(['status'], {
+    status: { type: 'string', enum: ['접수', '처리중', '완료'] },
+    fault_cause: { type: 'string', maxLength: 500 },
+    fault_action: { type: 'string', maxLength: 500 },
+    fault_note: { type: 'string', maxLength: 500 },
+  }, DRY_RUN_PROP)));
   add('get', '/api/ext/v1/inspections/pending', op('inspections.pending_list', {
     parameters: [
       { name: 'year', in: 'query', required: false, schema: { type: 'integer', minimum: 2000, maximum: 2100 }, description: '기본값 KST 이번 달의 연' },
       { name: 'month', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 12 }, description: '기본값 KST 이번 달' },
     ],
   }));
-  // inspections.complete
-  add('post', '/api/ext/v1/inspections/complete', op('inspections.complete', {
-    requestBody: {
-      required: true,
-      content: {
-        'application/json': {
-          schema: {
-            type: 'object', required: ['site_id'],
-            properties: {
-              site_id: { type: 'string' },
-              elevator_id: { type: 'string' },
-              hogi_no: { type: 'string', description: '호기명 또는 등록번호(예: 1호기)' },
-              unit_no: { type: 'integer', description: '승강기 미등록 현장의 순번' },
-              year: { type: 'integer' }, month: { type: 'integer' },
-              inspection_date: { type: 'string', description: 'YYYY-MM-DD (기본 오늘 KST)' },
-              note: { type: 'string', maxLength: 500 },
-            },
-          },
-        },
-      },
-    },
-  }));
-  // materials
-  add('post', '/api/ext/v1/materials', op('materials.request', {
-    requestBody: {
-      required: true,
-      content: {
-        'application/json': {
-          schema: {
-            type: 'object', required: ['site_id', 'material_name', 'quantity'],
-            properties: {
-              site_id: { type: 'string' },
-              material_name: { type: 'string', maxLength: 100 },
-              quantity: { type: 'integer', minimum: 1, maximum: 9999 },
-              hogi_no: { type: 'string' }, part_number: { type: 'string' }, spec: { type: 'string' },
-              unit: { type: 'string', default: 'EA' }, reason: { type: 'string' },
-            },
-          },
-        },
-      },
-    },
-  }));
-  // summary
+  add('post', '/api/ext/v1/inspections/complete', op('inspections.complete', jsonBody(['site_id'], {
+    site_id: { type: 'string' },
+    elevator_id: { type: 'string' },
+    hogi_no: { type: 'string', description: '호기명 또는 등록번호(예: 1호기)' },
+    unit_no: { type: 'integer', description: '승강기 미등록 현장의 순번' },
+    year: { type: 'integer' }, month: { type: 'integer' },
+    inspection_date: { type: 'string', description: 'YYYY-MM-DD (기본 오늘 KST)' },
+    note: { type: 'string', maxLength: 500 },
+  }, DRY_RUN_PROP)));
+  add('post', '/api/ext/v1/materials', op('materials.request', jsonBody(['site_id', 'material_name', 'quantity'], {
+    site_id: { type: 'string' },
+    material_name: { type: 'string', maxLength: 100 },
+    quantity: { type: 'integer', minimum: 1, maximum: 9999 },
+    hogi_no: { type: 'string' }, part_number: { type: 'string' }, spec: { type: 'string' },
+    unit: { type: 'string', default: 'EA' }, reason: { type: 'string' },
+  }, DRY_RUN_PROP)));
   add('get', '/api/ext/v1/summary/morning', op('summary.morning_briefing'));
+
+  // ── Phase 2 ────────────────────────────────────────────────
+  add('get', '/api/ext/v1/schedules', op('exams.list', {
+    parameters: [
+      { name: 'from', in: 'query', required: false, schema: { type: 'string' }, description: 'YYYY-MM-DD (기본 오늘 KST)' },
+      { name: 'to', in: 'query', required: false, schema: { type: 'string' }, description: 'YYYY-MM-DD (기본 from+30일)' },
+      { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['inspection', 'exam', 'work', 'etc'] } },
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 100 } },
+    ],
+  }));
+  add('post', '/api/ext/v1/schedules', op('schedules.upsert', jsonBody(['title', 'start_date'], {
+    id: { type: 'string', description: '있으면 변경(되돌리기 가능) · 없으면 등록' },
+    kind: { type: 'string', enum: ['inspection', 'exam', 'work', 'etc'], default: 'inspection' },
+    title: { type: 'string', maxLength: 120 },
+    start_date: { type: 'string', description: 'YYYY-MM-DD' },
+    end_date: { type: 'string', description: 'YYYY-MM-DD (기본 start_date)' },
+    all_day: { type: 'boolean' },
+    start_time: { type: 'string', description: 'HH:MM' },
+    end_time: { type: 'string', description: 'HH:MM' },
+    site_id: { type: 'string' }, site_name: { type: 'string' }, team: { type: 'string' },
+    elevator_id: { type: 'string' }, assignee: { type: 'string' }, memo: { type: 'string', maxLength: 500 },
+    repeat_rule: { type: 'string', default: 'none' }, repeat_until: { type: 'string', description: 'YYYY-MM-DD' },
+  }, DRY_RUN_PROP)));
+  add('get', '/api/ext/v1/defects', op('defects.list', {
+    parameters: [{ name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }],
+  }));
+  add('patch', '/api/ext/v1/defects/{id}', op('defects.update_status', jsonBody([], {
+    item_index: { type: 'integer', minimum: 0, description: '지적 항목 순번(0부터)' },
+    done: { type: 'boolean', description: '조치 완료 체크' },
+    note: { type: 'string', maxLength: 500 },
+    status: { type: 'string', enum: ['미대응', '대응중', '완료'] },
+  }, DRY_RUN_PROP)));
+  add('get', '/api/ext/v1/quotes', op('quotes.list', {
+    parameters: [
+      { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['승인대기', '승인', '반려'] } },
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } },
+    ],
+  }));
+  add('post', '/api/ext/v1/quotes', op('quotes.create_draft', jsonBody(['site_id', 'title', 'items'], {
+    site_id: { type: 'string' },
+    title: { type: 'string', maxLength: 120 },
+    items: { type: 'array', maxItems: 100, items: { type: 'object', description: '예: {name, spec, qty, unit_price, amount}' } },
+    amount: { type: 'number', minimum: 0, description: '생략 시 각 품목 amount 또는 qty×unit_price 합' },
+  }, DRY_RUN_PROP)));
+  add('post', '/api/ext/v1/quotes/{id}/approve', op('quotes.approve', jsonBody([], {}, DRY_RUN_PROP)));
+  add('get', '/api/ext/v1/materials', op('materials.list', {
+    parameters: [
+      { name: 'status', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'site_id', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+    ],
+  }));
+  add('get', '/api/ext/v1/leave', op('leave.list', {
+    parameters: [
+      { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['pending', 'approved', 'rejected'] } },
+      { name: 'year', in: 'query', required: false, schema: { type: 'string', description: 'YYYY' } },
+      { name: 'user_id', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } },
+    ],
+  }));
+  add('post', '/api/ext/v1/leave', op('leave.request', jsonBody(['type', 'start_date'], {
+    type: { type: 'string', enum: ['연차', '반차', '휴가', '병가', '경조사', '기타'] },
+    start_date: { type: 'string', description: 'YYYY-MM-DD' },
+    end_date: { type: 'string', description: 'YYYY-MM-DD (기본 start_date · 반차는 하루만)' },
+    reason: { type: 'string', maxLength: 300 },
+    user_id: { type: 'string', description: '대상 사용자 id (생략 시 키 소유자 본인 · 같은 회사 활성 사용자만)' },
+  }, DRY_RUN_PROP)));
+  add('get', '/api/ext/v1/summary/weekly', op('summary.weekly_overview'));
+  add('post', '/api/ext/v1/previews/{id}/commit', op('previews.commit'));
+  add('get', '/api/ext/v1/audit', op('audit.list', {
+    parameters: [
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } },
+      { name: 'action', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'target_type', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'target_id', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'undoable', in: 'query', required: false, schema: { type: 'boolean' } },
+      { name: 'dry_run', in: 'query', required: false, schema: { type: 'boolean' } },
+    ],
+  }));
+  add('post', '/api/ext/v1/audit/{logId}/undo', op('audit.undo'));
 
   const spec = {
     openapi: '3.1.0',
     info: {
       title: 'LiftField External API',
-      version: '1.0.0-phase1',
+      version: '2.0.0-phase2',
       description:
         'LiftField 승강기 현장 관리 외부 REST API (AI 플랫폼 비종속 · HTTP Bearer 키). ' +
-        `Phase 1 공개 도구 ${PHASE1_TOOL_NAMES.length}개 + /me. ` +
-        '관리자 키(lf_adm_…)는 회사 전체, 현장 키(lf_fld_…)는 본인 팀 데이터만 접근합니다. 타 회사·타 팀 대상은 404 입니다. ' +
-        '구독·체험이 만료되면 키는 보존되고 읽기 도구(GET·me·parse)만 허용되며 쓰기 도구는 403 subscription_inactive_readonly 로 차단됩니다.',
+        `Phase 1 도구 ${PHASE1_TOOL_NAMES.length}개 + Phase 2 도구 ${PHASE2_TOOL_NAMES.length}개 + /me + /openapi.json. ` +
+        '관리자 키(lf_adm_…)는 회사 전체, 현장 키(lf_fld_…)는 본인 팀 데이터만 접근합니다(고정 7 Scope · 타 회사·타 팀 대상은 404). ' +
+        '구독·체험이 만료되면 키는 보존되고 읽기 도구만 허용되며 쓰기 도구는 403 subscription_inactive_readonly 로 차단됩니다. ' +
+        '모든 쓰기 도구는 body dry_run=true 로 미리보기(DB 쓰기 0 · api_previews 10분 TTL · 1회용)를 만든 뒤 POST /previews/{id}/commit 으로 확정할 수 있고, ' +
+        '되돌릴 수 있는 작업은 GET /audit 에서 확인 후 POST /audit/{logId}/undo 로 snapshot_before 를 복원합니다(그 뒤 변경이 있으면 409). ' +
+        '영구 삭제(delete:permanent) 도구는 없습니다.',
     },
     servers: [{ url: SERVER_URL, description: 'LiftField 운영 서버' }],
     security: [{ bearerKey: [] }],
@@ -198,8 +245,12 @@ export async function GET() {
       { name: 'units', description: '호기' },
       { name: 'faults', description: '고장' },
       { name: 'inspections', description: '점검' },
+      { name: 'exams', description: '검사일정·지적사항' },
+      { name: 'quotes', description: '견적' },
       { name: 'materials', description: '자재' },
+      { name: 'leave', description: '연차·휴가' },
       { name: 'summary', description: '요약' },
+      { name: 'meta', description: '미리보기 확정 · 감사 이력 · 되돌리기' },
     ],
     components: {
       securitySchemes: {
@@ -212,13 +263,28 @@ export async function GET() {
         },
         ScopeCatalog: {
           type: 'object',
-          description: '관리자 키 Scope(delete:permanent 는 잠금 고정) · 현장 키 고정 Scope',
+          description: '관리자 키 Scope(delete:permanent 는 잠금 고정) · 현장 키 고정 Scope 7종',
           properties: { admin_scopes: { type: 'array', items: { type: 'string' }, example: ADMIN_SCOPE_KEYS }, field_scopes: { type: 'array', items: { type: 'string' }, example: FIELD_SCOPES } },
+        },
+        DryRunPreview: {
+          type: 'object',
+          description: 'dry_run=true 응답: { dry_run:true, wrote:false, preview:{id,tool,expires_at,expires_in_seconds:600,commit_method,commit_endpoint}, planned:{tool,target,before,after} }',
+          properties: { dry_run: { type: 'boolean' }, wrote: { type: 'boolean' }, preview: { type: 'object' }, planned: { type: 'object' } },
         },
       },
     },
     paths,
-    'x-liftfield-tools': PHASE1_TOOL_NAMES.map((n) => ({ name: n, method: TOOL_SCOPES[n].method, path: `/api/ext/v1${TOOL_SCOPES[n].path}`, scope: TOOL_SCOPES[n].scope, write: TOOL_SCOPES[n].write, field_allowed: TOOL_SCOPES[n].fieldAllowed })),
+    'x-liftfield-tools': ALL_TOOL_NAMES.map((n) => ({
+      name: n,
+      method: TOOL_SCOPES[n].method,
+      path: `/api/ext/v1${TOOL_SCOPES[n].path}`,
+      scope: TOOL_SCOPES[n].scope || null,
+      phase: TOOL_SCOPES[n].phase,
+      write: TOOL_SCOPES[n].write,
+      field_allowed: TOOL_SCOPES[n].fieldAllowed,
+      dry_run: TOOL_SCOPES[n].dryRun === true,
+      undoable: TOOL_SCOPES[n].undoable === true,
+    })),
     'x-liftfield-rate-limits': { admin: { per_minute: 120, per_day: 20000 }, field: { per_minute: 30, per_day: 1000 } },
   };
 

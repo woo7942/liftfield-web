@@ -213,12 +213,14 @@ export async function authenticateExt(req: NextRequest, toolName: string): Promi
   }
 
   // Scope 검사
+  //  · tool.scope === '' 인 특수 도구(previews.commit · audit.list · audit.undo)는 도구 Scope 검사 생략
+  //    — audit.* 는 fieldAllowed=false 로 현장 키를 막고, previews.commit 은 원래 도구의 Scope 를 핸들러가 재확인한다.
   const scopes = (keyRow.scopes || {}) as Record<string, boolean>;
   if (!isMe) {
     if (keyRow.role === 'field' && !tool.fieldAllowed) {
       return reject(403, 'field_key_admin_scope');
     }
-    if (scopes[tool.scope] !== true) return reject(403, 'scope_denied');
+    if (tool.scope && scopes[tool.scope] !== true) return reject(403, 'scope_denied');
   }
 
   // 5) 레이트리밋
