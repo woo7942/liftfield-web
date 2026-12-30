@@ -27,7 +27,8 @@ const sbOrigins = supabaseOrigins();
 const cspReportOnly = [
   "default-src 'self'",
   // 카카오 지도 SDK 는 '//dapi.kakao.com/...' 프로토콜 상대 URL 로 불러온다(로컬 http·운영 https 모두) → 스킴 생략 host-source
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' dapi.kakao.com *.daumcdn.net",
+  // P3-9 후속(2026-12-31): SDK 가 추가로 부르는 https://t1.kakaocdn.net/mapjsapi/js/main/4.6.8/kakao.js 를 허용
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' dapi.kakao.com *.daumcdn.net https://*.kakaocdn.net",
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: *.daumcdn.net *.kakao.com *.kakaocdn.net map.kakao.com${sbOrigins.length ? " " + sbOrigins.join(" ") : ""}`,
   "font-src 'self' data:",
