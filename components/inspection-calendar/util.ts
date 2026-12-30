@@ -236,8 +236,12 @@ const NAME_STOP_WORDS = new Set([
   '사정', '사칙', '사진', '사망', '사각', '사면', '사내', '사규', '사례', '상호', '상가', '상차', '상장', '상실', '상시', '상하', '상류', '상기', '상식', '상관', '상권', '상의', '세대', '세부', '세로', '세트', '세척', '세면', '세금', '소재', '소유', '소홀', '소원', '소수', '소급', '소계',
   '수도', '수분', '수거', '수색', '수압', '신발', '신호등', '신문', '신상', '신형', '신분', '신경', '신청서', '양면', '양상', '양중', '양생', '양정', '양호', '양변', '오접', '오차', '오버', '오링', '오늘',
   '원소', '원심', '원자', '원화', '원장', '원조', '유상', '유동', '유연', '유출', '유입',
+  // 실서버 손메모(르메종)에 함께 적힌 말
+  '유지관리', '유효기간',
 ]);
 const NAME_END_BLOCK = '님씨등외';
+// 이름 자리가 아닐 뿐 무시해도 되는 토큰 — "외", "1명", "-" 같은 꼬리
+const NOISE_TOKEN_RE = /^(?:[-–—~_./]+|\d+명?|외|등|및)$/;
 // 회사·기관 이름 꼴 ("…강서지사", "…공장") — 성씨로 시작해도 사람 이름이 아니다.
 const ORG_SUFFIX_RE = /(지사|본사|지점|영업소|사업소|사업부|공장|센터|연구소|주식회사|유한회사|엘리베이터|승강기)$/;
 
@@ -295,15 +299,26 @@ export function parseInspectorNames(memo?: string | null): string[] {
       if (j > labelRe.lastIndex) labelRe.lastIndex = j;
     }
     if (!seg.trim()) continue;
-    // 전화번호·부가설명(괄호) 제거
-    const cleaned = seg
-      .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-      .replace(/(?:01[016789]|0[2-9]\d?)[-.\s]?\d{3,4}[-.\s]?\d{4}/g, ' ')
-      .replace(/\d{3,4}[-. ]\d{4}/g, ' ');
-    const tokens = cleaned.split(/[\s,，、·ㆍ•&/]+/).filter(Boolean);
-    for (let t of tokens) {
-      t = t.replace(/^["'“”‘’]+|["'“”‘’.]+$/g, '').replace(/(님|씨)$/, '');
-      if (isInspectorName(t)) push(t);
+    // '/' 로 나눈 필드마다 — 그 필드의 토큰이 전부 '이름 또는 무시해도 되는 꼬리'일 때만 이름으로 채택한다.
+    //   "검사자 - / 유지관리 동성엘리베이터 / 102동(…) 유효기간 …" → 첫 필드는 '-', 나머지는 다른 말이 섞여
+    //   한 필드도 채택되지 않는다(일반 메모 단어를 이름으로 오인하지 않음).
+    for (const field of seg.split('/')) {
+      // 전화번호·부가설명(괄호) 제거
+      const cleaned = field
+        .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+        .replace(/(?:01[016789]|0[2-9]\d?)[-.\s]?\d{3,4}[-.\s]?\d{4}/g, ' ')
+        .replace(/\d{3,4}[-. ]\d{4}/g, ' ');
+      const tokens = cleaned.split(/[\s,，、·ㆍ•&]+/).filter(Boolean);
+      const names: string[] = [];
+      let other = false;
+      for (let t of tokens) {
+        t = t.replace(/^["'“”‘’]+|["'“”‘’.]+$/g, '').replace(/(님|씨)$/, '');
+        if (!t) continue;
+        if (isInspectorName(t)) { names.push(t); continue; }
+        if (NOISE_TOKEN_RE.test(t)) continue;
+        other = true;
+      }
+      if (names.length > 0 && !other) names.forEach(push);
     }
   }
   return out;
