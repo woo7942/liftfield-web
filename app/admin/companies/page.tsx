@@ -65,19 +65,32 @@ export default function AdminCompaniesPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_e, session) => {
-      if (!session) { router.push('/login'); return; }
-      const { data: me } = await supabase
-        .from('users')
-        .select('super_admin')
-        .eq('id', session.user.id)
-        .single();
-      if (!me || me.super_admin !== true) { router.push('/'); return; }
-      setAuthReady(true);
-      await loadUsers();
-      await loadUsage();
+    let active = true;
+    // 초기 확인은 getSession()으로 한 번만 한다 — onAuthStateChange 콜백 안에서 같은 클라이언트로 다른 쿼리를 await 하면
+    // 잠금이 풀리지 않아 하드 리로드 시 '권한 확인 중...' 에서 멈출 수 있다(supabase-js 알려진 함정).
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!active) return;
+        if (!session) { router.push('/login'); return; }
+        const { data: me } = await supabase
+          .from('users')
+          .select('super_admin')
+          .eq('id', session.user.id)
+          .single();
+        if (!active) return;
+        if (!me || me.super_admin !== true) { router.push('/'); return; }
+        setAuthReady(true);
+        await loadUsers();
+        await loadUsage();
+      } catch {
+        if (active) router.push('/');
+      }
+    })();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
+      if (!session) router.push('/login');
     });
-    return () => subscription.unsubscribe();
+    return () => { active = false; subscription.unsubscribe(); };
   }, []);
 
   const loadUsage = async () => {
