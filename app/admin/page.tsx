@@ -4,8 +4,11 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
-import PageTitleLogo from '@/components/PageTitleLogo';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
+import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import AdminIcon, { type AdminIconName, BrandRing, ADMIN_TAG_TONE } from '@/components/ui/AdminIcon';
+import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
 // ───────────────────────────────────────────
 // 타입
@@ -62,11 +65,11 @@ function formatDateTime(v?: string | null): string {
   return d.toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-const PLAN_LABELS: Record<string, { label: string; color: string }> = {
-  trial:   { label: '체험판',  color: 'bg-gray-100 text-gray-600'   },
-  pro:     { label: 'Pro',     color: 'bg-blue-100 text-blue-700'   },
-  company: { label: 'Company', color: 'bg-purple-100 text-purple-700' },
-  expired: { label: '만료',    color: 'bg-red-100 text-red-600'     },
+const PLAN_META: Record<string, { label: string; tone: string }> = {
+  trial:   { label: '체험판',  tone: 'neutral' },
+  pro:     { label: 'Pro',     tone: 'info'    },
+  company: { label: 'Company', tone: 'purple'  },
+  expired: { label: '만료',    tone: 'danger'  },
 };
 
 const PLAN_OPTIONS = ['trial', 'pro', 'company', 'expired'];
@@ -506,210 +509,261 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
+  // ── 모달 닫기 · 배경 스크롤 잠금 · 뒤로가기 · Esc ──
+  const closeSubModal = () => setEditUser(null);
+  const closeAccountModal = () => setManageUser(null);
+  const anyModal = !!editUser || !!manageUser;
+  const closeAnyModal = () => { setEditUser(null); setManageUser(null); };
+  useBodyScrollLock(anyModal);
+  useBackClose(anyModal, closeAnyModal);
+  useEffect(() => {
+    if (!anyModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // 위에 확인 시트(P1-1 공통)가 떠 있으면 그쪽 Esc 처리를 따른다
+      if (document.querySelector('.lf-fb-ov')) return;
+      closeAnyModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [anyModal]);
+
   if (!authReady) return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-      <div className="text-center">
-        <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-gray-500 text-sm">권한 확인 중...</p>
+    <div className="lf-p12 lf-p12-page">
+      <div className="lf-p12-loading">
+        <span className="lf-p12-spin" aria-hidden="true" />
+        <p>권한 확인 중...</p>
       </div>
     </div>
   );
 
-  const TABS = [
-    { key: 'users',        icon: '👤', label: '가입자 목록' },
-    { key: 'subscription', icon: '💳', label: '구독 관리'   },
-    { key: 'companies',    icon: '🏢', label: '회사 목록'   },
-    { key: 'stats',        icon: '📊', label: '통계'         },
-    { key: 'accounts',     icon: '🔧', label: '계정 관리'   },
-    { key: 'qna',          icon: '💬', label: 'Q&A 관리'    },
-    { key: 'health',       icon: '🩺', label: '시스템 점검' },
-    { key: 'activity',     icon: '🕒', label: '최근 활동' },
-    { key: 'notice',       icon: '📢', label: '공지사항' },
+  const TABS: { key: typeof activeTab; icon: AdminIconName; label: string }[] = [
+    { key: 'users',        icon: 'users',     label: '가입자 목록' },
+    { key: 'subscription', icon: 'card',      label: '구독 관리'   },
+    { key: 'companies',    icon: 'building',  label: '회사 목록'   },
+    { key: 'stats',        icon: 'chart',     label: '통계'         },
+    { key: 'accounts',     icon: 'key',       label: '계정 관리'   },
+    { key: 'qna',          icon: 'message',   label: 'Q&A 관리'    },
+    { key: 'health',       icon: 'pulse',     label: '시스템 점검' },
+    { key: 'activity',     icon: 'clock',     label: '최근 활동' },
+    { key: 'notice',       icon: 'megaphone', label: '공지사항' },
   ];
+  const pct = (v: number) => (stats.total ? Math.round(v / stats.total * 100) : 0);
+  const bar = (label: string, v: number, tone: string, p?: number) => (
+    <div className="lf-p12-bar-row">
+      <div className="lf-p12-bar-top">
+        <span>{label}</span>
+        <b>{v}명 ({p != null ? p : pct(v)}%)</b>
+      </div>
+      <div className="lf-p12-bar-track">
+        <div className={`lf-p12-bar-fill${tone ? ` ${tone}` : ''}`} style={{ width: `${p != null ? p : pct(v)}%` }} />
+      </div>
+    </div>
+  );
+  const expiredOf = (u: UserDoc) => !!u.subscription_end_date && new Date(u.subscription_end_date) < new Date();
+  const statusOf = (u: UserDoc) => {
+    if (u.status === 'suspended') return { label: '정지', tone: 'danger' };
+    if (expiredOf(u)) return { label: '만료', tone: 'warn' };
+    return { label: '정상', tone: 'ok' };
+  };
+  const planOf = (u: UserDoc) => PLAN_META[u.subscription_plan || 'trial'] || PLAN_META.trial;
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-28">
+    <>
+    <div className="lf-p12 lf-p12-page">
+      <AdminPageHeader
+        eyebrow="개발자 · SUPER ADMIN ONLY"
+        title="개발자 관리"
+        backLabel="홈"
+        backHref="/dashboard"
+        right={
+          <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => router.push('/admin/companies')}>
+            <AdminIcon name="building" size={15} />
+            <span>회사 관리</span>
+          </button>
+        }
+      />
 
-      {/* 헤더 */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button onClick={() => router.push('/dashboard')}
-              className="text-gray-400 hover:text-gray-600 transition text-sm">← 홈</button>
-            <span className="text-gray-300">|</span>
-            <h1 className="text-lg font-black text-gray-800 flex items-center gap-2"><PageTitleLogo size={26} />개발자 관리</h1>
-            <span className="bg-red-100 text-red-600 text-xs px-2 py-0.5 rounded-full font-bold">ADMIN ONLY</span>
-          </div>
-          <button onClick={() => router.push('/admin/companies')}
-  className="text-sm bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl font-semibold transition mr-2">
-  🏢 회사 관리 대시보드
-</button>
+      <main className="lf-p12-main" style={{ maxWidth: 1160 }}>
 
-          <button onClick={() => supabase.auth.signOut().then(() => router.push('/login'))}
-            className="text-sm text-gray-400 hover:text-gray-600 transition">로그아웃</button>
-        </div>
-      </header>
-
-      {/* 탭 네비 */}
-      <div className="bg-white border-b border-gray-200 sticky top-16 z-10">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="flex overflow-x-auto">
-            {TABS.map(tab => (
-              <button key={tab.key} onClick={() => setActiveTab(tab.key as typeof activeTab)}
-                className={`flex items-center gap-1.5 px-4 py-4 text-sm font-semibold whitespace-nowrap border-b-2 transition-all ${
-                  activeTab === tab.key ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'
-                }`}>
-                <span>{tab.icon}</span>
+        {/* ── 하위 탭 9개 (46px 아이콘 타일 탭 · 모바일 가로 스크롤) ── */}
+        <div className="lf-p12-stabs" role="tablist" aria-label="개발자 관리 하위 탭">
+          {TABS.map(tab => {
+            const on = activeTab === tab.key;
+            const cnt = tab.key === 'users' ? users.length : tab.key === 'qna' ? qnaList.length : null;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                className="lf-p12-stab"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setActiveTab(tab.key)}
+              >
+                <span className="lf-p12-tile"><AdminIcon name={tab.icon} size={16} /></span>
                 <span>{tab.label}</span>
-                {tab.key === 'users' && (
-                  <span className="bg-gray-100 text-gray-600 text-xs px-1.5 py-0.5 rounded-full">{users.length}</span>
-                )}
-                {tab.key === 'qna' && (
-                  <span className="bg-gray-100 text-gray-600 text-xs px-1.5 py-0.5 rounded-full">{qnaList.length}</span>
-                )}
+                {cnt != null && <span className="lf-p12-stab-n">{cnt}</span>}
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
-      </div>
-
-      <main className="max-w-7xl mx-auto px-4 py-6">
 
         {/* ── 탭 1: 가입자 목록 ── */}
         {activeTab === 'users' && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input type="text" value={searchText} onChange={e => setSearchText(e.target.value)}
-                placeholder="이름 / 이메일 / 회사명 검색..."
-                className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
-              <div className="flex gap-2">
-                {['전체', ...PLAN_OPTIONS].map(p => (
-                  <button key={p} onClick={() => setPlanFilter(p)}
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
-                      planFilter === p ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:border-blue-300'
-                    }`}>
-                    {p === '전체' ? '전체' : PLAN_LABELS[p]?.label || p}
-                  </button>
-                ))}
+          <div className="lf-p12-sec" style={{ gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="lf-p12-search" style={{ flex: '1 1 240px' }}>
+                <AdminIcon name="search" size={18} />
+                <input
+                  className="lf-p12-inp"
+                  type="search"
+                  value={searchText}
+                  onChange={e => setSearchText(e.target.value)}
+                  placeholder="이름 / 이메일 / 회사명 검색"
+                  aria-label="가입자 검색"
+                />
               </div>
             </div>
-            <p className="text-sm text-gray-500">총 <span className="font-bold text-gray-800">{filteredUsers.length}</span>명</p>
+            <div className="lf-p12-chiprow">
+              {['전체', ...PLAN_OPTIONS].map(p => (
+                <button
+                  key={p}
+                  type="button"
+                  className="lf-p12-chip"
+                  aria-pressed={planFilter === p}
+                  onClick={() => setPlanFilter(p)}
+                >
+                  {p === '전체' ? '전체' : (PLAN_META[p]?.label || p)}
+                </button>
+              ))}
+            </div>
+            <p className="lf-p12-count">총 <b>{filteredUsers.length}</b>명</p>
 
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-gray-50 border-b border-gray-100">
-                      {['이름', '이메일', '플랜', '상태', '가입경로', '가입일', '만료일'].map(h => (
-                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredUsers.map(u => {
-                      const plan = u.subscription_plan || 'trial';
-                      const planInfo = PLAN_LABELS[plan] || PLAN_LABELS.trial;
-                      const isExpired = u.subscription_end_date && new Date(u.subscription_end_date) < new Date();
-                      return (
-                        <tr key={u.id} className="border-b border-gray-50 hover:bg-blue-50/30 transition-colors">
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
-                              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                                u.super_admin ? 'bg-yellow-100 text-yellow-700' : 'bg-blue-100 text-blue-700'
-                              }`}>
-                                {u.super_admin ? '👑' : u.name.charAt(0)}
-                              </div>
-                              <div>
-                                <p className="font-semibold text-gray-800">{u.name}</p>
-                                {u.company_display_name && <p className="text-xs text-gray-400">{u.company_display_name}</p>}
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-gray-600">{u.email}</td>
-                          <td className="px-4 py-3">
-                            <span className={`text-xs px-2 py-1 rounded-full font-semibold ${planInfo.color}`}>{planInfo.label}</span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`text-xs px-2 py-1 rounded-full font-semibold ${
-                              u.status === 'suspended' ? 'bg-red-100 text-red-600' :
-                              isExpired ? 'bg-orange-100 text-orange-600' : 'bg-green-100 text-green-600'
-                            }`}>
-                              {u.status === 'suspended' ? '정지' : isExpired ? '만료' : '정상'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`text-xs px-2 py-1 rounded-full ${
-                              u.created_from === 'web' ? 'bg-indigo-100 text-indigo-600' : 'bg-gray-100 text-gray-500'
-                            }`}>
-                              {u.created_from === 'web' ? '🌐 웹' : '📱 앱'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-gray-500 text-xs">{formatDate(u.created_at)}</td>
-                          <td className="px-4 py-3 text-xs">
-                            <span className={isExpired ? 'text-red-500 font-semibold' : 'text-gray-500'}>
-                              {formatDate(u.subscription_end_date)}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                {filteredUsers.length === 0 && (
-                  <div className="text-center py-12 text-gray-400">
-                    <p className="text-3xl mb-2">👤</p><p className="text-sm">검색 결과가 없어요.</p>
-                  </div>
-                )}
+            {filteredUsers.length === 0 ? (
+              <div className="lf-p12-card">
+                <div className="lf-p12-empty">
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="user" size={20} /></span>
+                  <b>검색 결과가 없어요.</b>
+                  <span>다른 이름·이메일·플랜으로 찾아보세요.</span>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="lf-p12-card lf-p12-listtable">
+                <div className="lf-p12-tblwrap">
+                  <table className="lf-p12-tbl">
+                    <thead>
+                      <tr>
+                        <th>이름</th><th>이메일</th><th>플랜</th><th>상태</th><th>가입경로</th><th>가입일</th><th>만료일</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredUsers.map(u => {
+                        const plan = planOf(u);
+                        const st = statusOf(u);
+                        return (
+                          <tr key={u.id}>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span className={`lf-p12-avatar${u.super_admin ? ' is-gold' : ''}`}>
+                                  {u.super_admin ? <AdminIcon name="crown" size={14} /> : (u.name || '?').charAt(0)}
+                                </span>
+                                <div>
+                                  <div className="t-name">{u.name}</div>
+                                  {u.company_display_name && <div className="t-sub">{u.company_display_name}</div>}
+                                </div>
+                              </div>
+                            </td>
+                            <td>{u.email}</td>
+                            <td><span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span></td>
+                            <td><span className={`lf-p12-tag is-${st.tone}`}>{st.label}</span></td>
+                            <td>
+                              <span className="lf-p12-tag is-neutral">
+                                <AdminIcon name={u.created_from === 'web' ? 'globe' : 'phone'} size={12} />
+                                {u.created_from === 'web' ? '웹' : '앱'}
+                              </span>
+                            </td>
+                            <td className="lf-p12-small">{formatDate(u.created_at)}</td>
+                            <td className="lf-p12-small">
+                              {expiredOf(u)
+                                ? <b style={{ color: 'var(--lf-danger-text)' }}>{formatDate(u.subscription_end_date)}</b>
+                                : formatDate(u.subscription_end_date)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="lf-p12-mcards">
+                  {filteredUsers.map(u => {
+                    const plan = planOf(u);
+                    const st = statusOf(u);
+                    return (
+                      <div className="lf-p12-mcard" key={u.id}>
+                        <div className="lf-p12-mcard-top">
+                          <span className={`lf-p12-avatar${u.super_admin ? ' is-gold' : ''}`}>
+                            {u.super_admin ? <AdminIcon name="crown" size={14} /> : (u.name || '?').charAt(0)}
+                          </span>
+                          <div className="lf-p12-mcard-main">
+                            <div className="lf-p12-mcard-name">{u.name}</div>
+                            <div className="lf-p12-mcard-sub">{u.email}</div>
+                          </div>
+                          <span className={`lf-p12-tag is-${st.tone}`}>{st.label}</span>
+                        </div>
+                        <div className="lf-p12-mcard-tags">
+                          <span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span>
+                          <span className="lf-p12-tag is-neutral">
+                            <AdminIcon name={u.created_from === 'web' ? 'globe' : 'phone'} size={12} />
+                            {u.created_from === 'web' ? '웹' : '앱'}
+                          </span>
+                        </div>
+                        <div className="lf-p12-mcard-kv">
+                          <span>가입 <b>{formatDate(u.created_at)}</b></span>
+                          <span>만료 <b>{formatDate(u.subscription_end_date)}</b></span>
+                          {u.company_display_name && <span>{u.company_display_name}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {/* ── 탭 2: 구독 관리 ── */}
         {activeTab === 'subscription' && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-500">플랜을 클릭해서 구독을 수정할 수 있어요.</p>
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+          <div className="lf-p12-sec" style={{ gap: 10 }}>
+            <p className="lf-p12-count">플랜을 클릭해서 구독을 수정할 수 있어요.</p>
+            <div className="lf-p12-card lf-p12-listtable">
+              <div className="lf-p12-tblwrap">
+                <table className="lf-p12-tbl">
                   <thead>
-                    <tr className="bg-gray-50 border-b border-gray-100">
-                      {['이름', '이메일', '현재 플랜', '구독 상태', '만료일', '최대인원', '수정'].map(h => (
-                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500">{h}</th>
-                      ))}
+                    <tr>
+                      <th>이름</th><th>이메일</th><th>현재 플랜</th><th>구독 상태</th><th>만료일</th><th>최대인원</th><th>수정</th>
                     </tr>
                   </thead>
                   <tbody>
                     {users.map(u => {
-                      const plan = u.subscription_plan || 'trial';
-                      const planInfo = PLAN_LABELS[plan] || PLAN_LABELS.trial;
-                      const isExpired = u.subscription_end_date && new Date(u.subscription_end_date) < new Date();
+                      const plan = planOf(u);
+                      const planKey = u.subscription_plan || 'trial';
+                      const active = u.subscription_status === 'active' && !expiredOf(u);
                       return (
-                        <tr key={u.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                          <td className="px-4 py-3 font-semibold text-gray-800">{u.name}</td>
-                          <td className="px-4 py-3 text-gray-500">{u.email}</td>
-                          <td className="px-4 py-3">
-                            <span className={`text-xs px-2 py-1 rounded-full font-semibold ${planInfo.color}`}>{planInfo.label}</span>
+                        <tr key={u.id}>
+                          <td className="t-name">{u.name}</td>
+                          <td>{u.email}</td>
+                          <td><span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span></td>
+                          <td><span className={`lf-p12-tag is-${active ? 'ok' : 'danger'}`}>{active ? '활성' : '비활성'}</span></td>
+                          <td className="lf-p12-small">
+                            {active
+                              ? formatDate(u.subscription_end_date)
+                              : <b style={{ color: 'var(--lf-danger-text)' }}>{formatDate(u.subscription_end_date)}</b>}
                           </td>
-                          <td className="px-4 py-3">
-                            <span className={`text-xs px-2 py-1 rounded-full font-semibold ${
-                              u.subscription_status === 'active' && !isExpired ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'
-                            }`}>
-                              {u.subscription_status === 'active' && !isExpired ? '활성' : '비활성'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            <span className={isExpired ? 'text-red-500 font-bold' : 'text-gray-500'}>
-                              {formatDate(u.subscription_end_date)}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-xs text-gray-500">
-                            {plan === 'company' ? `${u.max_members || 1}명` : '-'}
-                          </td>
-                          <td className="px-4 py-3">
-                            <button onClick={() => openEditUser(u)}
-                              className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 transition">
-                              수정
+                          <td className="lf-p12-small">{planKey === 'company' ? `${u.max_members || 1}명` : '-'}</td>
+                          <td>
+                            <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openEditUser(u)}>
+                              <AdminIcon name="pencil" size={14} />
+                              <span>수정</span>
                             </button>
                           </td>
                         </tr>
@@ -718,67 +772,119 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               </div>
+              <div className="lf-p12-mcards">
+                {users.map(u => {
+                  const plan = planOf(u);
+                  const planKey = u.subscription_plan || 'trial';
+                  const active = u.subscription_status === 'active' && !expiredOf(u);
+                  return (
+                    <div className="lf-p12-mcard" key={u.id}>
+                      <div className="lf-p12-mcard-top">
+                        <div className="lf-p12-mcard-main">
+                          <div className="lf-p12-mcard-name">{u.name}</div>
+                          <div className="lf-p12-mcard-sub">{u.email}</div>
+                        </div>
+                        <span className={`lf-p12-tag is-${active ? 'ok' : 'danger'}`}>{active ? '활성' : '비활성'}</span>
+                      </div>
+                      <div className="lf-p12-mcard-tags">
+                        <span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span>
+                      </div>
+                      <div className="lf-p12-mcard-kv">
+                        <span>만료 <b>{formatDate(u.subscription_end_date)}</b></span>
+                        {planKey === 'company' && <span>최대 <b>{u.max_members || 1}명</b></span>}
+                      </div>
+                      <div className="lf-p12-mcard-act">
+                        <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openEditUser(u)}>
+                          <AdminIcon name="pencil" size={14} />
+                          <span>구독 수정</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
 
         {/* ── 탭 3: 회사 목록 ── */}
         {activeTab === 'companies' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
-                <b className="text-sm text-gray-800">👀 회사로 보기</b>
-                <span className="text-xs text-gray-400">그 회사 관리자 화면을 그대로 열어서 문의를 확인해요 · 전체 {allCompanies.length}개 회사</span>
+          <div className="lf-p12-sec" style={{ gap: 12 }}>
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-h">
+                <span className="lf-p12-tile is-sm"><AdminIcon name="eye" size={15} /></span>
+                <h3>회사로 보기</h3>
+                <span className="lf-p12-sec-s">그 회사 관리자 화면을 그대로 열어서 문의를 확인해요 · 전체 {allCompanies.length}개 회사</span>
               </div>
-              {allCompanies.map((c) => (
-                <div key={c.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-50 last:border-0 text-sm">
-                  <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-gray-800 truncate">{c.name}</div>
-                    <div className="text-xs text-gray-400 truncate">관리자 {c.admin || '-'} · 멤버 {c.count}명</div>
+              <div className="lf-p12-card-b tight">
+                {allCompanies.length === 0 ? (
+                  <div className="lf-p12-empty" style={{ padding: '24px 16px' }}>
+                    <span className="lf-p12-tile is-lg"><AdminIcon name="building" size={20} /></span>
+                    <b>등록된 회사가 없어요.</b>
                   </div>
-                  <button onClick={() => viewAsCompany(c.id, c.name)}
-                    className="text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 px-3 py-1.5 rounded-lg shrink-0">
-                    이 회사로 보기 →
-                  </button>
-                </div>
-              ))}
+                ) : (
+                  allCompanies.map(c => (
+                    <div className="lf-p12-actrow" key={c.id} style={{ flexWrap: 'wrap' }}>
+                      <div className="lf-p12-act-main">
+                        <div className="lf-p12-act-ttl">{c.name}</div>
+                        <div className="lf-p12-act-sub">관리자 {c.admin || '-'} · 멤버 {c.count}명</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="lf-p12-b is-tonal is-sm"
+                        onClick={() => viewAsCompany(c.id, c.name)}
+                      >
+                        <AdminIcon name="eye" size={14} />
+                        <span>이 회사로 보기</span>
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
-            <p className="text-sm text-gray-500">
-              Company 플랜 가입 회사 목록이에요. 총 <span className="font-bold text-gray-800">{companies.length}</span>개 회사
-            </p>
+
+            <p className="lf-p12-count">Company 플랜 가입 회사 목록이에요. 총 <b>{companies.length}</b>개 회사</p>
             {companies.length === 0 ? (
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center text-gray-400">
-                <p className="text-4xl mb-2">🏢</p><p className="text-sm">등록된 회사가 없어요.</p>
+              <div className="lf-p12-card">
+                <div className="lf-p12-empty">
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="building" size={20} /></span>
+                  <b>등록된 회사가 없어요.</b>
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {companies.map(c => (
-                  <div key={c.company_id} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                    <div className="flex items-start justify-between mb-3">
-                      <div>
-                        <h3 className="font-black text-gray-800 text-base">{c.company_name}</h3>
-                        <p className="text-xs text-gray-400 mt-0.5">ID: {c.company_id}</p>
+              <div className="lf-p12-cogrid">
+                {companies.map(c => {
+                  const teams = Array.from(new Set(c.members.map(m => m.team).filter(Boolean)));
+                  return (
+                    <div className="lf-p12-co-card" key={c.company_id}>
+                      <div className="lf-p12-co-top">
+                        <div className="lf-p12-co-main">
+                          <div className="lf-p12-co-name">{c.company_name}</div>
+                          <div className="lf-p12-co-id">ID: {c.company_id}</div>
+                        </div>
+                        <span className="lf-p12-tag is-purple">Company</span>
                       </div>
-                      <span className="bg-purple-100 text-purple-700 text-xs px-2 py-1 rounded-full font-semibold">Company</span>
-                    </div>
-                    {c.admin && (
-                      <div className="bg-gray-50 rounded-xl p-3 mb-3">
-                        <p className="text-xs text-gray-500 mb-1">관리자</p>
-                        <p className="text-sm font-semibold text-gray-800">{c.admin.name}</p>
-                        <p className="text-xs text-gray-400">{c.admin.email}</p>
+                      {c.admin && (
+                        <div className="lf-p12-who">
+                          <span className="lf-p12-avatar">{(c.admin.name || '?').charAt(0)}</span>
+                          <div className="lf-p12-who-txt">
+                            <b>{c.admin.name}</b>
+                            <span>{c.admin.email}</span>
+                          </div>
+                        </div>
+                      )}
+                      <div className="lf-p12-co-meta">
+                        <span>멤버 <b>{c.members.length}</b>명</span>
+                        <span>최대 <b>{c.admin?.max_members || '-'}</b>명</span>
                       </div>
-                    )}
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-500">멤버 <span className="font-bold text-gray-800">{c.members.length}</span>명</span>
-                      <span className="text-gray-500">최대 <span className="font-bold text-gray-800">{c.admin?.max_members || '-'}</span>명</span>
+                      {teams.length > 0 && (
+                        <div className="lf-p12-chiprow">
+                          {teams.map(t => <span key={t} className="lf-p12-tag is-info">{t}</span>)}
+                        </div>
+                      )}
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      {Array.from(new Set(c.members.map(m => m.team).filter(Boolean))).map(t => (
-                        <span key={t} className="bg-blue-50 text-blue-600 text-xs px-2 py-0.5 rounded-full">{t}</span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -786,131 +892,123 @@ export default function AdminPage() {
 
         {/* ── 탭 4: 통계 ── */}
         {activeTab === 'stats' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {[
-                { label: '전체 가입자', value: stats.total,   color: 'blue',   icon: '👤' },
-                { label: '체험판',       value: stats.trial,   color: 'gray',   icon: '🆓' },
-                { label: 'Pro',          value: stats.pro,     color: 'blue',   icon: '⭐' },
-                { label: 'Company',      value: stats.company, color: 'purple', icon: '🏢' },
-              ].map(card => (
-                <div key={card.label} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span>{card.icon}</span>
-                    <p className="text-xs text-gray-500">{card.label}</p>
+          <div className="lf-p12-sec" style={{ gap: 12 }}>
+            <div className="lf-p12-tiles is-4">
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile is-info"><AdminIcon name="users" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">전체 가입자</div>
+                  <div className="lf-p12-kpi-v">{stats.total}</div>
+                </div>
+              </div>
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile"><AdminIcon name="clock" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">체험판</div>
+                  <div className="lf-p12-kpi-v">{stats.trial}</div>
+                </div>
+              </div>
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile is-ok"><AdminIcon name="shield" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">Pro</div>
+                  <div className="lf-p12-kpi-v is-ok">{stats.pro}</div>
+                </div>
+              </div>
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile is-pur"><AdminIcon name="building" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">Company</div>
+                  <div className="lf-p12-kpi-v is-pur">{stats.company}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="lf-p12-tiles is-2" style={{ gridTemplateColumns: '1fr', gap: 12 }}>
+              <div className="lf-p12-card">
+                <div className="lf-p12-card-h"><h3>가입 경로</h3></div>
+                <div className="lf-p12-card-b">
+                  <div className="lf-p12-barlist">
+                    {bar('앱 가입', stats.fromApp, 'is-info')}
+                    {bar('웹 가입', stats.fromWeb, '')}
                   </div>
-                  <p className={`text-3xl font-black ${
-                    card.color === 'purple' ? 'text-purple-600' :
-                    card.color === 'blue' ? 'text-blue-600' : 'text-gray-600'
-                  }`}>{card.value}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <h3 className="font-bold text-gray-800 mb-4">📱 가입 경로</h3>
-                <div className="space-y-3">
-                  {[
-                    { label: '앱 가입', value: stats.fromApp, color: 'bg-blue-500'   },
-                    { label: '웹 가입', value: stats.fromWeb, color: 'bg-indigo-500' },
-                  ].map(item => (
-                    <div key={item.label}>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-gray-600">{item.label}</span>
-                        <span className="font-bold text-gray-800">{item.value}명</span>
-                      </div>
-                      <div className="w-full bg-gray-100 rounded-full h-2">
-                        <div className={`${item.color} h-2 rounded-full`}
-                          style={{ width: `${stats.total ? (item.value / stats.total) * 100 : 0}%` }} />
-                      </div>
-                    </div>
-                  ))}
                 </div>
               </div>
-
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <h3 className="font-bold text-gray-800 mb-4">💳 플랜 현황</h3>
-                <div className="space-y-3">
-                  {[
-                    { label: '체험판', value: stats.trial,   color: 'bg-gray-400'   },
-                    { label: 'Pro',    value: stats.pro,     color: 'bg-blue-500'   },
-                    { label: 'Company',value: stats.company, color: 'bg-purple-500' },
-                    { label: '만료',   value: stats.expired, color: 'bg-red-400'    },
-                  ].map(item => (
-                    <div key={item.label}>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-gray-600">{item.label}</span>
-                        <span className="font-bold text-gray-800">
-                          {item.value}명 ({stats.total ? Math.round((item.value / stats.total) * 100) : 0}%)
-                        </span>
-                      </div>
-                      <div className="w-full bg-gray-100 rounded-full h-2">
-                        <div className={`${item.color} h-2 rounded-full`}
-                          style={{ width: `${stats.total ? (item.value / stats.total) * 100 : 0}%` }} />
-                      </div>
-                    </div>
-                  ))}
+              <div className="lf-p12-card">
+                <div className="lf-p12-card-h"><h3>플랜 현황</h3></div>
+                <div className="lf-p12-card-b">
+                  <div className="lf-p12-barlist">
+                    {bar('체험판', stats.trial, 'is-warn')}
+                    {bar('Pro', stats.pro, 'is-info')}
+                    {bar('Company', stats.company, 'is-pur')}
+                    {bar('만료', stats.expired, 'is-dng')}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {[
-                { label: '만료된 계정', value: stats.expired,         icon: '⚠️', color: 'text-red-500'    },
-                { label: 'SuperAdmin',  value: stats.superAdmins,      icon: '👑', color: 'text-yellow-600' },
-                { label: '등록 회사',   value: companies.length,        icon: '🏢', color: 'text-purple-600' },
-              ].map(card => (
-                <div key={card.label} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 text-center">
-                  <p className="text-2xl mb-1">{card.icon}</p>
-                  <p className={`text-2xl font-black ${card.color}`}>{card.value}</p>
-                  <p className="text-xs text-gray-500 mt-1">{card.label}</p>
+            <div className="lf-p12-tiles is-3">
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile is-dng"><AdminIcon name="alert" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">만료된 계정</div>
+                  <div className="lf-p12-kpi-v is-dng">{stats.expired}</div>
                 </div>
-              ))}
+              </div>
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile is-warn"><AdminIcon name="crown" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">SuperAdmin</div>
+                  <div className="lf-p12-kpi-v is-warn">{stats.superAdmins}</div>
+                </div>
+              </div>
+              <div className="lf-p12-kpi">
+                <span className="lf-p12-tile is-pur"><AdminIcon name="building" size={18} /></span>
+                <div className="lf-p12-kpi-b">
+                  <div className="lf-p12-kpi-l">등록 회사</div>
+                  <div className="lf-p12-kpi-v is-pur">{companies.length}</div>
+                </div>
+              </div>
             </div>
           </div>
         )}
 
         {/* ── 탭 5: 계정 관리 ── */}
         {activeTab === 'accounts' && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-500">계정 정지, 권한 변경, 강제 탈퇴를 관리해요.</p>
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+          <div className="lf-p12-sec" style={{ gap: 12 }}>
+            <p className="lf-p12-count">계정 정지, 권한 변경, 강제 탈퇴를 관리해요.</p>
+            <div className="lf-p12-card lf-p12-listtable">
+              <div className="lf-p12-tblwrap">
+                <table className="lf-p12-tbl">
                   <thead>
-                    <tr className="bg-gray-50 border-b border-gray-100">
-                      {['이름', '이메일', '역할', '상태', 'SuperAdmin', '관리'].map(h => (
-                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500">{h}</th>
-                      ))}
+                    <tr>
+                      <th>이름</th><th>이메일</th><th>역할</th><th>상태</th><th>SuperAdmin</th><th>관리</th>
                     </tr>
                   </thead>
                   <tbody>
                     {users.map(u => (
-                      <tr key={u.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                        <td className="px-4 py-3 font-semibold text-gray-800">{u.name}</td>
-                        <td className="px-4 py-3 text-gray-500 text-xs">{u.email}</td>
-                        <td className="px-4 py-3">
-                          <span className={`text-xs px-2 py-1 rounded-full ${
-                            u.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'
-                          }`}>
+                      <tr key={u.id}>
+                        <td className="t-name">{u.name}</td>
+                        <td className="lf-p12-small">{u.email}</td>
+                        <td>
+                          <span className={`lf-p12-tag is-${u.role === 'admin' ? 'purple' : 'neutral'}`}>
                             {u.role === 'admin' ? '관리자' : '멤버'}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
-                          <span className={`text-xs px-2 py-1 rounded-full font-semibold ${
-                            u.status === 'suspended' ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'
-                          }`}>
+                        <td>
+                          <span className={`lf-p12-tag is-${u.status === 'suspended' ? 'danger' : 'ok'}`}>
                             {u.status === 'suspended' ? '정지' : '정상'}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
-                          {u.super_admin ? <span className="text-yellow-500 font-bold">👑 Yes</span> : <span className="text-gray-300 text-xs">-</span>}
+                        <td>
+                          {u.super_admin
+                            ? <span className="lf-p12-tag is-warn"><AdminIcon name="crown" size={12} /> Yes</span>
+                            : <span className="lf-p12-muted">-</span>}
                         </td>
-                        <td className="px-4 py-3">
-                          <button onClick={() => setManageUser(u)}
-                            className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">
-                            관리
+                        <td>
+                          <button type="button" className="lf-p12-b is-sec is-sm" onClick={() => setManageUser(u)}>
+                            <AdminIcon name="key" size={14} />
+                            <span>관리</span>
                           </button>
                         </td>
                       </tr>
@@ -918,57 +1016,88 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               </div>
+              <div className="lf-p12-mcards">
+                {users.map(u => (
+                  <div className="lf-p12-mcard" key={u.id}>
+                    <div className="lf-p12-mcard-top">
+                      <span className={`lf-p12-avatar${u.super_admin ? ' is-gold' : ''}`}>
+                        {u.super_admin ? <AdminIcon name="crown" size={14} /> : (u.name || '?').charAt(0)}
+                      </span>
+                      <div className="lf-p12-mcard-main">
+                        <div className="lf-p12-mcard-name">{u.name}</div>
+                        <div className="lf-p12-mcard-sub">{u.email}</div>
+                      </div>
+                      <span className={`lf-p12-tag is-${u.status === 'suspended' ? 'danger' : 'ok'}`}>
+                        {u.status === 'suspended' ? '정지' : '정상'}
+                      </span>
+                    </div>
+                    <div className="lf-p12-mcard-tags">
+                      <span className={`lf-p12-tag is-${u.role === 'admin' ? 'purple' : 'neutral'}`}>
+                        {u.role === 'admin' ? '관리자' : '멤버'}
+                      </span>
+                      {u.super_admin && (
+                        <span className="lf-p12-tag is-warn"><AdminIcon name="crown" size={12} /> SuperAdmin</span>
+                      )}
+                    </div>
+                    <div className="lf-p12-mcard-act">
+                      <button type="button" className="lf-p12-b is-sec is-sm" onClick={() => setManageUser(u)}>
+                        <AdminIcon name="key" size={14} />
+                        <span>계정 관리</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* 목록에 안 나오는 가입 계정 */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 flex-wrap">
-                <div>
-                  <p className="font-bold text-gray-800 text-sm">
-                    목록에 없는 가입 계정 {orphans && <span className="text-red-500">{orphans.length}</span>}
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-h">
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <h3>목록에 없는 가입 계정 <span style={{ color: 'var(--lf-danger-text)' }}>{orphans?.length ?? 0}</span></h3>
+                  <p className="lf-p12-small lf-p12-muted" style={{ fontWeight: 600, marginTop: 2 }}>
+                    로그인 계정은 있는데 회원 정보가 없어 위 목록에 안 나오는 계정이에요. (가입 중단·이전 탈퇴 잔여)
                   </p>
-                  <p className="text-xs text-gray-400">로그인 계정은 있는데 회원 정보가 없어 위 목록에 안 나오는 계정이에요. (가입 중단·이전 탈퇴 잔여)</p>
                 </div>
-                <div className="flex gap-2">
-                  <button onClick={loadOrphans} disabled={orphanLoading}
-                    className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition disabled:opacity-50">
-                    {orphanLoading ? '불러오는 중...' : '새로고침'}
-                  </button>
-                  <button onClick={purgeOrphans} disabled={orphanLoading || !orphans?.length}
-                    className="text-xs bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg font-semibold transition disabled:opacity-40">
-                    전부 정리
-                  </button>
-                </div>
+                <button type="button" className="lf-p12-b is-sec is-sm" onClick={loadOrphans} disabled={orphanLoading}>
+                  <AdminIcon name="refresh" size={14} />
+                  <span>{orphanLoading ? '불러오는 중...' : '새로고침'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="lf-p12-b is-dng is-sm"
+                  onClick={purgeOrphans}
+                  disabled={orphanLoading || !orphans?.length}
+                >
+                  <AdminIcon name="trash" size={14} />
+                  <span>전부 정리</span>
+                </button>
               </div>
               {orphanErr ? (
-                <p className="px-4 py-6 text-sm text-red-500">{orphanErr}</p>
+                <div className="lf-p12-card-b">
+                  <div className="lf-p12-banner is-dng"><span className="lf-p12-banner-b">{orphanErr}</span></div>
+                </div>
               ) : !orphans?.length ? (
-                <p className="px-4 py-6 text-sm text-gray-400 text-center">{orphanLoading ? '불러오는 중...' : '정리할 계정이 없어요.'}</p>
+                <div className="lf-p12-empty" style={{ padding: '24px 16px' }}>
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="check" size={20} /></span>
+                  <b>{orphanLoading ? '불러오는 중...' : '정리할 계정이 없어요.'}</b>
+                </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-gray-50 border-b border-gray-100">
-                        {['이메일', '가입 방식', '가입일', '마지막 로그인', ''].map(h => (
-                          <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {orphans.map(o => (
-                        <tr key={o.id} className="border-b border-gray-50">
-                          <td className="px-4 py-3 text-gray-700 text-xs">{o.email || o.id}</td>
-                          <td className="px-4 py-3 text-gray-500 text-xs">{o.provider}</td>
-                          <td className="px-4 py-3 text-gray-500 text-xs">{formatDate(o.created_at)}</td>
-                          <td className="px-4 py-3 text-gray-500 text-xs">{formatDateTime(o.last_sign_in_at)}</td>
-                          <td className="px-4 py-3">
-                            <button onClick={() => deleteOrphan(o)}
-                              className="text-xs bg-red-100 hover:bg-red-200 text-red-600 px-3 py-1.5 rounded-lg transition">삭제</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="lf-p12-card-b tight">
+                  {orphans.map(o => (
+                    <div className="lf-p12-actrow" key={o.id} style={{ flexWrap: 'wrap' }}>
+                      <div className="lf-p12-act-main">
+                        <div className="lf-p12-act-email">{o.email || o.id}</div>
+                        <div className="lf-p12-act-sub">
+                          {o.provider} · 가입 {formatDate(o.created_at)} · 마지막 로그인 {formatDateTime(o.last_sign_in_at)}
+                        </div>
+                      </div>
+                      <button type="button" className="lf-p12-b is-dng is-sm" onClick={() => deleteOrphan(o)}>
+                        <AdminIcon name="trash" size={13} />
+                        <span>삭제</span>
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -977,76 +1106,115 @@ export default function AdminPage() {
 
         {/* ── 탭 6: Q&A 관리 ── */}
         {activeTab === 'qna' && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-500">
-              전체 기술 Q&A를 관리해요. 총 <span className="font-bold text-gray-800">{qnaList.length}</span>개
-            </p>
+          <div className="lf-p12-sec" style={{ gap: 8 }}>
+            <p className="lf-p12-count">전체 기술 Q&A를 관리해요. 총 <b>{qnaList.length}</b>개</p>
             {qnaList.length === 0 ? (
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center text-gray-400">
-                <p className="text-4xl mb-2">💬</p><p className="text-sm">등록된 Q&A가 없어요.</p>
+              <div className="lf-p12-card">
+                <div className="lf-p12-empty">
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="message" size={20} /></span>
+                  <b>등록된 Q&A가 없어요.</b>
+                </div>
               </div>
             ) : (
-              <div className="space-y-3">
-                {qnaList.map(q => (
-                  <div key={q.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-1">
-                          {q.brand_label && (
-                            <span className="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded-full font-semibold">{q.brand_label}</span>
-                          )}
-                          {q.tag && (
-                            <span className="bg-gray-100 text-gray-600 text-xs px-2 py-0.5 rounded-full">{q.tag}</span>
-                          )}
-                          {!q.is_public && (
-                            <span className="bg-yellow-100 text-yellow-700 text-xs px-2 py-0.5 rounded-full">🔒 비공개</span>
-                          )}
-                        </div>
-                        <h4 className="font-semibold text-gray-800 truncate">{q.title}</h4>
-                        <p className="text-xs text-gray-500 mt-1 line-clamp-1">{q.content}</p>
-                        <div className="flex gap-3 mt-2 text-xs text-gray-400">
-                          <span>✍️ {q.author_name}</span>
-                          {q.company_name && <span>🏢 {q.company_name}</span>}
-                          <span>💬 답변 {q.answer_count || 0}개</span>
-                          <span>📅 {formatDateTime(q.created_at)}</span>
-                        </div>
+              qnaList.map(q => {
+                const brandId = (q as any).brand as string | undefined;
+                const modelName = (q as any).model_name as string | undefined;
+                return (
+                  <div className="lf-p12-qa-card" key={q.id} style={{ alignItems: 'flex-start' }}>
+                    <div className="lf-p12-qa-main">
+                      <div className="lf-p12-qa-badges">
+                        {q.brand_label && (
+                          <span className="lf-p12-tag is-info">
+                            {brandId && <BrandRing brand={brandId} size={12} />}
+                            {q.brand_label}{modelName ? ` · ${modelName}` : ''}
+                          </span>
+                        )}
+                        {q.tag && (
+                          <span className={`lf-p12-tag is-${ADMIN_TAG_TONE[q.tag] || 'neutral'}`}>{q.tag}</span>
+                        )}
+                        {!q.is_public && (
+                          <span className="lf-p12-tag is-danger"><AdminIcon name="lock" size={12} /> 비공개</span>
+                        )}
                       </div>
-                      <button onClick={() => handleDeleteQna(q.id)}
-                        className="text-xs text-red-400 hover:text-red-600 transition flex-shrink-0 border border-red-200 hover:border-red-400 px-2 py-1 rounded-lg">
-                        삭제
-                      </button>
+                      <div className="lf-p12-qa-title">{q.title}</div>
+                      <div className="lf-p12-qa-snip">{q.content}</div>
+                      <div className="lf-p12-qa-meta">
+                        <span><AdminIcon name="pen" size={12} /> {q.author_name}</span>
+                        {q.company_name && <span><AdminIcon name="building" size={12} /> {q.company_name}</span>}
+                        <span><AdminIcon name="message" size={12} /> 답변 {q.answer_count || 0}개</span>
+                        <span><AdminIcon name="calendar" size={12} /> {formatDateTime(q.created_at)}</span>
+                      </div>
                     </div>
+                    <button type="button" className="lf-p12-b is-dng is-sm" onClick={() => handleDeleteQna(q.id)}>
+                      <AdminIcon name="trash" size={13} />
+                      <span>삭제</span>
+                    </button>
                   </div>
-                ))}
-              </div>
+                );
+              })
             )}
           </div>
         )}
 
         {/* ── 탭 7: 시스템 점검 ── */}
         {activeTab === 'health' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <p className="text-sm text-gray-500 flex-1">데이터 상태를 한 번에 점검해요. 빨간색은 숫자가 틀어지는 원인이니 정리하는 게 좋아요.</p>
-              <button onClick={loadHealth} disabled={healthLoading} className="text-sm bg-gray-900 text-white px-4 py-2 rounded-xl font-semibold disabled:opacity-50">
-                {healthLoading ? '점검 중...' : '다시 점검'}
+          <div className="lf-p12-sec" style={{ gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <p className="lf-p12-count" style={{ flex: '1 1 200px' }}>
+                데이터 상태를 한 번에 점검해요. 빨간색은 숫자가 틀어지는 원인이니 정리하는 게 좋아요.
+              </p>
+              <button type="button" className="lf-p12-b is-pri is-sm" onClick={loadHealth} disabled={healthLoading}>
+                <AdminIcon name="refresh" size={15} />
+                <span>{healthLoading ? '점검 중...' : '다시 점검'}</span>
               </button>
             </div>
             {!health ? (
-              <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center text-gray-400 text-sm">{healthLoading ? '점검 중...' : '다시 점검을 눌러주세요'}</div>
+              <div className="lf-p12-card">
+                <div className="lf-p12-empty">
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="pulse" size={20} /></span>
+                  <b>{healthLoading ? '점검 중...' : '다시 점검을 눌러주세요'}</b>
+                </div>
+              </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {health.map((h) => (
-                  <div key={h.label} className={`bg-white rounded-2xl border p-4 ${h.level === 'bad' ? 'border-red-200' : h.level === 'warn' ? 'border-amber-200' : 'border-gray-100'}`}>
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${h.level === 'bad' ? 'bg-red-500' : h.level === 'warn' ? 'bg-amber-500' : 'bg-green-500'}`} />
-                      <span className="text-sm font-semibold text-gray-700">{h.label}</span>
+              <div className="lf-p12-hgrid">
+                {health.map(h => (
+                  <div
+                    key={h.label}
+                    className={`lf-p12-hcard${h.level === 'bad' ? ' is-bad' : h.level === 'warn' ? ' is-warn' : ''}`}
+                  >
+                    <div className="lf-p12-hcard-top">
+                      <span className={`lf-p12-tile is-sm ${h.level === 'bad' ? 'is-dng' : h.level === 'warn' ? 'is-warn' : 'is-ok'}`}>
+                        <AdminIcon name={h.level === 'ok' ? 'check' : 'alert'} size={16} />
+                      </span>
+                      {h.label}
                     </div>
-                    <div className={`text-2xl font-black mt-1 ${h.level === 'bad' ? 'text-red-600' : h.level === 'warn' ? 'text-amber-600' : 'text-gray-900'}`}>{typeof h.value === 'number' ? h.value.toLocaleString() : h.value}</div>
-                    <div className="text-xs text-gray-400 mt-1">{h.hint}</div>
+                    <div
+                      className="lf-p12-hval"
+                      style={{
+                        color: h.level === 'bad'
+                          ? 'var(--lf-danger-text)'
+                          : h.level === 'warn'
+                            ? 'var(--lf-warn-text)'
+                            : 'var(--lf-text)',
+                      }}
+                    >
+                      {typeof h.value === 'number' ? h.value.toLocaleString() : h.value}
+                    </div>
+                    <div className="lf-p12-hint-t">{h.hint}</div>
                     {h.sql && typeof h.value === 'number' && h.value > 0 && (
-                      <button onClick={() => { navigator.clipboard?.writeText(h.sql!); toast.success('정리 SQL을 복사했어요. Supabase SQL Editor에 붙여넣어 실행하세요.'); }}
-                        className="mt-2 text-xs font-semibold text-blue-600">정리 SQL 복사</button>
+                      <div style={{ marginTop: 6 }}>
+                        <button
+                          type="button"
+                          className="lf-p12-b is-tonal is-sm"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(h.sql!);
+                            toast.success('정리 SQL을 복사했어요. Supabase SQL Editor에 붙여넣어 실행하세요.');
+                          }}
+                        >
+                          <AdminIcon name="copy" size={14} />
+                          <span>정리 SQL 복사</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -1057,158 +1225,261 @@ export default function AdminPage() {
 
         {/* ── 탭 8: 최근 활동 ── */}
         {activeTab === 'activity' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <p className="text-sm text-gray-500 flex-1">전체 회사의 최근 고장·견적·휴가·가입 활동이에요.</p>
-              <button onClick={loadActivity} disabled={activityLoading} className="text-sm bg-gray-900 text-white px-4 py-2 rounded-xl font-semibold disabled:opacity-50">
-                {activityLoading ? '불러오는 중...' : '새로고침'}
+          <div className="lf-p12-sec" style={{ gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <p className="lf-p12-count" style={{ flex: '1 1 200px' }}>
+                전체 회사의 최근 고장·견적·휴가·가입 활동이에요.
+              </p>
+              <button type="button" className="lf-p12-b is-pri is-sm" onClick={loadActivity} disabled={activityLoading}>
+                <AdminIcon name="refresh" size={15} />
+                <span>{activityLoading ? '불러오는 중...' : '새로고침'}</span>
               </button>
             </div>
-            <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-              {!activity || activity.length === 0 ? (
-                <div className="p-12 text-center text-gray-400 text-sm">{activityLoading ? '불러오는 중...' : '활동이 없어요'}</div>
-              ) : activity.map((a, i) => (
-                <div key={i} className="flex items-center gap-3 px-4 py-3 border-b border-gray-50 last:border-0 text-sm">
-                  <span className={`text-xs font-bold px-2 py-0.5 rounded-md shrink-0 ${
-                    a.kind === '고장' ? 'bg-red-50 text-red-600' : a.kind === '견적' ? 'bg-blue-50 text-blue-600' : a.kind === '휴가' ? 'bg-green-50 text-green-600' : 'bg-purple-50 text-purple-600'}`}>{a.kind}</span>
-                  <span className="text-gray-400 text-xs shrink-0 w-28 truncate">{a.company}</span>
-                  <span className="flex-1 min-w-0 truncate text-gray-700">{a.text}</span>
-                  <span className="text-xs text-gray-400 shrink-0">{formatDateTime(a.at)}</span>
-                </div>
-              ))}
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-b tight">
+                {!activity || activity.length === 0 ? (
+                  <div className="lf-p12-empty">
+                    <span className="lf-p12-tile is-lg"><AdminIcon name="clock" size={20} /></span>
+                    <b>{activityLoading ? '불러오는 중...' : '활동이 없어요'}</b>
+                  </div>
+                ) : (
+                  activity.map((a, i) => (
+                    <div className="lf-p12-actrow" key={i}>
+                      <span className={`lf-p12-tag is-${a.kind === '고장' ? 'danger' : a.kind === '견적' ? 'info' : a.kind === '휴가' ? 'ok' : 'purple'}`}>
+                        {a.kind}
+                      </span>
+                      <span className="lf-p12-act-co">{a.company}</span>
+                      <span className="lf-p12-act-tx">{a.text}</span>
+                      <span className="lf-p12-act-dt">{formatDateTime(a.at)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         )}
 
         {/* ── 탭 9: 공지사항 ── */}
         {activeTab === 'notice' && (
-          <div className="space-y-4">
+          <div className="lf-p12-sec" style={{ gap: 10 }}>
             {noticeErr && (
-              <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl p-4 text-sm">
-                공지 테이블이 아직 없어요. Supabase SQL Editor에서 안내된 <b>announcements</b> 테이블 생성 SQL을 실행해 주세요.
-                <div className="text-xs mt-1 opacity-70">{noticeErr}</div>
+              <div className="lf-p12-banner is-warn">
+                <span className="lf-p12-banner-b">
+                  공지 테이블이 아직 없어요. Supabase SQL Editor에서 안내된 <b>announcements</b> 테이블 생성 SQL을 실행해 주세요.
+                  <span style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>{noticeErr}</span>
+                </span>
               </div>
             )}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
-              <b className="text-sm text-gray-800">새 공지</b>
-              <input value={nForm.title} onChange={(e) => setNForm({ ...nForm, title: e.target.value })} placeholder="제목 (예: 10월 10일 02:00~04:00 서버 점검)"
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
-              <input value={nForm.body} onChange={(e) => setNForm({ ...nForm, body: e.target.value })} placeholder="내용 (선택) — 한 줄로 표시돼요"
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                <select value={nForm.level} onChange={(e) => setNForm({ ...nForm, level: e.target.value })} className="border border-gray-200 rounded-xl px-3 py-2 text-sm">
-                  <option value="info">📢 일반 (파랑)</option>
-                  <option value="warn">⚠️ 점검·주의 (주황)</option>
-                  <option value="urgent">🚨 긴급 (빨강)</option>
-                </select>
-                <select value={nForm.target} onChange={(e) => setNForm({ ...nForm, target: e.target.value })} className="border border-gray-200 rounded-xl px-3 py-2 text-sm">
-                  <option value="">모든 회사</option>
-                  {allCompanies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                <label className="text-xs text-gray-500">시작 (비우면 지금)
-                  <input type="datetime-local" value={nForm.starts_at} onChange={(e) => setNForm({ ...nForm, starts_at: e.target.value })} className="w-full border border-gray-200 rounded-xl px-2 py-1.5 text-sm mt-0.5" />
-                </label>
-                <label className="text-xs text-gray-500">종료 (비우면 계속)
-                  <input type="datetime-local" value={nForm.ends_at} onChange={(e) => setNForm({ ...nForm, ends_at: e.target.value })} className="w-full border border-gray-200 rounded-xl px-2 py-1.5 text-sm mt-0.5" />
-                </label>
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-h">
+                <span className="lf-p12-tile is-sm"><AdminIcon name="megaphone" size={15} /></span>
+                <h3>새 공지</h3>
               </div>
-              <button onClick={saveNotice} disabled={nSaving} className="bg-gray-900 text-white text-sm font-semibold px-5 py-2 rounded-xl disabled:opacity-50">
-                {nSaving ? '등록 중...' : '공지 등록'}
-              </button>
+              <div className="lf-p12-card-b lf-p12-noticeform">
+                <div className="lf-p12-fld">
+                  <label className="lf-p12-flabel" htmlFor="nTitle">제목</label>
+                  <input
+                    id="nTitle"
+                    className="lf-p12-inp"
+                    type="text"
+                    value={nForm.title}
+                    onChange={e => setNForm({ ...nForm, title: e.target.value })}
+                    placeholder="예: 10월 10일 02:00~04:00 서버 점검"
+                  />
+                </div>
+                <div className="lf-p12-fld">
+                  <label className="lf-p12-flabel" htmlFor="nBody">내용 (선택)</label>
+                  <input
+                    id="nBody"
+                    className="lf-p12-inp"
+                    type="text"
+                    value={nForm.body}
+                    onChange={e => setNForm({ ...nForm, body: e.target.value })}
+                    placeholder="한 줄로 표시돼요"
+                  />
+                </div>
+                <div className="lf-p12-nf-row">
+                  <div className="lf-p12-fld">
+                    <label className="lf-p12-flabel" htmlFor="nLevel">유형</label>
+                    <select id="nLevel" className="lf-p12-sel" value={nForm.level} onChange={e => setNForm({ ...nForm, level: e.target.value })}>
+                      <option value="info">일반 (파랑)</option>
+                      <option value="warn">점검·주의 (주황)</option>
+                      <option value="urgent">긴급 (빨강)</option>
+                    </select>
+                  </div>
+                  <div className="lf-p12-fld">
+                    <label className="lf-p12-flabel" htmlFor="nTarget">대상</label>
+                    <select id="nTarget" className="lf-p12-sel" value={nForm.target} onChange={e => setNForm({ ...nForm, target: e.target.value })}>
+                      <option value="">모든 회사</option>
+                      {allCompanies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="lf-p12-fld">
+                    <label className="lf-p12-flabel" htmlFor="nStart">시작</label>
+                    <input
+                      id="nStart"
+                      className="lf-p12-inp"
+                      type="datetime-local"
+                      value={nForm.starts_at}
+                      onChange={e => setNForm({ ...nForm, starts_at: e.target.value })}
+                    />
+                  </div>
+                  <div className="lf-p12-fld">
+                    <label className="lf-p12-flabel" htmlFor="nEnd">종료</label>
+                    <input
+                      id="nEnd"
+                      className="lf-p12-inp"
+                      type="datetime-local"
+                      value={nForm.ends_at}
+                      onChange={e => setNForm({ ...nForm, ends_at: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <button type="button" className="lf-p12-b is-pri" onClick={saveNotice} disabled={nSaving}>
+                    <AdminIcon name="megaphone" size={16} />
+                    <span>{nSaving ? '등록 중...' : '공지 등록'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              {(notices || []).length === 0 ? (
-                <div className="p-10 text-center text-gray-400 text-sm">등록된 공지가 없어요</div>
-              ) : (notices || []).map((n) => {
-                const ended = n.ends_at && new Date(n.ends_at) < new Date();
-                const target = n.target_company_id ? (allCompanies.find((c) => c.id === n.target_company_id)?.name || n.target_company_id) : '모든 회사';
-                return (
-                  <div key={n.id} className={`flex items-center gap-3 px-4 py-3 border-b border-gray-50 last:border-0 text-sm ${!n.active || ended ? 'opacity-50' : ''}`}>
-                    <span>{n.level === 'urgent' ? '🚨' : n.level === 'warn' ? '⚠️' : '📢'}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-gray-800 truncate">{n.title}</div>
-                      <div className="text-xs text-gray-400 truncate">
-                        {target} · {formatDateTime(n.starts_at)} ~ {n.ends_at ? formatDateTime(n.ends_at) : '계속'}{ended ? ' · 종료됨' : ''}
-                      </div>
-                    </div>
-                    <button onClick={() => toggleNotice(n)} className={`text-xs font-bold px-2.5 py-1 rounded-lg ${n.active ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                      {n.active ? '표시 중' : '숨김'}
-                    </button>
-                    <button onClick={() => deleteNotice(n)} className="text-xs text-red-400 hover:text-red-600">삭제</button>
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-b tight">
+                {(notices || []).length === 0 ? (
+                  <div className="lf-p12-empty">
+                    <span className="lf-p12-tile is-lg"><AdminIcon name="megaphone" size={20} /></span>
+                    <b>등록된 공지가 없어요.</b>
                   </div>
-                );
-              })}
+                ) : (
+                  (notices || []).map((n: any) => {
+                    const ended = n.ends_at && new Date(n.ends_at) < new Date();
+                    const target = n.target_company_id
+                      ? (allCompanies.find(c => c.id === n.target_company_id)?.name || n.target_company_id)
+                      : '모든 회사';
+                    return (
+                      <div
+                        key={n.id}
+                        className="lf-p12-actrow"
+                        style={{ flexWrap: 'wrap', opacity: !n.active || ended ? 0.6 : undefined }}
+                      >
+                        <span className={`lf-p12-tile is-sm ${n.level === 'urgent' ? 'is-dng' : n.level === 'warn' ? 'is-warn' : 'is-info'}`}>
+                          <AdminIcon name={n.level === 'info' ? 'megaphone' : 'alert'} size={15} />
+                        </span>
+                        <div className="lf-p12-act-main">
+                          <div className="lf-p12-act-ttl">{n.title}</div>
+                          <div className="lf-p12-act-sub">
+                            {target} · {formatDateTime(n.starts_at)} ~ {n.ends_at ? formatDateTime(n.ends_at) : '계속'}{ended ? ' · 종료됨' : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`lf-p12-b is-sm ${n.active ? 'is-oksolid' : 'is-sec'}`}
+                          onClick={() => toggleNotice(n)}
+                        >
+                          {n.active ? '표시 중' : '숨김'}
+                        </button>
+                        <button type="button" className="lf-p12-b is-dng is-sm" onClick={() => deleteNotice(n)}>
+                          <AdminIcon name="trash" size={13} />
+                          <span>삭제</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
         )}
-
       </main>
 
       {/* ── 구독 수정 모달 ── */}
       {editUser && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-gray-800">💳 구독 수정</h3>
-              <button onClick={() => setEditUser(null)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+        <div className="lf-p12-mov" role="presentation" onClick={closeSubModal}>
+          <div className="lf-p12-mdl" role="dialog" aria-modal="true" aria-label="구독 수정" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile is-info"><AdminIcon name="card" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">구독 수정</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeSubModal}>
+                <AdminIcon name="x" size={20} />
+              </button>
             </div>
-            <div className="bg-gray-50 rounded-xl p-3 text-sm">
-              <p className="font-semibold text-gray-800">{editUser.name}</p>
-              <p className="text-gray-500 text-xs">{editUser.email}</p>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">플랜</label>
-              <div className="grid grid-cols-2 gap-2">
-                {PLAN_OPTIONS.map(p => (
-                  <button key={p} onClick={() => setEditPlan(p)}
-                    className={`py-2 rounded-xl text-sm font-semibold border-2 transition-all ${
-                      editPlan === p ? 'border-blue-500 bg-blue-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-300'
-                    }`}>
-                    {PLAN_LABELS[p]?.label || p}
-                  </button>
-                ))}
+            <div className="lf-p12-mdl-b">
+              <div className="lf-p12-who">
+                <span className={`lf-p12-avatar${editUser.super_admin ? ' is-gold' : ''}`}>
+                  {editUser.super_admin ? <AdminIcon name="crown" size={14} /> : (editUser.name || '?').charAt(0)}
+                </span>
+                <div className="lf-p12-who-txt">
+                  <b>{editUser.name}</b>
+                  <span>{editUser.email}</span>
+                </div>
               </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">구독 상태</label>
-              <div className="flex gap-2">
-                {['active', 'expired', 'cancelled'].map(s => (
-                  <button key={s} onClick={() => setEditStatus(s)}
-                    className={`flex-1 py-2 rounded-xl text-sm font-semibold border-2 transition-all ${
-                      editStatus === s ? 'border-blue-500 bg-blue-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-300'
-                    }`}>
-                    {s === 'active' ? '활성' : s === 'expired' ? '만료' : '취소'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">만료일</label>
-              <input type="date" value={editEndDate} onChange={e => setEditEndDate(e.target.value)}
-                className="w-full border border-gray-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
-            </div>
-            {editPlan === 'company' && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">최대 인원</label>
-                <div className="grid grid-cols-4 gap-2">
-                  {[5, 10, 15, 20, 30, 50, 100].map(n => (
-                    <button key={n} onClick={() => setEditMaxMembers(n)}
-                      className={`py-2 rounded-xl text-sm font-semibold border-2 transition-all ${
-                        editMaxMembers === n ? 'border-blue-500 bg-blue-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-300'
-                      }`}>
-                      {n}명
+              <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">플랜</span>
+                <div className="lf-p12-optgrid c2">
+                  {PLAN_OPTIONS.map(p => (
+                    <button
+                      key={p}
+                      type="button"
+                      className="lf-p12-opt"
+                      aria-pressed={editPlan === p}
+                      onClick={() => setEditPlan(p)}
+                    >
+                      {PLAN_META[p]?.label || p}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
-            <div className="flex gap-3 pt-2">
-              <button onClick={() => setEditUser(null)}
-                className="flex-1 border border-gray-300 text-gray-600 py-3 rounded-xl font-semibold hover:bg-gray-50 transition">취소</button>
-              <button onClick={saveSubscription} disabled={editLoading}
-                className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition disabled:opacity-50">
-                {editLoading ? '저장 중...' : '저장'}
+              <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">구독 상태</span>
+                <div className="lf-p12-optgrid c3">
+                  {['active', 'expired', 'cancelled'].map(s => (
+                    <button
+                      key={s}
+                      type="button"
+                      className="lf-p12-opt"
+                      aria-pressed={editStatus === s}
+                      onClick={() => setEditStatus(s)}
+                    >
+                      {s === 'active' ? '활성' : s === 'expired' ? '만료' : '취소'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="mfEnd">만료일</label>
+                <input
+                  id="mfEnd"
+                  className="lf-p12-inp"
+                  type="date"
+                  value={editEndDate}
+                  onChange={e => setEditEndDate(e.target.value)}
+                />
+              </div>
+              {editPlan === 'company' && (
+                <div className="lf-p12-fld">
+                  <span className="lf-p12-flabel">최대 인원</span>
+                  <div className="lf-p12-optgrid c4">
+                    {[5, 10, 15, 20, 30, 50, 100].map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        className="lf-p12-opt"
+                        aria-pressed={editMaxMembers === n}
+                        onClick={() => setEditMaxMembers(n)}
+                      >
+                        {n}명
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={closeSubModal}>취소</button>
+              <button type="button" className="lf-p12-b is-pri" onClick={saveSubscription} disabled={editLoading}>
+                <AdminIcon name="check" size={16} />
+                <span>{editLoading ? '저장 중...' : '저장'}</span>
               </button>
             </div>
           </div>
@@ -1217,52 +1488,71 @@ export default function AdminPage() {
 
       {/* ── 계정 관리 모달 ── */}
       {manageUser && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-gray-800">🔧 계정 관리</h3>
-              <button onClick={() => setManageUser(null)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+        <div className="lf-p12-mov" role="presentation" onClick={closeAccountModal}>
+          <div className="lf-p12-mdl is-sm" role="dialog" aria-modal="true" aria-label="계정 관리" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile is-info"><AdminIcon name="key" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">계정 관리</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeAccountModal}>
+                <AdminIcon name="x" size={20} />
+              </button>
             </div>
-            <div className="bg-gray-50 rounded-xl p-3">
-              <p className="font-semibold text-gray-800">{manageUser.name}</p>
-              <p className="text-gray-500 text-xs">{manageUser.email}</p>
-              <p className="text-gray-400 text-xs mt-1">
-                {PLAN_LABELS[manageUser.subscription_plan || 'trial']?.label} · {manageUser.role === 'admin' ? '관리자' : '멤버'}
+            <div className="lf-p12-mdl-b">
+              <div className="lf-p12-who">
+                <span className={`lf-p12-avatar${manageUser.super_admin ? ' is-gold' : ''}`}>
+                  {manageUser.super_admin ? <AdminIcon name="crown" size={14} /> : (manageUser.name || '?').charAt(0)}
+                </span>
+                <div className="lf-p12-who-txt">
+                  <b>{manageUser.name}</b>
+                  <span>{manageUser.email}</span>
+                </div>
+              </div>
+              <p className="lf-p12-small lf-p12-muted" style={{ fontWeight: 600 }}>
+                {(PLAN_META[manageUser.subscription_plan || 'trial'] || PLAN_META.trial).label} · {manageUser.role === 'admin' ? '관리자' : '멤버'}
               </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  type="button"
+                  className={`lf-p12-b ${manageUser.status === 'suspended' ? 'is-tonal' : 'is-dng'}`}
+                  style={{ width: '100%' }}
+                  onClick={() => handleToggleStatus(manageUser)}
+                  disabled={manageLoading}
+                >
+                  <AdminIcon name={manageUser.status === 'suspended' ? 'check' : 'clock'} size={16} />
+                  <span>{manageUser.status === 'suspended' ? '계정 복구' : '계정 정지'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`lf-p12-b ${manageUser.super_admin ? 'is-tonal' : 'is-sec'}`}
+                  style={{ width: '100%' }}
+                  onClick={() => handleToggleSuperAdmin(manageUser)}
+                  disabled={manageLoading}
+                >
+                  <AdminIcon name="crown" size={16} />
+                  <span>{manageUser.super_admin ? 'SuperAdmin 해제' : 'SuperAdmin 부여'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="lf-p12-b is-dng"
+                  style={{ width: '100%' }}
+                  onClick={() => handleDeleteUser(manageUser)}
+                  disabled={manageLoading}
+                >
+                  <AdminIcon name="trash" size={16} />
+                  <span>강제 탈퇴</span>
+                </button>
+              </div>
             </div>
-            <div className="space-y-2">
-              <button onClick={() => handleToggleStatus(manageUser)} disabled={manageLoading}
-                className={`w-full py-3 rounded-xl font-semibold text-sm transition ${
-                  manageUser.status === 'suspended'
-                    ? 'bg-green-100 text-green-700 hover:bg-green-200'
-                    : 'bg-orange-100 text-orange-700 hover:bg-orange-200'
-                }`}>
-                {manageUser.status === 'suspended' ? '✅ 계정 복구' : '⏸️ 계정 정지'}
-              </button>
-              <button onClick={() => handleToggleSuperAdmin(manageUser)} disabled={manageLoading}
-                className={`w-full py-3 rounded-xl font-semibold text-sm transition ${
-                  manageUser.super_admin
-                    ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}>
-                {manageUser.super_admin ? '👑 SuperAdmin 해제' : '👑 SuperAdmin 부여'}
-              </button>
-              <button onClick={() => handleDeleteUser(manageUser)} disabled={manageLoading}
-                className="w-full py-3 rounded-xl font-semibold text-sm bg-red-100 text-red-600 hover:bg-red-200 transition">
-                🗑️ 강제 탈퇴
-              </button>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={closeAccountModal}>닫기</button>
             </div>
-            <button onClick={() => setManageUser(null)}
-              className="w-full border border-gray-200 text-gray-600 py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-50 transition">
-              닫기
-            </button>
           </div>
         </div>
       )}
-
-      <TabBar active="admin" />
     </div>
+
+    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
+    <TabBar active="admin" />
+    </>
   );
 }
-
-

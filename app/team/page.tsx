@@ -4,8 +4,12 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { fetchUserProfile } from '@/lib/account';
-import PageTitleLogo from '@/components/PageTitleLogo';
+import TabBar from '@/components/TabBar';
 import { useToast, useConfirm, usePrompt } from '@/components/ui/UiFeedbackProvider';
+import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import AdminIcon from '@/components/ui/AdminIcon';
+import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
 interface UserInfo {
   uid: string;
@@ -88,6 +92,31 @@ export default function TeamPage() {
   const [renameLoading, setRenameLoading]     = useState(false);
   const [renameError, setRenameError]         = useState('');
   const [deleteLoading, setDeleteLoading]     = useState(false);
+
+  // ── 모달 닫기 · 배경 스크롤 잠금 · 뒤로가기 · Esc ──
+  const closeCreateModal = () => setShowCreateModal(false);
+  const closeInviteModal = () => { setShowInviteModal(false); setInviteTeam(null); };
+  const closeRenameModal = () => { setShowRenameModal(false); setRenameTeam(null); };
+  const anyModal = showCreateModal || showInviteModal || showRenameModal || !!selectedMember;
+  const closeAnyModal = () => {
+    setShowCreateModal(false);
+    setShowInviteModal(false);
+    setShowRenameModal(false);
+    setSelectedMember(null);
+  };
+  useBodyScrollLock(anyModal);
+  useBackClose(anyModal, closeAnyModal);
+  useEffect(() => {
+    if (!anyModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // 위에 확인/복사 시트(P1-1 공통)가 떠 있으면 그쪽 Esc 처리를 따른다
+      if (document.querySelector('.lf-fb-ov')) return;
+      closeAnyModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [anyModal]);
 
   // ── 인증 ──
   useEffect(() => {
@@ -304,6 +333,7 @@ export default function TeamPage() {
       body: count > 0
         ? `소속된 멤버 ${count}명은 팀 미배정 상태로 전환되고, 배정된 현장도 함께 미배정 처리돼요.`
         : '소속된 멤버와 배정된 현장이 없어요.',
+      details: [{ label: '팀', value: team.name }, { label: '팀원', value: `${count}명` }],
       confirmLabel: '삭제',
       danger: true,
     });
@@ -442,7 +472,7 @@ export default function TeamPage() {
   const copyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      toast.success('코드가 복사됐어요! 📋');
+      toast.success(`초대코드를 복사했어요: ${code}`);
     } catch {
       const v = await prompt({
         title: '아래 초대코드를 복사하세요',
@@ -453,7 +483,7 @@ export default function TeamPage() {
         confirmLabel: '복사',
       });
       if (v !== null) {
-        try { await navigator.clipboard.writeText(v); toast.success('코드가 복사됐어요! 📋'); } catch { /* 직접 복사 안내 */ }
+        try { await navigator.clipboard.writeText(v); toast.success(`초대코드를 복사했어요: ${v}`); } catch { /* 직접 복사 안내 */ }
       }
     }
   };
@@ -464,7 +494,7 @@ export default function TeamPage() {
 
     try {
       await navigator.clipboard.writeText(link);
-      toast.success('초대 링크가 복사됐어요! 🔗\n카카오톡, 문자 등에 붙여넣기 하세요.');
+      toast.success('초대 링크가 복사됐어요. 카카오톡, 문자 등에 붙여넣기 하세요.');
     } catch {
       const v = await prompt({
         title: '아래 링크를 복사하세요',
@@ -474,46 +504,49 @@ export default function TeamPage() {
         confirmLabel: '복사',
       });
       if (v !== null) {
-        try { await navigator.clipboard.writeText(v); toast.success('초대 링크가 복사됐어요! 🔗\n카카오톡, 문자 등에 붙여넣기 하세요.'); } catch { /* 직접 복사 안내 */ }
+        try { await navigator.clipboard.writeText(v); toast.success('초대 링크가 복사됐어요. 카카오톡, 문자 등에 붙여넣기 하세요.'); } catch { /* 직접 복사 안내 */ }
       }
     }
   };
 
-  // ── 문자 공유 ──
-  const shareViaSms = (code: string, teamName: string) => {
+  // ── 문자 공유 (시안: 문자 문구를 PromptSheet 로 보여 주고 복사) ──
+  const shareViaSms = async (code: string, teamName: string) => {
     const link = `${window.location.origin}/signup?code=${code}`;
-
     const text = `[LiftField] ${userInfo?.companyDisplayName || '회사'} · ${teamName} 팀 초대\n\n아래 링크로 접속해 팀에 합류하세요!\n${link}`;
-    window.open(`sms:?body=${encodeURIComponent(text)}`);
+
+    const v = await prompt({
+      title: '문자로 보낼 초대 문구',
+      label: '문자 내용',
+      defaultValue: text,
+      readOnly: true,
+      confirmLabel: '복사',
+      selectOnOpen: true,
+    });
+    if (v !== null) {
+      try { await navigator.clipboard.writeText(v); toast.success('문자 문구를 복사했어요.'); } catch { /* 직접 복사 안내 */ }
+    }
   };
 
-  // ── 공유 API ──
+  // ── 공유 (시안: 초대 링크를 PromptSheet 로 보여 주고 복사) ──
   const shareLink = async (code: string) => {
     const link = `${window.location.origin}/signup?code=${code}`;
 
-    if (navigator.share) {
-      try { await navigator.share({ title: 'LiftField 팀 초대', url: link }); return; }
-      catch { return; }
-    }
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success('링크 복사 완료!\n카카오톡에 붙여넣기 하세요.');
-    } catch {
-      const v = await prompt({
-        title: '아래 링크를 복사하세요',
-        label: '초대 링크',
-        defaultValue: link,
-        readOnly: true,
-        confirmLabel: '복사',
-      });
-      if (v !== null) {
-        try { await navigator.clipboard.writeText(v); toast.success('링크 복사 완료!\n카카오톡에 붙여넣기 하세요.'); } catch { /* 직접 복사 안내 */ }
-      }
+    const v = await prompt({
+      title: '공유할 초대 링크',
+      label: '초대 링크',
+      defaultValue: link,
+      readOnly: true,
+      confirmLabel: '복사',
+      selectOnOpen: true,
+    });
+    if (v !== null) {
+      try { await navigator.clipboard.writeText(v); toast.success('초대 링크가 복사됐어요.'); } catch { /* 직접 복사 안내 */ }
     }
   };
 
   // ── 멤버 팀 변경 (본인 포함, '' 값으로 미배정 처리 가능) ──
   const handleChangeTeam = async (uid: string, newTeam: string) => {
+    const target = members.find(m => m.uid === uid);
     const { error } = await supabase
       .from('users')
       .update({ team: newTeam })
@@ -522,558 +555,523 @@ export default function TeamPage() {
     if (error) { toast.error(error.message); return; }
     setMembers(prev => prev.map(m => m.uid === uid ? { ...m, team: newTeam } : m));
     setSelectedMember(prev => prev ? { ...prev, team: newTeam } : null);
+    toast.success(`${target?.name || '멤버'} 님의 팀을 ${newTeam || '미배정'}(으)로 변경했어요.`);
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <div className="lf-p12 lf-p12-page">
+        <div className="lf-p12-loading">
+          <span className="lf-p12-spin" aria-hidden="true" />
+          <p>로딩 중...</p>
+        </div>
       </div>
     );
   }
 
+  const maxMembers        = userInfo?.maxMembers || 0;
   const teamMembers       = selectedTeam ? members.filter(m => m.team === selectedTeam.name) : [];
   const unassignedMembers = members.filter(m => !m.team);
+  const activeInvCount    = Object.keys(invitations).length;
+  const remainingMembers  = Math.max(0, maxMembers - members.length);
+  const origin            = typeof window !== 'undefined' ? window.location.origin : '';
+  const logout = () => { supabase.auth.signOut().then(() => router.push('/login')); };
+  const openCreateModal = () => { setNewTeamName(''); setCreateError(''); setShowCreateModal(true); };
+  const openInviteModal = (team: TeamItem) => {
+    const currentMax = invitations[team.name]?.maxMembers || 5;
+    setInviteMaxMembers(currentMax);
+    setInviteTeam(team);
+    setShowInviteModal(true);
+  };
+  const openRenameModal = (team: TeamItem) => {
+    setRenameTeam(team);
+    setRenameValue(team.name);
+    setRenameError('');
+    setShowRenameModal(true);
+  };
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <>
+    <div className="lf-p12 lf-p12-page">
+      <AdminPageHeader
+        eyebrow={`팀 관리${userInfo?.companyDisplayName ? ` · ${userInfo.companyDisplayName}` : ''}`}
+        title="팀 관리"
+        backLabel="홈"
+        backHref="/dashboard"
+        right={
+          <button type="button" className="lf-p12-b is-ghost is-sm lf-p12-hide-sm" onClick={logout}>
+            <AdminIcon name="logout" size={15} />
+            <span>로그아웃</span>
+          </button>
+        }
+      />
 
-      {/* 헤더 */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button onClick={() => router.push('/')} className="text-gray-400 hover:text-gray-600 text-sm">
-              ← 홈
-            </button>
-            <span className="text-gray-300">|</span>
-            <h1 className="text-lg font-bold text-gray-800 flex items-center gap-2"><PageTitleLogo size={26} />팀 관리</h1>
-            {userInfo?.companyDisplayName && (
-              <span className="bg-purple-100 text-purple-700 text-xs px-2 py-1 rounded-full font-semibold">
-                🏢 {userInfo.companyDisplayName}
-              </span>
-            )}
-          </div>
-                    <div className="flex items-center gap-3">
-            <div className="flex flex-col items-end">
-              <span className="text-sm font-medium text-gray-700">{userInfo?.name} 님</span>
-              <span className="text-xs text-purple-500 font-semibold">🏢 Company</span>
+      <main className="lf-p12-main" style={{ maxWidth: 1080 }}>
+
+        {/* ── 요약 4타일 ── */}
+        <div className="lf-p12-tiles is-4">
+          <div className="lf-p12-kpi">
+            <span className="lf-p12-tile is-info"><AdminIcon name="users" size={18} /></span>
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">전체 멤버</div>
+              <div className="lf-p12-kpi-v is-info">{members.length}<small>명</small></div>
+              <div className="lf-p12-kpi-s">최대 {maxMembers}명</div>
             </div>
-            <button
-              onClick={() => supabase.auth.signOut().then(() => router.push('/login'))}
-              className="text-xs text-gray-400 hover:text-gray-600"
-            >
-              로그아웃
-            </button>
           </div>
-
-        </div>
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 py-6">
-
-        {/* 요약 카드 */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-          {[
-            { label: '전체 멤버',    value: `${members.length}명`,                         sub: `최대 ${userInfo?.maxMembers || 0}명`, color: 'blue'   },
-            { label: '팀 수',        value: `${teams.length}개`,                           sub: '등록된 팀',                           color: 'green'  },
-            { label: '활성 초대코드', value: `${Object.keys(invitations).length}개`,       sub: '7일 유효',                            color: 'yellow' },
-            { label: '잔여 인원',    value: `${(userInfo?.maxMembers || 0) - members.length}명`, sub: '초대 가능',                      color: 'purple' },
-          ].map(card => (
-            <div key={card.label} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-              <p className="text-xs text-gray-500 mb-1">{card.label}</p>
-              <p className={`text-2xl font-bold ${
-                card.color === 'blue'   ? 'text-blue-600'   :
-                card.color === 'green'  ? 'text-green-600'  :
-                card.color === 'yellow' ? 'text-yellow-600' : 'text-purple-600'
-              }`}>{card.value}</p>
-              <p className="text-xs text-gray-400 mt-1">{card.sub}</p>
+          <div className="lf-p12-kpi">
+            <span className="lf-p12-tile is-ok"><AdminIcon name="grid" size={18} /></span>
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">팀 수</div>
+              <div className="lf-p12-kpi-v is-ok">{teams.length}<small>개</small></div>
+              <div className="lf-p12-kpi-s">등록된 팀</div>
             </div>
-          ))}
+          </div>
+          <div className="lf-p12-kpi">
+            <span className="lf-p12-tile is-warn"><AdminIcon name="link" size={18} /></span>
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">활성 초대코드</div>
+              <div className="lf-p12-kpi-v is-warn">{activeInvCount}<small>개</small></div>
+              <div className="lf-p12-kpi-s">7일 유효</div>
+            </div>
+          </div>
+          <div className="lf-p12-kpi">
+            <span className="lf-p12-tile is-pur"><AdminIcon name="userplus" size={18} /></span>
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">잔여 인원</div>
+              <div className="lf-p12-kpi-v is-pur">{remainingMembers}<small>명</small></div>
+              <div className="lf-p12-kpi-s">초대 가능</div>
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="lf-p12-teamgrid">
 
-          {/* 왼쪽: 팀 목록 */}
-          <div className="md:col-span-1">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-                <h2 className="font-bold text-gray-800">팀 목록</h2>
-                <button
-                  onClick={() => { setShowCreateModal(true); setCreateError(''); setNewTeamName(''); }}
-                  className="bg-blue-600 text-white text-xs px-3 py-1.5 rounded-xl font-semibold hover:bg-blue-700 transition"
-                >
-                  + 새 팀
-                </button>
-              </div>
-
+          {/* ── 왼쪽: 팀 목록 ── */}
+          <div className="lf-p12-card">
+            <div className="lf-p12-card-h">
+              <span className="lf-p12-tile is-sm"><AdminIcon name="users" size={15} /></span>
+              <h3 style={{ flex: 1 }}>팀 목록</h3>
+              <button type="button" className="lf-p12-b is-pri is-sm" onClick={openCreateModal}>
+                <AdminIcon name="plus" size={15} />
+                <span>새 팀</span>
+              </button>
+            </div>
+            <div className="lf-p12-teamlist">
               {teams.length === 0 ? (
-                <div className="p-8 text-center text-gray-400">
-                  <p className="text-3xl mb-2">👥</p>
-                  <p className="text-sm mb-3">아직 팀이 없어요.</p>
-                  <button onClick={() => setShowCreateModal(true)} className="text-blue-500 text-sm hover:underline">
-                    첫 번째 팀 만들기 →
+                <div className="lf-p12-empty">
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="users" size={20} /></span>
+                  <b>아직 팀이 없어요.</b>
+                  <button type="button" className="lf-p12-b is-tonal is-sm" onClick={openCreateModal}>
+                    첫 번째 팀 만들기
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-gray-50">
-                  {teams.map(team => {
-                    const count      = members.filter(m => m.team === team.name).length;
-                    const isSelected = selectedTeam?.id === team.id;
-                    const inv        = invitations[team.name];
-                    return (
-                      <button
-                        key={team.id}
-                        onClick={() => setSelectedTeam(isSelected ? null : team)}
-                        className={`w-full text-left p-4 transition-all ${isSelected ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
+                teams.map(team => {
+                  const count      = members.filter(m => m.team === team.name).length;
+                  const isSelected = selectedTeam?.id === team.id;
+                  const inv        = invitations[team.name];
+                  return (
+                    <button
+                      key={team.id}
+                      type="button"
+                      className={`lf-p12-teamrow${isSelected ? ' is-on' : ''}`}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedTeam(isSelected ? null : team)}
+                    >
+                      <span
+                        className="lf-p12-tile"
+                        style={isSelected ? undefined : { background: 'var(--lf-surface-2)', color: 'var(--lf-text-soft)' }}
                       >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="font-semibold text-gray-800 text-sm">{team.name}</p>
-                            <p className="text-xs text-gray-400 mt-0.5">👤 {count}명</p>
-                          </div>
-                          <div className="flex flex-col items-end gap-1">
-                            {inv ? (
-                              <span className="bg-green-100 text-green-700 text-xs px-2 py-0.5 rounded-full font-semibold">
-                                코드 활성
-                              </span>
-                            ) : (
-                              <span className="bg-gray-100 text-gray-400 text-xs px-2 py-0.5 rounded-full">
-                                코드 없음
-                              </span>
-                            )}
-                            <span className={`text-xs ${isSelected ? 'text-blue-500' : 'text-gray-300'}`}>
-                              {isSelected ? '▼' : '›'}
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                        <AdminIcon name="users" size={17} />
+                      </span>
+                      <span className="lf-p12-teamrow-main">
+                        <span className="lf-p12-teamrow-name" style={{ display: 'block' }}>{team.name}</span>
+                        <span className="lf-p12-teamrow-sub"><AdminIcon name="user" size={12} /> {count}명</span>
+                      </span>
+                      <span className="lf-p12-teamrow-r">
+                        {inv ? (
+                          <span className="lf-p12-tag is-ok">코드 활성</span>
+                        ) : (
+                          <span className="lf-p12-tag is-neutral">코드 없음</span>
+                        )}
+                        <AdminIcon name="chev" size={16} />
+                      </span>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
 
-          {/* 오른쪽: 팀 상세 */}
-          <div className="md:col-span-2">
+          {/* ── 오른쪽: 팀 상세 ── */}
+          <div>
             {!selectedTeam ? (
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center text-gray-400">
-                <p className="text-4xl mb-3">👈</p>
-                <p className="text-sm">왼쪽에서 팀을 선택하면<br />상세 정보를 볼 수 있어요.</p>
+              <div className="lf-p12-card">
+                <div className="lf-p12-empty" style={{ padding: '48px 16px' }}>
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="userplus" size={20} /></span>
+                  <b>팀을 선택하면 상세 정보를 볼 수 있어요.</b>
+                  <span>왼쪽(모바일은 위)에서 팀을 눌러 보세요.</span>
+                </div>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="lf-p12-sec" style={{ gap: 12 }}>
 
                 {/* 팀 헤더 + 초대코드 */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-xl font-black text-gray-800">{selectedTeam.name}</h2>
+                <div className="lf-p12-card">
+                  <div className="lf-p12-card-b" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 150px', minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <h2 className="lf-p12-team-h2">{selectedTeam.name}</h2>
+                          <button type="button" className="lf-p12-b is-ghost is-sm" onClick={() => openRenameModal(selectedTeam)}>
+                            <AdminIcon name="pencil" size={14} />
+                            <span>이름변경</span>
+                          </button>
+                        </div>
+                        <p className="lf-p12-small lf-p12-muted" style={{ fontWeight: 600, marginTop: 2 }}>
+                          생성일: {formatDate(selectedTeam.createdAt)}
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button
-                          onClick={() => {
-                            setRenameTeam(selectedTeam);
-                            setRenameValue(selectedTeam.name);
-                            setRenameError('');
-                            setShowRenameModal(true);
-                          }}
-                          className="text-xs text-gray-400 hover:text-blue-600 transition"
+                          type="button"
+                          className="lf-p12-b is-dng is-sm"
+                          onClick={() => handleDeleteTeam(selectedTeam)}
+                          disabled={deleteLoading}
                         >
-                          ✏️ 이름변경
+                          <AdminIcon name="trash" size={14} />
+                          <span>삭제</span>
+                        </button>
+                        <button type="button" className="lf-p12-b is-pri is-sm" onClick={() => openInviteModal(selectedTeam)}>
+                          <AdminIcon name="link" size={14} />
+                          <span>초대코드 {invitations[selectedTeam.name] ? '갱신' : '발급'}</span>
                         </button>
                       </div>
-                      <p className="text-xs text-gray-400 mt-0.5">생성일: {formatDate(selectedTeam.createdAt)}</p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleDeleteTeam(selectedTeam)}
-                        disabled={deleteLoading}
-                        className="text-xs text-red-400 hover:text-red-600 border border-red-200 hover:border-red-300 px-3 py-2 rounded-xl transition disabled:opacity-50"
-                      >
-                        🗑 삭제
-                      </button>
-                      <button
-                        onClick={() => {
-                          const currentMax = invitations[selectedTeam.name]?.maxMembers || 5;
-                          setInviteMaxMembers(currentMax);
-                          setInviteTeam(selectedTeam);
-                          setShowInviteModal(true);
-                        }}
-                        className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-semibold hover:bg-blue-700 transition"
-                      >
-                        🔗 초대코드 {invitations[selectedTeam.name] ? '갱신' : '발급'}
-                      </button>
-                    </div>
-                  </div>
 
-                  {/* 초대코드 현황 */}
-                  {(() => {
-                    const inv = invitations[selectedTeam.name];
-                    if (inv) {
+                    {/* 초대코드 현황 */}
+                    {(() => {
+                      const inv = invitations[selectedTeam.name];
+                      if (!inv) {
+                        return (
+                          <div className="lf-p12-banner is-info">
+                            <span className="lf-p12-banner-b">발급된 초대코드가 없어요.</span>
+                            <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openInviteModal(selectedTeam)}>
+                              초대코드 발급
+                            </button>
+                          </div>
+                        );
+                      }
+                      const joinUrl = `${origin}/join?code=${inv.code}`;
                       return (
-                        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-xs text-blue-500 font-semibold mb-1">활성 초대코드</p>
-                              <p className="text-2xl font-mono font-black text-blue-700 tracking-widest">
-                                {inv.code}
-                              </p>
-                              <p className="text-xs text-blue-400 mt-1">
-                                👥 {inv.usedCount}/{inv.maxMembers}명 · 만료: {formatDate(inv.expireAt)}
-                              </p>
+                        <div className="lf-p12-invbox">
+                          <div className="lf-p12-inv-top">
+                            <div className="lf-p12-inv-main">
+                              <div className="lf-p12-inv-label">활성 초대코드</div>
+                              <div className="lf-p12-inv-code">{inv.code}</div>
+                              <div className="lf-p12-inv-meta">
+                                <AdminIcon name="users" size={13} /> {inv.usedCount}/{inv.maxMembers}명 · 만료: {formatDate(inv.expireAt)}
+                              </div>
                             </div>
-                            <div className="flex flex-col gap-2">
-                              <button
-                                onClick={() => copyCode(inv.code)}
-                                className="bg-blue-600 text-white text-xs px-3 py-1.5 rounded-lg hover:bg-blue-700 transition"
-                              >
-                                📋 코드 복사
+                            <div className="lf-p12-inv-acts">
+                              <button type="button" className="lf-p12-b is-pri is-sm" onClick={() => copyCode(inv.code)}>
+                                <AdminIcon name="copy" size={14} />
+                                <span>코드 복사</span>
                               </button>
                               <button
+                                type="button"
+                                className="lf-p12-b is-ghost is-sm"
+                                style={{ color: 'var(--lf-danger-text)' }}
                                 onClick={() => handleExpireInvite(inv.docId)}
-                                className="text-xs text-red-400 hover:text-red-600 transition text-center"
                               >
                                 만료시키기
                               </button>
                             </div>
                           </div>
 
-                          {/* 공유 버튼 */}
-                          <div className="mt-3 pt-3 border-t border-blue-200">
-                            <p className="text-xs text-blue-400 mb-2">📤 초대링크 공유하기</p>
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => copyInviteLink(inv.code)}
-                                className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-white hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold rounded-xl transition-colors"
-                              >
-                                🔗 링크 복사
+                          {/* 공유 */}
+                          <div className="lf-p12-inv-sep">
+                            <div className="lf-p12-inv-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <AdminIcon name="share" size={13} /> 초대링크 공유하기
+                            </div>
+                            <div className="lf-p12-inv-share">
+                              <button type="button" className="lf-p12-b is-sec is-sm" onClick={() => copyInviteLink(inv.code)}>
+                                <AdminIcon name="link" size={14} />
+                                <span>링크 복사</span>
                               </button>
-                              <button
-                                onClick={() => shareViaSms(inv.code, selectedTeam.name)}
-                                className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-green-50 hover:bg-green-100 border border-green-200 text-green-700 text-xs font-semibold rounded-xl transition-colors"
-                              >
-                                💬 문자
+                              <button type="button" className="lf-p12-b is-sec is-sm" onClick={() => shareViaSms(inv.code, selectedTeam.name)}>
+                                <AdminIcon name="sms" size={14} />
+                                <span>문자</span>
                               </button>
-                              <button
-                                onClick={() => shareLink(inv.code)}
-                                className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-yellow-50 hover:bg-yellow-100 border border-yellow-200 text-yellow-700 text-xs font-semibold rounded-xl transition-colors"
-                              >
-                                📤 공유
+                              <button type="button" className="lf-p12-b is-sec is-sm" onClick={() => shareLink(inv.code)}>
+                                <AdminIcon name="share" size={14} />
+                                <span>공유</span>
                               </button>
                             </div>
-
-                            {/* 링크 미리보기 */}
-                            <div className="mt-2 bg-white border border-blue-100 rounded-xl px-3 py-2 flex items-center gap-2">
-                              <p className="text-xs text-gray-400 flex-1 truncate">
-                                {typeof window !== 'undefined'
-                                  ? `${window.location.origin}/join?code=${inv.code}`
-                                  : `/join?code=${inv.code}`}
-                              </p>
-                              <button
-                                onClick={() => copyInviteLink(inv.code)}
-                                className="text-xs text-blue-500 hover:text-blue-700 font-semibold shrink-0"
-                              >
+                            <div className="lf-p12-linkbox">
+                              <code>{joinUrl}</code>
+                              <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => copyInviteLink(inv.code)}>
                                 복사
                               </button>
                             </div>
                           </div>
                         </div>
                       );
-                    }
-                    return (
-                      <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-center">
-                        <p className="text-sm text-gray-400 mb-2">발급된 초대코드가 없어요.</p>
-                        <button
-                          onClick={() => { setInviteTeam(selectedTeam); setShowInviteModal(true); }}
-                          className="text-blue-500 text-sm hover:underline"
-                        >
-                          초대코드 발급하기 →
-                        </button>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                {/* 멤버 목록 */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                  <div className="p-4 border-b border-gray-100">
-                    <h3 className="font-bold text-gray-800">
-                      팀원 <span className="text-blue-600">{teamMembers.length}</span>명
-                    </h3>
+                    })()}
                   </div>
-                  {teamMembers.length === 0 ? (
-                    <div className="p-8 text-center text-gray-400">
-                      <p className="text-3xl mb-2">👤</p>
-                      <p className="text-sm">아직 팀원이 없어요.<br />초대코드로 팀원을 초대하세요!</p>
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-gray-50">
-                      {teamMembers.map(m => (
-                        <div
-                          key={m.uid}
-                          onClick={() => setSelectedMember(m)}
-                          className="flex items-center justify-between p-4 hover:bg-gray-50 cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold ${
-                              m.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
-                            }`}>
-                              {m.name.charAt(0)}
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-semibold text-gray-800">{m.name}</span>
-                                {m.role === 'admin' && (
-                                  <span className="bg-purple-100 text-purple-600 text-xs px-1.5 py-0.5 rounded-full">관리자</span>
-                                )}
-                                {m.uid === userInfo?.uid && (
-                                  <span className="bg-green-100 text-green-600 text-xs px-1.5 py-0.5 rounded-full">나</span>
-                                )}
-                              </div>
-                              <p className="text-xs text-gray-400">{m.email}</p>
-                            </div>
-                          </div>
-                          <span className="text-gray-300">›</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
+                {/* 팀원 목록 */}
+                <div className="lf-p12-card">
+                  <div className="lf-p12-card-h">
+                    <span className="lf-p12-tile is-sm"><AdminIcon name="user" size={15} /></span>
+                    <h3 style={{ flex: 1 }}>팀원 <span style={{ color: 'var(--lf-tonal-text)' }}>{teamMembers.length}</span>명</h3>
+                  </div>
+                  <div className="lf-p12-card-b tight">
+                    {teamMembers.length === 0 ? (
+                      <div className="lf-p12-empty">
+                        <span className="lf-p12-tile is-lg"><AdminIcon name="user" size={20} /></span>
+                        <b>아직 팀원이 없어요.</b>
+                        <span>초대코드로 팀원을 초대하세요!</span>
+                      </div>
+                    ) : (
+                      teamMembers.map(m => (
+                        <button key={m.uid} type="button" className="lf-p12-memrow" onClick={() => setSelectedMember(m)}>
+                          <span className={`lf-p12-avatar${m.role === 'admin' ? ' is-pur' : ''}`}>{m.name.charAt(0)}</span>
+                          <span className="lf-p12-memrow-main">
+                            <span className="lf-p12-memrow-name">
+                              {m.name}
+                              {m.role === 'admin' && <span className="lf-p12-tag is-purple">관리자</span>}
+                              {m.uid === userInfo?.uid && <span className="lf-p12-tag is-ok">나</span>}
+                            </span>
+                            <span className="lf-p12-memrow-mail">{m.email}</span>
+                          </span>
+                          <span className="lf-p12-memrow-chev"><AdminIcon name="chev" size={16} /></span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* 팀 미배정 멤버 */}
+        {/* ── 팀 미배정 멤버 ── */}
         {unassignedMembers.length > 0 && (
-          <div className="mt-6 bg-orange-50 border border-orange-200 rounded-2xl p-4">
-            <p className="text-sm font-semibold text-orange-700 mb-2">
-              ⚠️ 팀 미배정 멤버 {unassignedMembers.length}명
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {unassignedMembers.map(m => (
-                <button
-                  key={m.uid}
-                  onClick={() => setSelectedMember(m)}
-                  className="bg-white border border-orange-200 text-orange-700 text-xs px-3 py-1 rounded-full hover:bg-orange-100 transition"
-                >
-                  {m.name}
-                </button>
-              ))}
+          <div className="lf-p12-banner is-warn">
+            <span className="lf-p12-tile is-warn is-sm"><AdminIcon name="alert" size={16} /></span>
+            <div className="lf-p12-banner-b">
+              <b>팀 미배정 멤버 {unassignedMembers.length}명</b>
+              <div className="lf-p12-chiprow" style={{ marginTop: 6 }}>
+                {unassignedMembers.map(m => (
+                  <button key={m.uid} type="button" className="lf-p12-b is-sec is-sm" onClick={() => setSelectedMember(m)}>
+                    {m.name}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
       </main>
 
-      {/* 팀 생성 모달 */}
+      {/* ── 팀 생성 모달 ── */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-gray-800">👥 새 팀 만들기</h3>
-              <button onClick={() => setShowCreateModal(false)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">팀 이름 *</label>
-              <input
-                type="text"
-                value={newTeamName}
-                onChange={e => setNewTeamName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleCreateTeam()}
-                placeholder="예: 서울팀, 경기팀, 1팀"
-                className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-                autoFocus
-              />
-              {createError && <p className="text-red-500 text-xs mt-1">{createError}</p>}
-            </div>
-            <p className="text-xs text-gray-400">팀 생성 후 초대코드를 발급해서 팀원을 초대할 수 있어요.</p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="flex-1 border border-gray-300 text-gray-600 py-3 rounded-xl font-semibold hover:bg-gray-50 transition"
-              >
-                취소
+        <div className="lf-p12-mov" role="presentation" onClick={closeCreateModal}>
+          <div className="lf-p12-mdl is-sm" role="dialog" aria-modal="true" aria-label="새 팀 만들기" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile"><AdminIcon name="users" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">새 팀 만들기</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeCreateModal}>
+                <AdminIcon name="x" size={20} />
               </button>
-              <button
-                onClick={handleCreateTeam}
-                disabled={createLoading}
-                className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition disabled:opacity-50"
-              >
-                {createLoading ? '생성 중...' : '팀 만들기'}
+            </div>
+            <div className="lf-p12-mdl-b">
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="tfName">팀 이름 <span className="lf-p12-req">*</span></label>
+                <input
+                  id="tfName"
+                  className="lf-p12-inp"
+                  type="text"
+                  value={newTeamName}
+                  onChange={e => setNewTeamName(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleCreateTeam()}
+                  placeholder="예: 서울팀, 경기팀, 1팀"
+                  autoFocus
+                />
+              </div>
+              {createError && (
+                <div className="lf-p12-banner is-dng"><span className="lf-p12-banner-b">{createError}</span></div>
+              )}
+              <p className="lf-p12-fhint">팀 생성 후 초대코드를 발급해서 팀원을 초대할 수 있어요.</p>
+            </div>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={closeCreateModal}>취소</button>
+              <button type="button" className="lf-p12-b is-pri" onClick={handleCreateTeam} disabled={createLoading}>
+                <AdminIcon name="plus" size={16} />
+                <span>{createLoading ? '생성 중...' : '팀 만들기'}</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 초대코드 발급 모달 */}
+      {/* ── 초대코드 발급 모달 ── */}
       {showInviteModal && inviteTeam && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-gray-800">🔗 초대코드 발급</h3>
-              <button onClick={() => setShowInviteModal(false)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
-            </div>
-            <div className="bg-blue-50 rounded-xl p-3 text-sm font-semibold text-blue-700">
-              📌 {inviteTeam.name}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">초대할 인원</label>
-              <div className="grid grid-cols-4 gap-2">
-                {[3, 5, 10, 15, 20, 30, 50].map(n => (
-                  <button
-                    key={n}
-                    onClick={() => setInviteMaxMembers(n)}
-                    className={`py-2 rounded-xl text-sm font-semibold border-2 transition-all ${
-                      inviteMaxMembers === n
-                        ? 'border-blue-500 bg-blue-600 text-white'
-                        : 'border-gray-200 text-gray-600 hover:border-blue-300'
-                    }`}
-                  >
-                    {n}명
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="bg-yellow-50 rounded-xl p-3 text-xs text-yellow-700">
-              ⚠️ 초대코드는 <strong>7일간</strong> 유효해요. 기존 코드가 있으면 갱신돼요.
-            </div>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowInviteModal(false)}
-                className="flex-1 border border-gray-300 text-gray-600 py-3 rounded-xl font-semibold hover:bg-gray-50 transition"
-              >
-                취소
-              </button>
-              <button
-                onClick={handleIssueInvite}
-                disabled={inviteLoading}
-                className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition disabled:opacity-50"
-              >
-                {inviteLoading ? '발급 중...' : '발급하기'}
+        <div className="lf-p12-mov" role="presentation" onClick={closeInviteModal}>
+          <div className="lf-p12-mdl is-sm" role="dialog" aria-modal="true" aria-label="초대코드 발급" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile is-info"><AdminIcon name="link" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">초대코드 발급</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeInviteModal}>
+                <AdminIcon name="x" size={20} />
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* 팀 이름 변경 모달 */}
-      {showRenameModal && renameTeam && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-gray-800">✏️ 팀 이름 변경</h3>
-              <button onClick={() => setShowRenameModal(false)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">새 팀 이름 *</label>
-              <input
-                type="text"
-                value={renameValue}
-                onChange={e => setRenameValue(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleRenameTeam()}
-                className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-                autoFocus
-              />
-              {renameError && <p className="text-red-500 text-xs mt-1">{renameError}</p>}
-            </div>
-            <p className="text-xs text-gray-400">
-              이름을 바꾸면 소속 멤버, 배정된 현장, 초대코드까지 전부 새 이름으로 자동 반영돼요.
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowRenameModal(false)}
-                className="flex-1 border border-gray-300 text-gray-600 py-3 rounded-xl font-semibold hover:bg-gray-50 transition"
-              >
-                취소
-              </button>
-              <button
-                onClick={handleRenameTeam}
-                disabled={renameLoading}
-                className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition disabled:opacity-50"
-              >
-                {renameLoading ? '변경 중...' : '변경하기'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 멤버 상세 모달 */}
-      {selectedMember && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-gray-800">👤 멤버 정보</h3>
-              <button onClick={() => setSelectedMember(null)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className={`w-14 h-14 rounded-full flex items-center justify-center text-xl font-bold ${
-                selectedMember.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
-              }`}>
-                {selectedMember.name.charAt(0)}
-              </div>
-              <div>
-                <p className="font-bold text-gray-800 text-lg">{selectedMember.name}</p>
-                <p className="text-sm text-gray-500">{selectedMember.email}</p>
-              </div>
-            </div>
-            <div className="space-y-2 text-sm">
-              {[
-                { label: '휴대폰', value: selectedMember.phone || '-'                     },
-                { label: '가입일', value: formatDate(selectedMember.createdAt)             },
-                { label: '현재 팀', value: selectedMember.team || '미배정'                },
-              ].map(item => (
-                <div key={item.label} className="flex justify-between py-2 border-b border-gray-100">
-                  <span className="text-gray-500">{item.label}</span>
-                  <span className="font-medium text-gray-800">{item.value}</span>
+            <div className="lf-p12-mdl-b">
+              <div className="lf-p12-who">
+                <span className="lf-p12-tile"><AdminIcon name="users" size={17} /></span>
+                <div className="lf-p12-who-txt">
+                  <b>{inviteTeam.name}</b>
+                  <span>초대할 팀</span>
                 </div>
-              ))}
-            </div>
-            {teams.length > 0 && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">팀 변경</label>
-                <div className="flex gap-2 flex-wrap">
-                  <button
-                    onClick={() => handleChangeTeam(selectedMember.uid, '')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border-2 transition-all ${
-                      !selectedMember.team
-                        ? 'border-orange-400 bg-orange-500 text-white'
-                        : 'border-gray-200 text-gray-600 hover:border-orange-300'
-                    }`}
-                  >
-                    미배정
-                  </button>
-                  {teams.map(t => (
+              </div>
+              <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">초대할 인원</span>
+                <div className="lf-p12-optgrid c4">
+                  {[3, 5, 10, 15, 20, 30, 50].map(n => (
                     <button
-                      key={t.id}
-                      onClick={() => handleChangeTeam(selectedMember.uid, t.name)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border-2 transition-all ${
-                        selectedMember.team === t.name
-                          ? 'border-blue-500 bg-blue-600 text-white'
-                          : 'border-gray-200 text-gray-600 hover:border-blue-300'
-                      }`}
+                      key={n}
+                      type="button"
+                      className="lf-p12-opt"
+                      aria-pressed={inviteMaxMembers === n}
+                      onClick={() => setInviteMaxMembers(n)}
                     >
-                      {t.name}
+                      {n}명
                     </button>
                   ))}
                 </div>
-                {selectedMember.uid === userInfo?.uid && (
-                  <p className="text-xs text-gray-400 mt-2">⚠️ 본인 계정의 팀을 변경하고 있어요.</p>
-                )}
               </div>
-            )}
-            <button
-              onClick={() => setSelectedMember(null)}
-              className="w-full bg-gray-100 text-gray-700 py-2.5 rounded-xl font-semibold hover:bg-gray-200 transition"
-            >
-              닫기
-            </button>
+              <div className="lf-p12-banner is-warn">
+                <span className="lf-p12-banner-b">초대코드는 <b>7일간</b> 유효해요. 기존 코드가 있으면 갱신돼요.</span>
+              </div>
+            </div>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={closeInviteModal}>취소</button>
+              <button type="button" className="lf-p12-b is-pri" onClick={handleIssueInvite} disabled={inviteLoading}>
+                <AdminIcon name="link" size={16} />
+                <span>{inviteLoading ? '발급 중...' : '발급하기'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
+      {/* ── 팀 이름 변경 모달 ── */}
+      {showRenameModal && renameTeam && (
+        <div className="lf-p12-mov" role="presentation" onClick={closeRenameModal}>
+          <div className="lf-p12-mdl is-sm" role="dialog" aria-modal="true" aria-label="팀 이름 변경" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile"><AdminIcon name="pencil" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">팀 이름 변경</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeRenameModal}>
+                <AdminIcon name="x" size={20} />
+              </button>
+            </div>
+            <div className="lf-p12-mdl-b">
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="trName">새 팀 이름 <span className="lf-p12-req">*</span></label>
+                <input
+                  id="trName"
+                  className="lf-p12-inp"
+                  type="text"
+                  value={renameValue}
+                  onChange={e => setRenameValue(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleRenameTeam()}
+                  autoFocus
+                />
+              </div>
+              {renameError && (
+                <div className="lf-p12-banner is-dng"><span className="lf-p12-banner-b">{renameError}</span></div>
+              )}
+              <p className="lf-p12-fhint">이름을 바꾸면 소속 멤버, 배정된 현장, 초대코드까지 전부 새 이름으로 자동 반영돼요.</p>
+            </div>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={closeRenameModal}>취소</button>
+              <button type="button" className="lf-p12-b is-pri" onClick={handleRenameTeam} disabled={renameLoading}>
+                <AdminIcon name="check" size={16} />
+                <span>{renameLoading ? '변경 중...' : '변경하기'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 멤버 정보 모달 ── */}
+      {selectedMember && (
+        <div className="lf-p12-mov" role="presentation" onClick={() => setSelectedMember(null)}>
+          <div className="lf-p12-mdl is-sm" role="dialog" aria-modal="true" aria-label="멤버 정보" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile is-pur"><AdminIcon name="user" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">멤버 정보</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={() => setSelectedMember(null)}>
+                <AdminIcon name="x" size={20} />
+              </button>
+            </div>
+            <div className="lf-p12-mdl-b">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span className={`lf-p12-avatar is-lg${selectedMember.role === 'admin' ? ' is-pur' : ''}`}>
+                  {selectedMember.role === 'admin' ? <AdminIcon name="crown" size={22} /> : selectedMember.name.charAt(0)}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--lf-text)' }}>{selectedMember.name}</div>
+                  <div className="lf-p12-small lf-p12-muted" style={{ wordBreak: 'break-all' }}>{selectedMember.email}</div>
+                </div>
+              </div>
+              <dl className="lf-p12-kvrows" style={{ margin: 0 }}>
+                <div className="lf-p12-kvrow"><dt>휴대폰</dt><dd>{selectedMember.phone || '-'}</dd></div>
+                <div className="lf-p12-kvrow"><dt>가입일</dt><dd>{formatDate(selectedMember.createdAt)}</dd></div>
+                <div className="lf-p12-kvrow"><dt>현재 팀</dt><dd>{selectedMember.team || '미배정'}</dd></div>
+              </dl>
+              {teams.length > 0 && (
+                <div className="lf-p12-fld">
+                  <span className="lf-p12-flabel">팀 변경</span>
+                  <div className="lf-p12-optgrid c3">
+                    <button
+                      type="button"
+                      className="lf-p12-opt"
+                      aria-pressed={!selectedMember.team}
+                      onClick={() => handleChangeTeam(selectedMember.uid, '')}
+                    >
+                      미배정
+                    </button>
+                    {teams.map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className="lf-p12-opt"
+                        aria-pressed={selectedMember.team === t.name}
+                        onClick={() => handleChangeTeam(selectedMember.uid, t.name)}
+                      >
+                        {t.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {selectedMember.uid === userInfo?.uid && (
+                <p className="lf-p12-fhint">본인 계정의 팀을 변경하고 있어요.</p>
+              )}
+            </div>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={() => setSelectedMember(null)}>닫기</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+
+    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
+    <TabBar active="team" />
+    </>
   );
 }

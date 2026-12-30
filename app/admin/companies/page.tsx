@@ -3,8 +3,12 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import PageTitleLogo from '@/components/PageTitleLogo';
+import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
+import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import AdminIcon from '@/components/ui/AdminIcon';
+import { useBackClose } from '@/lib/useBackClose';
+import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
 interface UserDoc {
   id: string;
@@ -29,13 +33,6 @@ interface CompanyGroup {
   members: UserDoc[];
   admin?: UserDoc;
 }
-
-const PLAN_LABELS: Record<string, { label: string; color: string }> = {
-  trial:   { label: '체험판',  color: 'bg-gray-100 text-gray-600' },
-  pro:     { label: 'Pro',     color: 'bg-blue-100 text-blue-700' },
-  company: { label: 'Company', color: 'bg-purple-100 text-purple-700' },
-  expired: { label: '만료',    color: 'bg-red-100 text-red-600' },
-};
 
 function formatDate(v?: string | null): string {
   if (!v) return '-';
@@ -96,7 +93,7 @@ export default function AdminCompaniesPage() {
   );
 
   const getStatusInfo = (admin?: UserDoc) => {
-    if (!admin) return { badge: '관리자 없음', color: 'bg-gray-100 text-gray-500', daysLeft: null, daysToDelete: null };
+    if (!admin) return { badge: '관리자 없음', tone: 'neutral', daysLeft: null, daysToDelete: null };
     const plan = admin.subscription_plan || 'trial';
     const status = admin.subscription_status || 'active';
     const endDate = admin.subscription_end_date ? new Date(admin.subscription_end_date) : null;
@@ -106,10 +103,10 @@ export default function AdminCompaniesPage() {
     const daysLeft = endDate ? Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null;
     const daysToDelete = deletionAt ? Math.ceil((deletionAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null;
 
-    if (status === 'cancelled') return { badge: '정지됨', color: 'bg-red-100 text-red-600', daysLeft, daysToDelete };
-    if (plan === 'company' && status === 'active' && !isExpired) return { badge: '결제완료', color: 'bg-green-100 text-green-700', daysLeft, daysToDelete };
-    if (status === 'active' && !isExpired) return { badge: `체험중 D-${daysLeft}`, color: 'bg-blue-100 text-blue-700', daysLeft, daysToDelete };
-    return { badge: '체험/구독 종료', color: 'bg-orange-100 text-orange-600', daysLeft, daysToDelete };
+    if (status === 'cancelled') return { badge: '정지됨', tone: 'danger', daysLeft, daysToDelete };
+    if (plan === 'company' && status === 'active' && !isExpired) return { badge: '결제완료', tone: 'ok', daysLeft, daysToDelete };
+    if (status === 'active' && !isExpired) return { badge: `체험중 D-${daysLeft}`, tone: 'info', daysLeft, daysToDelete };
+    return { badge: '체험/구독 종료', tone: 'warn', daysLeft, daysToDelete };
   };
 
   const handleActivate = async (admin: UserDoc) => {
@@ -216,10 +213,28 @@ export default function AdminCompaniesPage() {
     toast.success('삭제가 완료됐어요.');
   };
 
+  // ── 삭제 모달 닫기 · 배경 스크롤 잠금 · 뒤로가기 · Esc ──
+  const closeDeleteModal = () => { setDeleteTarget(null); setDeleteConfirmText(''); };
+  useBodyScrollLock(!!deleteTarget);
+  useBackClose(!!deleteTarget, closeDeleteModal);
+  useEffect(() => {
+    if (!deleteTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('.lf-fb-ov')) return;
+      closeDeleteModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [deleteTarget]);
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <div className="lf-p12 lf-p12-page">
+        <div className="lf-p12-loading">
+          <span className="lf-p12-spin" aria-hidden="true" />
+          <p>권한 확인 중...</p>
+        </div>
       </div>
     );
   }
@@ -231,171 +246,230 @@ export default function AdminCompaniesPage() {
     suspended: companies.filter(c => c.admin?.subscription_status === 'cancelled').length,
     scheduled: companies.filter(c => !!c.admin?.data_deletion_at).length,
   };
+  const logout = () => { supabase.auth.signOut().then(() => router.push('/login')); };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button onClick={() => router.push('/admin')} className="text-gray-400 hover:text-gray-600 text-sm">← 관리자 홈</button>
-            <span className="text-gray-300">|</span>
-            <h1 className="text-lg font-black text-gray-800 flex items-center gap-2"><PageTitleLogo size={26} />회사 관리 대시보드</h1>
+    <>
+    <div className="lf-p12 lf-p12-page">
+      <AdminPageHeader
+        eyebrow="개발자 · 회사 관리"
+        title="회사 관리 대시보드"
+        backLabel="관리자 홈"
+        backHref="/admin"
+        right={
+          <button type="button" className="lf-p12-b is-ghost is-sm lf-p12-hide-sm" onClick={logout}>
+            <AdminIcon name="logout" size={15} />
+            <span>로그아웃</span>
+          </button>
+        }
+      />
+
+      <main className="lf-p12-main" style={{ maxWidth: 1200 }}>
+
+        {/* ── 5요약 타일 ── */}
+        <div className="lf-p12-tiles is-5">
+          <div className="lf-p12-kpi">
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">전체 회사</div>
+              <div className="lf-p12-kpi-v">{summary.total}</div>
+            </div>
           </div>
-          <button onClick={() => supabase.auth.signOut().then(() => router.push('/login'))} className="text-sm text-gray-400 hover:text-gray-600">로그아웃</button>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {[
-            { label: '전체 회사', value: summary.total, color: 'text-gray-800' },
-            { label: '체험중', value: summary.trial, color: 'text-blue-600' },
-            { label: '결제완료', value: summary.active, color: 'text-green-600' },
-            { label: '정지됨', value: summary.suspended, color: 'text-red-600' },
-            { label: '삭제예약', value: summary.scheduled, color: 'text-orange-600' },
-          ].map(card => (
-            <div key={card.label} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 text-center">
-              <p className={`text-2xl font-black ${card.color}`}>{card.value}</p>
-              <p className="text-xs text-gray-500 mt-1">{card.label}</p>
+          <div className="lf-p12-kpi">
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">체험중</div>
+              <div className="lf-p12-kpi-v is-info">{summary.trial}</div>
             </div>
-          ))}
+          </div>
+          <div className="lf-p12-kpi">
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">결제완료</div>
+              <div className="lf-p12-kpi-v is-ok">{summary.active}</div>
+            </div>
+          </div>
+          <div className="lf-p12-kpi">
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">정지됨</div>
+              <div className="lf-p12-kpi-v is-dng">{summary.suspended}</div>
+            </div>
+          </div>
+          <div className="lf-p12-kpi">
+            <div className="lf-p12-kpi-b">
+              <div className="lf-p12-kpi-l">삭제예약</div>
+              <div className="lf-p12-kpi-v is-warn">{summary.scheduled}</div>
+            </div>
+          </div>
         </div>
 
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="회사명 또는 ID로 검색"
-          className="w-full max-w-sm px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
-        />
+        {/* ── 회사 검색 ── */}
+        <div style={{ maxWidth: 420 }}>
+          <div className="lf-p12-search">
+            <AdminIcon name="search" size={18} />
+            <input
+              className="lf-p12-inp"
+              type="search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="회사명 또는 ID로 검색"
+              aria-label="회사 검색"
+            />
+          </div>
+        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {companies.map(c => {
-            const admin = c.admin;
-            const info = getStatusInfo(admin);
-            const busy = admin ? busyId === admin.id : false;
-
-            return (
-              <div key={c.company_id} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h3 className="font-black text-gray-800 text-base">{c.company_name}</h3>
-                    <p className="text-xs text-gray-400 mt-0.5">ID: {c.company_id}</p>
-                    {admin && <p className="text-xs text-gray-500 mt-1">관리자: {admin.name} ({admin.email})</p>}
+        {/* ── 회사 카드 ── */}
+        {companies.length === 0 ? (
+          <div className="lf-p12-card">
+            <div className="lf-p12-empty">
+              <span className="lf-p12-tile is-lg"><AdminIcon name="building" size={20} /></span>
+              <b>{search.trim() ? '검색 결과가 없어요.' : '등록된 회사가 없어요.'}</b>
+              {search.trim() && <span>다른 회사명 또는 ID로 찾아보세요.</span>}
+            </div>
+          </div>
+        ) : (
+          <div className="lf-p12-cogrid">
+            {companies.map(c => {
+              const admin = c.admin;
+              const info = getStatusInfo(admin);
+              const busy = admin ? busyId === admin.id : false;
+              return (
+                <div className="lf-p12-co-card" key={c.company_id}>
+                  <div className="lf-p12-co-top">
+                    <div className="lf-p12-co-main">
+                      <div className="lf-p12-co-name">{c.company_name}</div>
+                      <div className="lf-p12-co-id">ID: {c.company_id}</div>
+                      {admin && (
+                        <div className="lf-p12-co-admin">관리자: {admin.name} ({admin.email})</div>
+                      )}
+                    </div>
+                    <span className={`lf-p12-tag is-${info.tone}`}>{info.badge}</span>
                   </div>
-                  <span className={`text-xs px-2.5 py-1 rounded-full font-semibold whitespace-nowrap ${info.color}`}>{info.badge}</span>
-                </div>
 
-                <div className="flex items-center gap-4 text-xs text-gray-500">
-                  <span>멤버 <b className="text-gray-800">{c.members.length}</b>명</span>
-                  {admin?.subscription_end_date && <span>만료일 <b className="text-gray-800">{formatDate(admin.subscription_end_date)}</b></span>}
-                </div>
-
-                {admin?.data_deletion_at && (
-                  <div className="bg-orange-50 border border-orange-100 rounded-xl px-3 py-2 text-xs text-orange-700 flex items-center justify-between">
-                    <span>⚠️ 삭제 예정일: {formatDate(admin.data_deletion_at)} (D-{info.daysToDelete})</span>
-                    <button
-                      disabled={busy}
-                      onClick={() => handleCancelDeletion(admin)}
-                      className="text-orange-600 underline hover:text-orange-800"
-                    >
-                      예약 취소
-                    </button>
-                  </div>
-                )}
-
-                {admin && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-gray-50">
-                    <button disabled={busy} onClick={() => handleActivate(admin)}
-                      className="px-2.5 py-1.5 bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white text-xs rounded-lg font-semibold">
-                      결제완료 처리 (1년)
-                    </button>
-                    <button disabled={busy} onClick={() => handleExtendTrial(admin, 7)}
-                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 text-xs rounded-lg font-semibold">
-                      체험 +7일
-                    </button>
-                    <button disabled={busy} onClick={() => handleExtendTrial(admin, 15)}
-                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 text-xs rounded-lg font-semibold">
-                      체험 +15일
-                    </button>
-                    <button disabled={busy} onClick={() => handleExtendTrial(admin, 30)}
-                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 text-xs rounded-lg font-semibold">
-                      체험 +30일
-                    </button>
-                    <button disabled={busy} onClick={() => handleSuspend(admin)}
-                      className={`px-2.5 py-1.5 disabled:opacity-40 text-xs rounded-lg font-semibold ${
-                        admin.subscription_status === 'cancelled'
-                          ? 'bg-gray-100 hover:bg-gray-200 text-gray-700'
-                          : 'bg-red-50 hover:bg-red-100 text-red-600'
-                      }`}>
-                      {admin.subscription_status === 'cancelled' ? '정지 해제' : '즉시 정지'}
-                    </button>
-                    {!admin.data_deletion_at && (
-                      <>
-                        <button disabled={busy} onClick={() => handleScheduleDeletion(admin, 30)}
-                          className="px-2.5 py-1.5 bg-orange-50 hover:bg-orange-100 disabled:opacity-40 text-orange-600 text-xs rounded-lg font-semibold">
-                          30일 후 삭제 예약
-                        </button>
-                        <button disabled={busy} onClick={() => handleScheduleDeletion(admin, 90)}
-                          className="px-2.5 py-1.5 bg-orange-50 hover:bg-orange-100 disabled:opacity-40 text-orange-600 text-xs rounded-lg font-semibold">
-                          90일 후 삭제 예약
-                        </button>
-                      </>
+                  <div className="lf-p12-co-meta">
+                    <span>멤버 <b>{c.members.length}</b>명</span>
+                    {admin?.subscription_end_date && (
+                      <span>만료일 <b>{formatDate(admin.subscription_end_date)}</b></span>
                     )}
-                    <button
-                      onClick={() => { setDeleteTarget(c); setDeleteConfirmText(''); }}
-                      className="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs rounded-lg font-semibold ml-auto"
-                    >
-                      🗑️ 완전 삭제
-                    </button>
+                    {admin?.max_members != null && (
+                      <span>최대 <b>{admin.max_members}</b>명</span>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
-          {companies.length === 0 && (
-            <div className="col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center text-gray-400">
-              <p className="text-4xl mb-2">🏢</p><p className="text-sm">등록된 회사가 없어요.</p>
-            </div>
-          )}
-        </div>
+
+                  {admin?.data_deletion_at && (
+                    <div className="lf-p12-banner is-warn">
+                      <span className="lf-p12-tile is-warn is-sm"><AdminIcon name="alert" size={15} /></span>
+                      <span className="lf-p12-banner-b">
+                        삭제 예정일: {formatDate(admin.data_deletion_at)} (D-{info.daysToDelete})
+                      </span>
+                      <button
+                        type="button"
+                        className="lf-p12-b is-dng is-sm"
+                        disabled={busy}
+                        onClick={() => handleCancelDeletion(admin)}
+                      >
+                        예약 취소
+                      </button>
+                    </div>
+                  )}
+
+                  {admin && (
+                    <div className="lf-p12-co-acts">
+                      <button
+                        type="button"
+                        className="lf-p12-b is-oksolid is-sm"
+                        disabled={busy}
+                        onClick={() => handleActivate(admin)}
+                      >
+                        <AdminIcon name="check" size={14} />
+                        <span>결제완료 처리 (1년)</span>
+                      </button>
+                      <button type="button" className="lf-p12-b is-tonal is-sm" disabled={busy} onClick={() => handleExtendTrial(admin, 7)}>
+                        체험 +7일
+                      </button>
+                      <button type="button" className="lf-p12-b is-tonal is-sm" disabled={busy} onClick={() => handleExtendTrial(admin, 15)}>
+                        체험 +15일
+                      </button>
+                      <button type="button" className="lf-p12-b is-tonal is-sm" disabled={busy} onClick={() => handleExtendTrial(admin, 30)}>
+                        체험 +30일
+                      </button>
+                      <button type="button" className="lf-p12-b is-dng is-sm" disabled={busy} onClick={() => handleSuspend(admin)}>
+                        {admin.subscription_status === 'cancelled' ? '정지 해제' : '즉시 정지'}
+                      </button>
+                      {!admin.data_deletion_at && (
+                        <>
+                          <button type="button" className="lf-p12-b is-dng is-sm" disabled={busy} onClick={() => handleScheduleDeletion(admin, 30)}>
+                            30일 후 삭제 예약
+                          </button>
+                          <button type="button" className="lf-p12-b is-dng is-sm" disabled={busy} onClick={() => handleScheduleDeletion(admin, 90)}>
+                            90일 후 삭제 예약
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="lf-p12-b is-danger-solid is-sm"
+                        onClick={() => { setDeleteTarget(c); setDeleteConfirmText(''); }}
+                      >
+                        <AdminIcon name="trash" size={14} />
+                        <span>완전 삭제</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </main>
 
+      {/* ── 회사 완전 삭제 모달 (회사명 일치 확인 입력) ── */}
       {deleteTarget && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
-            <h3 className="text-lg font-bold text-red-600">⚠️ 회사 완전 삭제</h3>
-            <p className="text-sm text-gray-600">
-              <b>{deleteTarget.company_name}</b> 회사의 모든 팀원({deleteTarget.members.length}명), 현장, 승강기 캐시, 초대코드가
-              <b className="text-red-600"> 영구적으로 삭제</b>됩니다. 이 작업은 되돌릴 수 없어요.
-            </p>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                확인을 위해 회사명 <b>"{deleteTarget.company_name}"</b>을 정확히 입력해주세요
-              </label>
-              <input
-                type="text"
-                value={deleteConfirmText}
-                onChange={e => setDeleteConfirmText(e.target.value)}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
-              />
-            </div>
-            <div className="flex gap-3 pt-2">
-              <button onClick={() => setDeleteTarget(null)} className="flex-1 border border-gray-300 text-gray-600 py-3 rounded-xl font-semibold hover:bg-gray-50">
-                취소
+        <div className="lf-p12-mov" role="presentation" onClick={closeDeleteModal}>
+          <div className="lf-p12-mdl is-sm" role="dialog" aria-modal="true" aria-label="회사 완전 삭제" onClick={e => e.stopPropagation()}>
+            <div className="lf-p12-mdl-h">
+              <span className="lf-p12-tile is-dng"><AdminIcon name="alert" size={18} /></span>
+              <h2 className="lf-p12-mdl-t">회사 완전 삭제</h2>
+              <button type="button" className="lf-p12-mdl-x" aria-label="닫기" onClick={closeDeleteModal}>
+                <AdminIcon name="x" size={20} />
               </button>
+            </div>
+            <div className="lf-p12-mdl-b">
+              <p className="lf-p12-small" style={{ fontWeight: 600, lineHeight: 1.6, color: 'var(--lf-text-soft)', wordBreak: 'keep-all', margin: 0 }}>
+                <b style={{ color: 'var(--lf-text)' }}>{deleteTarget.company_name}</b> 회사의 모든 팀원({deleteTarget.members.length}명), 현장, 승강기 캐시, 초대코드가{' '}
+                <b style={{ color: 'var(--lf-danger-text)' }}>영구적으로 삭제</b>됩니다. 이 작업은 되돌릴 수 없어요.
+              </p>
+              <div className="lf-p12-fld">
+                <label className="lf-p12-flabel" htmlFor="coDelText" style={{ flexWrap: 'wrap' }}>
+                  확인을 위해 회사명 <b>&quot;{deleteTarget.company_name}&quot;</b>을 정확히 입력해주세요
+                </label>
+                <input
+                  id="coDelText"
+                  className="lf-p12-inp"
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={e => setDeleteConfirmText(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            </div>
+            <div className="lf-p12-mdl-f">
+              <button type="button" className="lf-p12-b is-sec" onClick={closeDeleteModal}>취소</button>
               <button
+                type="button"
+                className="lf-p12-b is-danger-solid"
                 onClick={handlePermanentDelete}
                 disabled={deleteLoading || deleteConfirmText !== deleteTarget.company_name}
-                className="flex-1 bg-red-600 text-white py-3 rounded-xl font-semibold hover:bg-red-700 disabled:opacity-40"
               >
-                {deleteLoading ? '삭제 중...' : '영구 삭제'}
+                <AdminIcon name="trash" size={15} />
+                <span>{deleteLoading ? '삭제 중...' : '영구 삭제'}</span>
               </button>
             </div>
           </div>
         </div>
       )}
     </div>
+
+    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
+    <TabBar active="admin" />
+    </>
   );
 }
