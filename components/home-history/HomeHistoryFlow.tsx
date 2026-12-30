@@ -374,7 +374,6 @@ export default function HomeHistoryFlow({ variant }: Props) {
   const openQr = useCallback(() => {
     resetQr();
     setQrOpen(true);
-    setTimeout(() => { try { qrInputRef.current?.focus({ preventScroll: true }); } catch { /* noop */ } }, 60);
   }, [resetQr]);
 
   const stopCamera = useCallback(() => {
