@@ -312,7 +312,6 @@ export default function MonthGrid({
             o.ev.site_name,
             planNames || (o.ev.elevator_id && !o.ev.plans ? '호기 지정' : ''),
             o.ev.team,
-            o.ev.assignee,
           ].filter(Boolean).join(' · ');
           return (
             <button key={o.key} onClick={() => onOpenEvent(o.ev)} style={{
@@ -371,7 +370,7 @@ export default function MonthGrid({
                         {tm && <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{tm}</span>}
                       </div>
                       <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {[fmtRange(d0, d1), o.ev.site_name, o.ev.assignee].filter(Boolean).join(' · ')}
+                        {[fmtRange(d0, d1), o.ev.site_name].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                   </button>

@@ -96,7 +96,7 @@ export default function AgendaList({
                         </div>
                       );
                     })()}
-                    {(o.ev.site_name || o.ev.team || o.ev.assignee) && (
+                    {(o.ev.site_name || o.ev.team) && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: NV.faint, marginTop: 3, flexWrap: 'wrap' }}>
                         {o.ev.site_name && <span>{o.ev.site_name}</span>}
                         {o.ev.team && (
@@ -104,7 +104,6 @@ export default function AgendaList({
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: teamColor(o.ev.team) }} />{o.ev.team}
                           </span>
                         )}
-                        {o.ev.assignee && <span>· {o.ev.assignee}</span>}
                       </div>
                     )}
                     <InspectorChips memo={o.ev.memo} marginTop={5} />
