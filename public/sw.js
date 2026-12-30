@@ -5,12 +5,19 @@ self.addEventListener('push', function (event) {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
+    silent: false,
+    vibrate: [250, 120, 250, 120, 400],
+    requireInteraction: true,
+    renotify: true,
     data: { url: data.url || '/', tag: data.tag || '' },
   };
   // 같은 날 요약 알림(tag)이 알림창에 여러 개 쌓이지 않고 한 자리에서 갱신되게 한다.
   if (data.tag) {
     options.tag = data.tag;
-    try { options.renotify = true; } catch (e) {}
+    options.renotify = true;
+  } else {
+    // renotify: true 는 tag 가 비어 있으면 showNotification 이 거부(TypeError)하므로 tag 없는 알림만 끈다.
+    delete options.renotify;
   }
   event.waitUntil(self.registration.showNotification(title, options));
 });

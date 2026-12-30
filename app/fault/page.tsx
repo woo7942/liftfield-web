@@ -151,6 +151,31 @@ const ALL_TEAMS = '전체';
 // 팀 이름 표시: 이미 '팀'으로 끝나면 그대로 ('파주 1팀'), 아니면 '팀'을 붙임
 const teamLabel = (t?: string) => (!t ? '' : /팀$/.test(t.trim()) ? t.trim() : `${t.trim()}팀`);
 
+// ── 미처리콜 v2 — 규칙 딱 1개: status !== '완료' AND 접수(created_at) 후 2시간(120분) 초과 ──
+// 딱 120분은 제외하고 121분부터 포함. 접수 확인·현장 도착만으로는 빠지지 않고 '완료'가 되어야 빠진다.
+const UNHANDLED_MIN = 120;
+const UNHANDLED_MS = UNHANDLED_MIN * 60 * 1000;
+const isUnhandledFault = (f: FaultReport, nowMs: number): boolean => {
+  if (f.status === '완료' || !f.created_at) return false;
+  const t = new Date(f.created_at).getTime();
+  if (isNaN(t)) return false;
+  return nowMs - t > UNHANDLED_MS;
+};
+const unhandledElapsedMin = (f: FaultReport, nowMs: number): number => {
+  const t = f.created_at ? new Date(f.created_at).getTime() : NaN;
+  if (isNaN(t)) return 0;
+  return Math.max(0, Math.floor((nowMs - t) / 60000));
+};
+const fmtUnhandledElapsed = (mins: number): string => {
+  const m = Math.max(0, Math.floor(mins));
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (!h) return `${r}분 경과`;
+  return r ? `${h}시간 ${r}분 경과` : `${h}시간 경과`;
+};
+const UNHANDLED_STATUS_LABEL: Record<string, string> = { '접수대기': '접수대기', '접수': '접수', '처리중': '처리중' };
+const UNHANDLED_STATUS_CLS: Record<string, string> = { '접수대기': 'is-wait', '접수': 'is-acc', '처리중': 'is-prog' };
+
 export default function FaultPage() {
   const router = useRouter();
   const toast = useToast();
@@ -165,6 +190,14 @@ export default function FaultPage() {
   const [search, setSearch] = useState('');
   const [teamFilter, setTeamFilter] = useState(ALL_TEAMS);
   const [statusFilter, setStatusFilter] = useState('전체');
+  // ── 상단 탭 2개: 전체 고장 / 미처리콜 (v2) ──
+  const [faultView, setFaultView] = useState<'all' | 'unhandled'>('all');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    // 페이지를 오래 열어 둬도 2시간 경계가 제때 넘어오도록 1분마다 기준 시각만 갱신 (DB 요청 0)
+    const id = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
   // ── 월별 보기 ──
   const [ym, setYm] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() + 1 }; });
   const [showAnalysis, setShowAnalysis] = useState(false);
@@ -376,9 +409,11 @@ export default function FaultPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userIds,
-          title: '🚨 새 고장 접수',
-          body: `${siteName} ${hogiNo} - ${content}`,
+          title: `🚨 ${siteName} 고장 접수`,
+          body: `${hogiNo} - ${content}`,
           url: '/fault',
+          // 매 건 별도 알림 — 같은 tag 가 이전 알림을 조용히 덮어쓰지 않게 고유 태그
+          tag: `fault-${siteName}-${hogiNo}-${Date.now()}`,
         }),
       });
     } catch (err) {
@@ -778,6 +813,12 @@ export default function FaultPage() {
   const monthFaults = teamFaults.filter(f => inMonthOf(f.created_at, ym.y, ym.m) || isCarry(f));
   const monthOnly = teamFaults.filter(f => inMonthOf(f.created_at, ym.y, ym.m));
   const carryCount = monthFaults.filter(isCarry).length;
+  // ── 미처리콜 v2: 규칙 하나(status !== '완료' AND created_at 후 120분 초과) → 오래된 순 ──
+  // 팀·월 필터와 무관하게 회사 전체 고장에서 찾는다 (월을 넘겨 남은 건이야말로 미처리콜).
+  const unhandledFaults = faults
+    .filter(f => isUnhandledFault(f, nowMs))
+    .sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
+  const unhandledCount = unhandledFaults.length;
   const moveMonth = (n: number) => setYm(c => { const d = new Date(c.y, c.m - 1 + n, 1); return { y: d.getFullYear(), m: d.getMonth() + 1 }; });
 
   // 월 요약
@@ -1127,7 +1168,35 @@ const groupedElevators = useMemo(() => {
         }
       />
 
+      {/* ── 상단 탭 2개만: 전체 고장 / 미처리콜 (v2) ── */}
+      <div className="lf-fu2-tabbar" role="tablist" aria-label="고장 보기">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={faultView === 'all'}
+          className="lf-fu2-tab"
+          onClick={() => setFaultView('all')}
+        >
+          <svg className="lf-fu2-ic" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg>
+          전체 고장
+          <b className="lf-fu2-tabn">{monthFaults.length}</b>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={faultView === 'unhandled'}
+          className="lf-fu2-tab"
+          onClick={() => setFaultView('unhandled')}
+        >
+          <svg className="lf-fu2-ic" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+          미처리콜
+          <b className="lf-fu2-tabn is-dng">{unhandledCount}</b>
+        </button>
+      </div>
+
       <div style={{ maxWidth: 920, margin: '0 auto' }}>
+      {faultView === 'all' ? (
+        <>
         {/* ── 월 선택 ── */}
         <div style={{ padding: '0 16px 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
           <button onClick={() => moveMonth(-1)} style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface, color: LF.muted, fontWeight: 800, cursor: 'pointer' }}>‹</button>
@@ -1265,8 +1334,9 @@ const groupedElevators = useMemo(() => {
             const hoursAgo = f.created_at ? (Date.now() - new Date(f.created_at).getTime()) / 3600000 : 0;
             const urgent = f.status === '접수대기' && hoursAgo >= 2;
             const chipColor = urgent ? LF.danger : color;
+            const unhandled = isUnhandledFault(f, nowMs);
             return (
-              <UiCard key={f.id} accent={chipColor} padding="12px 14px" style={{ marginBottom: 10 }}>
+              <UiCard key={f.id} data-fault-id={f.id} data-unhandled-card={unhandled ? '1' : '0'} accent={chipColor} padding="12px 14px" style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <div
                     style={{
@@ -1283,6 +1353,11 @@ const groupedElevators = useMemo(() => {
                       <span style={{ padding: '2px 7px', borderRadius: 6, background: tint(chipColor, 8), color: chipColor, fontSize: 11, fontWeight: 800 }}>
                         {urgent ? '긴급' : STATUS_LABEL[f.status] || f.status}
                       </span>
+                      {unhandled && (
+                        <span data-unhandled="1" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 7px', borderRadius: 6, background: 'var(--lf-danger-soft)', color: 'var(--lf-danger-text)', border: '1px solid var(--lf-danger-line)', fontSize: 11, fontWeight: 800 }}>
+                          <span aria-hidden style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />미처리콜
+                        </span>
+                      )}
                       {isCarry(f) && <span style={{ padding: '2px 7px', borderRadius: 6, background: tint(LF.danger, 7), color: LF.danger, fontSize: 11, fontWeight: 800 }}>이월</span>}
                       {f.team && <span style={{ fontSize: 11.5, color: LF.faint, fontWeight: 600 }}>{teamLabel(f.team)}</span>}
                       {f.equip_type && <span style={{ fontSize: 11.5, color: LF.faint }}>· {f.equip_type}</span>}
@@ -1323,6 +1398,49 @@ const groupedElevators = useMemo(() => {
             );
           })}
         </div>
+        </>
+      ) : (
+        /* ── 미처리콜 탭 (v2 초간단) — 타일 0 · 분류 칩 0 · 안내 한 줄 + 카드만 ── */
+        <div className="lf-fu2-ulist" role="tabpanel" aria-label="미처리콜">
+          <p className="lf-fu2-guide">
+            <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>
+            접수 후 2시간 넘도록 완료 안 된 건 · 오래된 순
+          </p>
+          {unhandledFaults.length === 0 ? (
+            <div className="lf-fu2-empty">
+              <span className="lf-fu2-em-ic" aria-hidden="true">
+                <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+              </span>
+              <b>미처리콜이 없어요</b>
+              <span>접수 후 2시간 넘도록 완료 안 된 건이 없습니다.</span>
+            </div>
+          ) : (
+            unhandledFaults.map((f) => (
+              <article key={f.id} className={`lf-fu2-card ${UNHANDLED_STATUS_CLS[f.status] || 'is-acc'}`} data-id={f.id} data-status={f.status}>
+                <div className="lf-fu2-top">
+                  <span className="lf-fu2-st">{UNHANDLED_STATUS_LABEL[f.status] || f.status}</span>
+                  {f.team && <span className="lf-fu2-team">{teamLabel(f.team)}</span>}
+                  <span className="lf-fu2-elapsed">{fmtUnhandledElapsed(unhandledElapsedMin(f, nowMs))}</span>
+                </div>
+                <h3 className="lf-fu2-title">{f.site_name} · {f.hogi_no}</h3>
+                <p className="lf-fu2-content">{f.content}</p>
+                <div className="lf-fu2-foot">
+                  <div className="lf-fu2-assign">담당 <b>{f.assigned_name || '미배정'}</b></div>
+                  {f.status === '접수대기' && (
+                    <UiButton variant="primary" height={44} onClick={() => handleReceive(f)}>접수 확인</UiButton>
+                  )}
+                  {f.status === '접수' && (
+                    <UiButton variant="primary" height={44} onClick={() => handleSetInProgress(f)}>현장 도착</UiButton>
+                  )}
+                  {f.status === '처리중' && (
+                    <UiButton variant="primary" height={44} onClick={() => openDetail(f)}>처리내용 입력</UiButton>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      )}
       </div>
 
       {/* ===================== 고장 접수 모달 ===================== */}

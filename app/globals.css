@@ -8966,3 +8966,39 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 .lf-p12-act-ttl { font-size: 13px; font-weight: 700; color: var(--lf-text); }
 .lf-p12-act-sub { font-size: 11.5px; font-weight: 600; color: var(--lf-muted); }
 .lf-p12-act-email { font-size: 12.5px; font-weight: 700; color: var(--lf-text); word-break: break-all; }
+
+/* ============================================================================
+   고장접수(/fault) 미처리콜 v2 — 상단 탭 2개 · 미처리콜 카드  (.lf-fu2-*)
+   · 기준 시안: work/ui-audit/fault-unhandled-calls/v2-simple
+   · /fault 안에서만 쓰는 격리 클래스 — 전역 --lf-* 토큰 재정의 없음 (다른 화면·다른 탭 영향 0)
+   ============================================================================ */
+.lf-fu2-tabbar { max-width: 920px; margin: 0 auto; padding: 10px 16px 0; display: flex; gap: 8px; }
+.lf-fu2-tab { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--lf-border); background: var(--lf-surface); color: var(--lf-text-soft); font-family: inherit; font-size: 14px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; white-space: nowrap; line-height: 1.2; cursor: pointer; }
+.lf-fu2-tab:hover { border-color: var(--lf-border-strong); }
+.lf-fu2-tab[aria-selected="true"] { border-color: var(--lf-accent); background: var(--lf-accent-soft); color: var(--lf-tonal-text); box-shadow: inset 0 0 0 1px var(--lf-accent); }
+.lf-fu2-ic { flex: none; }
+.lf-fu2-tabn { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--lf-chip-bg); color: var(--lf-chip-fg); border: 1px solid var(--lf-chip-line); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.lf-fu2-tabn.is-dng { background: var(--lf-danger-soft); color: var(--lf-danger-text); border-color: var(--lf-danger-line); }
+
+.lf-fu2-ulist { padding: 12px 16px 40px; display: flex; flex-direction: column; gap: 10px; }
+.lf-fu2-guide { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--lf-text-soft); line-height: 1.45; padding: 2px 2px 0; word-break: keep-all; }
+.lf-fu2-guide svg { flex: none; color: var(--lf-danger); }
+.lf-fu2-card { background: var(--lf-surface); border: 1px solid var(--lf-border); border-left: 4px solid var(--fu2-st-line, var(--lf-border-strong)); border-radius: 14px; padding: 12px 14px 12px 12px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.lf-fu2-card.is-wait { --fu2-st-fg: var(--lf-warn-text); --fu2-st-bg: var(--lf-warn-soft); --fu2-st-line: var(--lf-warn); --fu2-st-bd: var(--lf-warn-line); }
+.lf-fu2-card.is-acc { --fu2-st-fg: var(--lf-chip-fg); --fu2-st-bg: var(--lf-chip-bg); --fu2-st-line: var(--lf-chip-fg); --fu2-st-bd: var(--lf-chip-line); }
+.lf-fu2-card.is-prog { --fu2-st-fg: #1D4ED8; --fu2-st-bg: #EFF6FF; --fu2-st-line: #1D4ED8; --fu2-st-bd: #BFDBFE; }
+:root[data-theme="dark"] .lf-fu2-card.is-prog { --fu2-st-fg: #93C5FD; --fu2-st-bg: #1E3A5F; --fu2-st-line: #60A5FA; --fu2-st-bd: #2563EB; }
+.lf-fu2-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.lf-fu2-st { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; background: var(--fu2-st-bg); color: var(--fu2-st-fg); border: 1px solid var(--fu2-st-bd); font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.lf-fu2-team { font-size: 11.5px; font-weight: 700; color: var(--lf-muted); white-space: nowrap; }
+.lf-fu2-elapsed { margin-left: auto; padding: 3px 8px; border-radius: 7px; background: var(--lf-danger-soft); color: var(--lf-danger-text); border: 1px solid var(--lf-danger-line); font-size: 12px; font-weight: 800; letter-spacing: -.1px; white-space: nowrap; }
+.lf-fu2-title { margin: 0; font-size: 15px; font-weight: 800; color: var(--lf-text); letter-spacing: -.2px; line-height: 1.35; word-break: keep-all; }
+.lf-fu2-content { margin: 0; font-size: 13px; font-weight: 500; color: var(--lf-text-soft); line-height: 1.5; word-break: keep-all; white-space: pre-wrap; }
+.lf-fu2-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--lf-border); padding-top: 10px; margin-top: 2px; }
+.lf-fu2-assign { font-size: 12px; font-weight: 600; color: var(--lf-muted); white-space: nowrap; }
+.lf-fu2-assign b { color: var(--lf-text-soft); font-weight: 800; }
+.lf-fu2-foot .lf-btn { margin-left: auto; }
+.lf-fu2-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 38px 16px; color: var(--lf-text-soft); font-size: 12.5px; font-weight: 600; line-height: 1.5; word-break: keep-all; }
+.lf-fu2-empty b { font-size: 15px; font-weight: 800; color: var(--lf-text); }
+.lf-fu2-em-ic { width: 46px; height: 46px; border-radius: 14px; background: #ECFDF5; color: #047857; display: grid; place-items: center; border: 1px solid #A7F3D0; margin-bottom: 4px; }
+:root[data-theme="dark"] .lf-fu2-em-ic { background: #0F3D2E; color: #6EE7B7; border-color: #1E6B52; }

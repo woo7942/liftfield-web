@@ -47,7 +47,10 @@ export async function sendPushToUsers(userIds: string[], payload: PushPayload) {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
-          payloadStr
+          payloadStr,
+          // 안드로이드 Doze/절전 모드에서도 지연·무음 처리되지 않도록 높은 우선순위로 발송
+          // (고장뿐 아니라 자재신청·휴가/연차·검사일정 등 LiftField 모든 웹 푸시에 공통 적용)
+          { urgency: 'high', TTL: 3600 }
         );
         sent++;
       } catch (err: any) {
