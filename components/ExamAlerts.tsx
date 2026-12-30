@@ -100,8 +100,10 @@ export default function ExamAlerts() {
     ensurePushSubscription({ userId: snap.uid, companyId: snap.companyId, team: snap.team })
       .then((res) => {
         if (res.ok && open) setPushStatus("subscribed");
+        // P2-7: 구독 보증 실패를 조용히 삼키지 않는다(원인 추적용 로그 — default/denied/unsupported 는 정상 흐름)
+        else if (!res.ok && res.reason === "error") console.warn("[push] 검사 알림 구독 보증 실패:", res.message || res.reason);
       })
-      .catch(() => {});
+      .catch((err) => console.warn("[push] 검사 알림 구독 보증 예외:", err));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snap.ready, snap.personal, snap.uid, snap.companyId]);
 

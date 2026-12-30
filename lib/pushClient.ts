@@ -59,7 +59,9 @@ async function getRegistration(): Promise<ServiceWorkerRegistration | null> {
     const reg = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
     return reg || (await navigator.serviceWorker.getRegistration("/")) || null;
-  } catch {
+  } catch (e) {
+    // P2-7: 서비스워커 등록 실패도 조용히 사라지지 않게 남긴다
+    console.warn("[push] 서비스워커 등록 실패:", e);
     return null;
   }
 }

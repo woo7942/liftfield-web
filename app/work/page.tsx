@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
@@ -242,102 +242,168 @@ export default function WorkPage() {
   const [activeSites, setActiveSites] = useState(0);
   const [completedToday, setCompletedToday] = useState(0);
 
+  // ── P2-8: /work 홈 60초 폴링 최적화 ─────────────────────────────
+  //  · 탭이 숨겨진 동안(document.hidden)에는 60초 폴링을 건너뛴다(배터리·egress 절약).
+  //  · 숨김 동안 건너뛴 갱신이 있으면(= 마지막 조회 후 60초 경과) 탭 복귀 시 visibilitychange 로 1회만 갱신.
+  //  · 사용자 정보 조회 뒤 고장·자재·(현장→검사) 3묶음을 Promise.all 로 병렬 조회한다.
+  //  · safety_inspections 는 applc_en_dt 최신순 + 1,000행 페이지네이션(상한 5,000행)으로
+  //    Supabase 기본 1,000행 상한에 잘려 임박·초과 숫자가 틀어지지 않게 한다.
+  const POLL_MS = 60000;
+  const INSPECT_PAGE = 1000;
+  const INSPECT_MAX_PAGES = 5;
+  const aliveRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const lastFetchAtRef = useRef(0);
+
   useEffect(() => {
+    aliveRef.current = true;
     fetchAll();
-    const t = setInterval(fetchAll, 60000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (document.hidden) return; // 탭 숨김 → 폴링 건너뜀
+      fetchAll();
+    }, POLL_MS);
+    const onVisibility = () => {
+      if (document.hidden) return;
+      // 탭 복귀: 숨겨진 동안 건너뛴 폴링이 있을 만큼 오래됐을 때만 1회 갱신
+      if (Date.now() - lastFetchAtRef.current >= POLL_MS) fetchAll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      aliveRef.current = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   async function fetchAll() {
-    const { data: authData } = await supabase.auth.getUser();
-    const uid = authData?.user?.id;
-    if (!uid) return;
+    if (inFlightRef.current) return; // 이전 조회가 아직 진행 중이면 중복 조회를 건너뛴다
+    inFlightRef.current = true;
+    lastFetchAtRef.current = Date.now();
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      const uid = authData?.user?.id;
+      if (!uid) return;
 
-    // 1) 로그인 사용자 정보
-    const { data: userData, error: userErr } = await supabase.from("users").select("*").eq("id", uid).single();
-    if (userErr) console.error("USER QUERY ERROR:", userErr.message);
-    setUserRaw(userData);
+      // 1) 로그인 사용자 정보 (아래 고장·자재·현장/검사 조회가 모두 이 결과에 의존)
+      const { data: userData, error: userErr } = await supabase.from("users").select("*").eq("id", uid).single();
+      if (userErr) console.error("USER QUERY ERROR:", userErr.message);
+      if (!aliveRef.current) return;
+      setUserRaw(userData);
 
-    const team = pick(userData, ["team", "team_name"], "");
-    // 개인 계정: 팀 대신 내 워크스페이스(company_id) 기준으로 조회한다
-    const personal = accountTypeOf(userData) === "personal";
-    const companyId = pick(userData, ["company_id"], null);
+      const team = pick(userData, ["team", "team_name"], "");
+      // 개인 계정: 팀 대신 내 워크스페이스(company_id) 기준으로 조회한다
+      const personal = accountTypeOf(userData) === "personal";
+      const companyId = pick(userData, ["company_id"], null);
+      const userTeamName = pick(userData, ["team"], "");
+      const userCompanyId = companyId;
 
-    // 2) 고장 (회사: team 컬럼 / 개인: company_id)
-    let faultQuery = supabase.from("fault_reports").select("*").order("created_at", { ascending: true }).limit(30);
-    faultQuery = personal ? faultQuery.eq("company_id", companyId ?? "") : faultQuery.eq("team", team);
-    const { data: faultData, error: faultErr } = await faultQuery;
-    if (faultErr) console.error("FAULT QUERY ERROR:", faultErr.message);
-    const openFaults = (faultData ?? []).filter((f) => pick(f, ["status"], "접수대기") !== "완료");
-    setFaults(openFaults);
+      // 2) 고장 (회사: team 컬럼 / 개인: company_id)
+      let faultQuery = supabase.from("fault_reports").select("*").order("created_at", { ascending: true }).limit(30);
+      faultQuery = personal ? faultQuery.eq("company_id", companyId ?? "") : faultQuery.eq("team", team);
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    setCompletedToday(
-      (faultData ?? []).filter(
-        (f) => pick(f, ["status"]) === "완료" && new Date(pick(f, ["created_at"], 0)) >= todayStart
-      ).length
-    );
+      // 3) 자재 (회사: team 컬럼 / 개인: company_id)
+      // material_requests 실제 날짜 컬럼은 request_at (requested_at 컬럼은 DB에 없다 — 42703 방지)
+      let materialQuery = supabase.from("material_requests").select("*").order("request_at", { ascending: true }).limit(30);
+      materialQuery = personal ? materialQuery.eq("company_id", companyId ?? "") : materialQuery.eq("team", team);
 
-    // 3) 자재 (회사: team 컬럼 / 개인: company_id)
-    // material_requests 실제 날짜 컬럼은 request_at (requested_at 컬럼은 DB에 없다 — 42703 방지)
-    let materialQuery = supabase.from("material_requests").select("*").order("request_at", { ascending: true }).limit(30);
-    materialQuery = personal ? materialQuery.eq("company_id", companyId ?? "") : materialQuery.eq("team", team);
-    const { data: materialData, error: matErr } = await materialQuery;
-    if (matErr) console.error("MATERIAL QUERY ERROR:", matErr.message);
-    const pendingMaterials = (materialData ?? []).filter((m) => pick(m, ["status"]) !== "교체완료");
-    setMaterials(pendingMaterials);
+      // 4) 현장 목록(개인: company_id 전체 / 회사: 팀 기준) → 검사 조회 및 담당 현장 수
+      const loadSitesAndInspects = async () => {
+        let siteIds: string[] = [];
 
-    // 4) 현장 목록(개인: company_id 전체 / 회사: 팀 기준) → 검사 필터 및 담당 현장 수
-    const userTeamName = pick(userData, ["team"], "");
-    const userCompanyId = companyId;
+        if (personal && userCompanyId) {
+          const { data: siteRows, error: siteErr } = await supabase
+            .from("sites")
+            .select("id")
+            .eq("company_id", userCompanyId);
+          if (siteErr) {
+            console.error("SITE QUERY ERROR:", siteErr.message);
+          } else {
+            siteIds = (siteRows ?? [])
+              .map((s: { id: string }) => s.id)
+              .filter((id: string | null | undefined): id is string => Boolean(id));
+          }
+        } else if (userTeamName) {
+          let siteQuery = supabase.from("sites").select("id").eq("team", userTeamName);
+          if (userCompanyId) {
+            siteQuery = siteQuery.eq("company_id", userCompanyId);
+          }
+          const { data: siteRows, error: siteErr } = await siteQuery;
 
-    let siteIds: string[] = [];
+          if (siteErr) {
+            console.error("SITE QUERY ERROR:", siteErr.message);
+          } else {
+            siteIds = (siteRows ?? [])
+              .map((s: { id: string }) => s.id)
+              .filter((id: string | null | undefined): id is string => Boolean(id));
+          }
+        }
 
-    if (personal && userCompanyId) {
-      const { data: siteRows, error: siteErr } = await supabase
-        .from("sites")
-        .select("id")
-        .eq("company_id", userCompanyId);
-      if (siteErr) {
-        console.error("SITE QUERY ERROR:", siteErr.message);
-      } else {
-        siteIds = (siteRows ?? [])
-          .map((s: { id: string }) => s.id)
-          .filter((id: string | null | undefined): id is string => Boolean(id));
-      }
-    } else if (userTeamName) {
-      let siteQuery = supabase.from("sites").select("id").eq("team", userTeamName);
-      if (userCompanyId) {
-        siteQuery = siteQuery.eq("company_id", userCompanyId);
-      }
-      const { data: siteRows, error: siteErr } = await siteQuery;
+        if (siteIds.length === 0) return { siteIds, inspectRows: [] as any[], inspErr: null as any };
 
-      if (siteErr) {
-        console.error("SITE QUERY ERROR:", siteErr.message);
-      } else {
-        siteIds = (siteRows ?? [])
-          .map((s: { id: string }) => s.id)
-          .filter((id: string | null | undefined): id is string => Boolean(id));
-      }
-    }
+        // 5) safety_inspections — applc_en_dt 최신순으로 1,000행씩 이어 받는다.
+        //    Supabase(PostgREST)는 한 응답을 최대 1,000행으로 자르므로 .range() 로 다음 페이지를 조회.
+        //    최신순이라 상한(5페이지=5,000행) 안에서 가장 최근 검사행부터 확보된다.
+        const inspectRows: any[] = [];
+        let inspErr: any = null;
+        for (let page = 0; page < INSPECT_MAX_PAGES; page++) {
+          const from = page * INSPECT_PAGE;
+          const { data: pageRows, error } = await supabase
+            .from("safety_inspections")
+            .select("id, site_name, hogi_no, applc_en_dt, site_id")
+            .in("site_id", siteIds)
+            .order("applc_en_dt", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, from + INSPECT_PAGE - 1);
+          if (error) {
+            inspErr = error;
+            break;
+          }
+          inspectRows.push(...(pageRows ?? []));
+          if (!pageRows || pageRows.length < INSPECT_PAGE) break;
+          if (page === INSPECT_MAX_PAGES - 1) {
+            console.warn(`[work] safety_inspections 상한(${INSPECT_PAGE * INSPECT_MAX_PAGES}행) 도달 — 이후 행은 계산에서 제외`);
+          }
+        }
+        return { siteIds, inspectRows, inspErr };
+      };
 
-    setActiveSites(siteIds.length);
+      // 2~4) 서로 독립된 3묶음을 병렬로 조회한다 (기존 직렬 await 5단계 → 사용자 1단계 + 병렬 1단계)
+      const [faultRes, materialRes, siteInspectRes] = await Promise.all([
+        faultQuery,
+        materialQuery,
+        loadSitesAndInspects(),
+      ]);
 
-    if (siteIds.length === 0) {
-      setInspects([]);
-    } else {
-      const { data: inspectData, error: inspErr } = await supabase
-        .from("safety_inspections")
-        .select("id, site_name, hogi_no, applc_en_dt, site_id")
-        .in("site_id", siteIds);
+      if (!aliveRef.current) return;
 
-      if (inspErr) {
-        console.error("INSPECT QUERY ERROR:", inspErr.message);
+      const { data: faultData, error: faultErr } = faultRes;
+      if (faultErr) console.error("FAULT QUERY ERROR:", faultErr.message);
+      const openFaults = (faultData ?? []).filter((f) => pick(f, ["status"], "접수대기") !== "완료");
+      setFaults(openFaults);
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      setCompletedToday(
+        (faultData ?? []).filter(
+          (f) => pick(f, ["status"]) === "완료" && new Date(pick(f, ["created_at"], 0)) >= todayStart
+        ).length
+      );
+
+      const { data: materialData, error: matErr } = materialRes;
+      if (matErr) console.error("MATERIAL QUERY ERROR:", matErr.message);
+      const pendingMaterials = (materialData ?? []).filter((m) => pick(m, ["status"]) !== "교체완료");
+      setMaterials(pendingMaterials);
+
+      setActiveSites(siteInspectRes.siteIds.length);
+
+      if (siteInspectRes.siteIds.length === 0) {
+        setInspects([]);
+      } else if (siteInspectRes.inspErr) {
+        console.error("INSPECT QUERY ERROR:", siteInspectRes.inspErr.message);
         setInspects([]);
       } else {
         const latestByKey = new Map<string, any>();
-        (inspectData ?? []).forEach((row: any) => {
+        siteInspectRes.inspectRows.forEach((row: any) => {
           const key = `${row.site_id}_${row.hogi_no ?? ""}`;
           const existing = latestByKey.get(key);
           if (!existing || String(row.applc_en_dt) > String(existing.applc_en_dt)) {
@@ -363,6 +429,8 @@ export default function WorkPage() {
 
         setInspects(filtered.slice(0, 30));
       }
+    } finally {
+      inFlightRef.current = false;
     }
   }
 

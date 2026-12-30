@@ -297,8 +297,12 @@ export default function FaultPage() {
           companyId: userInfo.company_id,
           team: userInfo.team,
         })
-          .then((res) => { if (res.ok) setPushEnabled(true); })
-          .catch(() => {});
+          .then((res) => {
+            if (res.ok) setPushEnabled(true);
+            // P2-7: 구독 보증 실패를 조용히 삼키지 않는다(원인 추적용 로그)
+            else if (res.reason === 'error') console.warn('[push] 고장 알림 구독 보증 실패:', res.message || res.reason);
+          })
+          .catch((err) => console.warn('[push] 고장 알림 구독 보증 예외:', err));
       }
     }
   }, [userInfo]);
