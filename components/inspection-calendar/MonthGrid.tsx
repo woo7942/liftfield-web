@@ -3,6 +3,7 @@ import { Panel } from './ui';
 import { holidayOf } from './holidays';
 import { NV, WEEK_KO, addDays, dowOf, fmtRange, fmtTime, hasTime, planForDay, timeLabel, todayStr } from './util';
 import { useBackClose } from '@/lib/useBackClose';
+import InspectorChips from './InspectorChips';
 
 // ─────────────────────────────────────────────
 // 월간 그리드
@@ -333,6 +334,7 @@ export default function MonthGrid({
                 {meta && (
                   <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</div>
                 )}
+                <InspectorChips memo={o.ev.memo} marginTop={5} />
               </div>
             </button>
           );

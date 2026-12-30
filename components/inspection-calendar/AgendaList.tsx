@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Panel } from './ui';
 import { kindStyle } from './MonthGrid';
 import { NV, WEEK_KO, dowOf, fmtDate, fmtRange, hasTime, planForDay, timeLabel, todayStr } from './util';
+import InspectorChips from './InspectorChips';
 
 // ─────────────────────────────────────────────
 // 목록 보기 — 날짜별로 묶어서 한 달 일정을 위에서 아래로
@@ -106,6 +107,7 @@ export default function AgendaList({
                         {o.ev.assignee && <span>· {o.ev.assignee}</span>}
                       </div>
                     )}
+                    <InspectorChips memo={o.ev.memo} marginTop={5} />
                   </div>
                 </button>
               );
