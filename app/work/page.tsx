@@ -8,6 +8,7 @@ import { accountTypeOf } from "@/lib/account";
 import TabBar from "@/components/TabBar";
 import ExamAlertBanner from "@/components/ExamAlertBanner";
 import PageTitleLogo from "@/components/PageTitleLogo";
+import HomeHistoryFlow from "@/components/home-history/HomeHistoryFlow";
 import { useConfirm } from "@/components/ui/UiFeedbackProvider";
 
 // ── 작업 홈 전용 아이콘 (lib/theme 에 없는 것만) ─────
@@ -579,6 +580,9 @@ export default function WorkPage() {
                 </button>
               ))}
             </section>
+
+            {/* ── [신규] 홈 독립 진입 카드: 자재교체 이력 및 고장 이력 (공단 QR) ── */}
+            <HomeHistoryFlow variant="work" />
 
             {/* ── KPI 4장 ── */}
             <section className="w2-kpi">

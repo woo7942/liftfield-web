@@ -17,6 +17,7 @@ import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import ExamAlertBanner from '@/components/ExamAlertBanner';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import HomeHistoryFlow from '@/components/home-history/HomeHistoryFlow';
 import { fetchUserProfile } from '@/lib/account';
 import { loadPendingDefects, type PendingDefect } from '@/lib/pendingDefects';
 import { displaySiteName } from '@/lib/site-name';
@@ -324,6 +325,8 @@ export default function OpsHomePage() {
           <main className="d2-main">
             {/* 검사일정 알림 요약 배너 (D-3 ~ 오늘 · 팀별 요약 · 없으면 미표시) */}
             <ExamAlertBanner variant="dashboard" />
+            {/* ── [신규] 홈 독립 진입 배너: 자재교체 이력 및 고장 이력 (공단 QR) ── */}
+            <HomeHistoryFlow variant="dashboard" />
             {/* 운영 브리핑 히어로 */}
             <section className="d2-hero">
               <div className="d2-hl">
