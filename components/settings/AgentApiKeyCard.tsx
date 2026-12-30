@@ -8,8 +8,9 @@
 //    (localStorage·sessionStorage 저장 금지).
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
 import UiButton from "@/components/ui/UiButton";
+import { authJsonFetch, AUTH_EXPIRED_MESSAGE } from "@/lib/auth-fetch";
 import { useToast, useConfirm } from "@/components/ui/UiFeedbackProvider";
 import { LF } from "@/lib/ui-tokens";
 
@@ -124,9 +125,11 @@ function IconKey({ s = 14 }: { s?: number }) {
 export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin }: AgentApiKeyCardProps) {
   const toast = useToast();
   const confirm = useConfirm();
+  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [authExpired, setAuthExpired] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -158,31 +161,24 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
   const [whEvents, setWhEvents] = useState<Record<string, boolean>>({});
   const [whSecret, setWhSecret] = useState<string | null>(null);
 
+  // 세션 토큰 Bearer 호출 — 토큰 없음/401 이면 refreshSession() 1회 후 1회 재시도(authJsonFetch)
   const call = useCallback(async <T,>(path: string, method: string = "GET", body?: unknown): Promise<{ ok: boolean; status: number; data: T }> => {
-    try {
-      const { data: sess } = await supabase.auth.getSession();
-      const token = sess?.session?.access_token;
-      if (!token) return { ok: false, status: 401, data: { error: "로그인이 필요해요." } as T };
-      const res = await fetch(path, {
-        method,
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-      const j = await res.json().catch(() => ({}));
-      return { ok: res.ok, status: res.status, data: j as T };
-    } catch {
-      return { ok: false, status: 0, data: { error: "네트워크 오류로 요청하지 못했어요." } as T };
-    }
+    return authJsonFetch<T>(path, { method, body });
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadErr(null);
+    setAuthExpired(false);
     const r = await call<Data>("/api/admin/api-keys");
     if (!r.ok) {
       setData(null);
-      setLoadErr((r.data as any)?.error || "API 키 정보를 불러오지 못했어요.");
+      if (r.status === 401) {
+        setAuthExpired(true);
+        setLoadErr(AUTH_EXPIRED_MESSAGE);
+      } else {
+        setLoadErr((r.data as any)?.error || "API 키 정보를 불러오지 못했어요.");
+      }
     } else {
       setData(r.data);
       // 신규 관리자 키 기본 Scope (서버 기본 4종)
@@ -526,10 +522,17 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
     return (
       <section className="lf-ak-card" data-testid="agent-api-key-card" aria-label="AI 자동화 API 키">
         {cardHeader}
-        <p className="lf-ak-note lf-ak-errText" data-testid="ak-load-error">{loadErr}</p>
-        <div style={{ marginTop: 10 }}>
-          <UiButton variant="secondary" height={44} fullWidth data-testid="ak-retry" onClick={load}>다시 불러오기</UiButton>
-        </div>
+        <p className="lf-ak-note lf-ak-errText" data-testid="ak-load-error" data-auth-expired={authExpired ? "true" : "false"}>{loadErr}</p>
+        {authExpired ? (
+          <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+            <UiButton variant="primary" height={44} data-testid="ak-relogin" onClick={() => router.push("/login")} style={{ flex: 1 }}>다시 로그인</UiButton>
+            <UiButton variant="secondary" height={44} data-testid="ak-retry" onClick={load} style={{ flex: 1 }}>다시 불러오기</UiButton>
+          </div>
+        ) : (
+          <div style={{ marginTop: 10 }}>
+            <UiButton variant="secondary" height={44} fullWidth data-testid="ak-retry" onClick={load}>다시 불러오기</UiButton>
+          </div>
+        )}
       </section>
     );
   }

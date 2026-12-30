@@ -8,9 +8,10 @@
 //  · 기존 .lf-ak-* 슬레이트 네이비 토큰·다크/라이트·Toast 재사용
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
 import UiButton from "@/components/ui/UiButton";
 import { useToast } from "@/components/ui/UiFeedbackProvider";
+import { authJsonFetch, AUTH_EXPIRED_MESSAGE } from "@/lib/auth-fetch";
 
 type AccessState = "active" | "readonly" | "expired" | "inactive";
 
@@ -80,35 +81,34 @@ function IconKey({ s = 14 }: { s?: number }) {
 
 export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardProps) {
   const toast = useToast();
+  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [authExpired, setAuthExpired] = useState(false);
   const [data, setData] = useState<MeApiKeyData | null>(null);
   const [mcpOpen, setMcpOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadErr(null);
+    setAuthExpired(false);
     try {
-      const { data: sess } = await supabase.auth.getSession();
-      const token = sess?.session?.access_token;
-      if (!token) {
+      // 토큰 없음/401 이면 refreshSession() 1회 후 1회 재시도 (authJsonFetch)
+      const r = await authJsonFetch<MeApiKeyData>("/api/me/api-key", { method: "GET" });
+      if (r.status === 0) {
         setData(null);
-        setLoadErr("로그인이 필요해요.");
-        setLoading(false);
-        return;
-      }
-      const res = await fetch("/api/me/api-key", {
-        method: "GET",
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const j = (await res.json().catch(() => ({}))) as MeApiKeyData;
-      if (!res.ok) {
+        setLoadErr("네트워크 오류로 불러오지 못했어요.");
+      } else if (!r.ok) {
         setData(null);
-        setLoadErr(j?.error || "현장 키 정보를 불러오지 못했어요.");
+        if (r.status === 401) {
+          setAuthExpired(true);
+          setLoadErr(AUTH_EXPIRED_MESSAGE);
+        } else {
+          setLoadErr(r.data?.error || "현장 키 정보를 불러오지 못했어요.");
+        }
       } else {
-        setData(j);
+        setData(r.data);
       }
     } catch {
       setData(null);
@@ -154,10 +154,17 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
     return (
       <section className="lf-ak-card" data-testid="member-api-key-card" aria-label="내 AI 연동 (현장 키)">
         {header}
-        <p className="lf-ak-note lf-ak-errText" data-testid="mak-load-error">{loadErr}</p>
-        <div style={{ marginTop: 10 }}>
-          <UiButton variant="secondary" height={44} fullWidth data-testid="mak-retry" onClick={load}>다시 불러오기</UiButton>
-        </div>
+        <p className="lf-ak-note lf-ak-errText" data-testid="mak-load-error" data-auth-expired={authExpired ? "true" : "false"}>{loadErr}</p>
+        {authExpired ? (
+          <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+            <UiButton variant="primary" height={44} data-testid="mak-relogin" onClick={() => router.push("/login")} style={{ flex: 1 }}>다시 로그인</UiButton>
+            <UiButton variant="secondary" height={44} data-testid="mak-retry" onClick={load} style={{ flex: 1 }}>다시 불러오기</UiButton>
+          </div>
+        ) : (
+          <div style={{ marginTop: 10 }}>
+            <UiButton variant="secondary" height={44} fullWidth data-testid="mak-retry" onClick={load}>다시 불러오기</UiButton>
+          </div>
+        )}
       </section>
     );
   }
