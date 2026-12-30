@@ -1,13 +1,14 @@
 "use client";
 
 // components/ui/AdminPageHeader.tsx
-// P1-2 관리자 화면 리뉴얼 — 공통 페이지 헤더 (시안 `.pg-head`)
-// · sticky 56px · eyebrow 11.5/700 muted · 제목 17/800 + 슬레이트 로고 마크 26px
-// · 뒤로 버튼 44px r11 (기본 라벨 "홈") · 우측 액션 슬롯
-// · 기준 시안: work/ui-audit/p1-2-admin-redesign/src/after.js headerHTML()
+// 관리자 화면 공통 페이지 헤더 — 전 메뉴 헤더 버튼 통일 After 시안
+// (work/ui-audit/header-buttons-redesign/after.css · 184/184 PASS)
+// · PageHeader 와 같은 .lfh 구조: sticky 60px · eyebrow 11.5/600 · 제목 17/800 + 로고 26
+// · 뒤로 버튼 40px(폰≤430 44×44 아이콘만) · 우측 액션 슬롯(HeaderButton .lfh-btn 44px)
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import AdminIcon from "./AdminIcon";
+import { HeaderIcon } from "./HeaderButton";
 
 export type AdminPageHeaderProps = {
   /** 제목 위 작은 회색 줄 (예: "기술 Q&A · Pro 이상") */
@@ -19,8 +20,10 @@ export type AdminPageHeaderProps = {
   backHref?: string;
   /** 라우터 이동 대신 직접 처리 (예: Q&A 상세 → 목록) */
   onBack?: () => void;
-  /** 우측 액션 슬롯 (btnPrimary 등) */
+  /** 우측 액션 슬롯 (HeaderButton 등) */
   right?: ReactNode;
+  /** 내부 콘텐츠 최대 폭 (기본 1200) */
+  maxWidth?: number;
 };
 
 export default function AdminPageHeader({
@@ -30,35 +33,36 @@ export default function AdminPageHeader({
   backHref,
   onBack,
   right,
+  maxWidth = 1200,
 }: AdminPageHeaderProps) {
   const router = useRouter();
   return (
-    <header className="lf-p12-ph">
-      <div className="lf-p12-ph-in">
+    <header className="lfh">
+      <div className="lfh-in" style={{ "--lfh-max": `${maxWidth}px` } as CSSProperties}>
         <button
           type="button"
-          className="lf-p12-ph-back"
+          className="lfh-back"
           aria-label={`뒤로 — ${backLabel}`}
           onClick={() => {
             if (onBack) onBack();
             else if (backHref) router.push(backHref);
           }}
         >
-          <AdminIcon name="arrowl" size={18} />
-          <span>{backLabel}</span>
+          <HeaderIcon name="chevl" size={16} />
+          <span className="lbl">{backLabel}</span>
         </button>
-        <div className="lf-p12-ph-mid">
+        <div className="lfh-t">
           {eyebrow !== undefined && eyebrow !== null && eyebrow !== "" && (
-            <div className="lf-p12-ph-eyebrow">{eyebrow}</div>
+            <div className="lfh-eb">{eyebrow}</div>
           )}
-          <div className="lf-p12-ph-title">
-            <span className="lf-p12-ptl" aria-hidden="true">
+          <div className="lfh-h1row">
+            <span className="lfh-logo" aria-hidden="true">
               <AdminIcon name="logo" size={16} />
             </span>
-            <span className="lf-p12-ph-tt">{title}</span>
+            <div className="lfh-h1">{title}</div>
           </div>
         </div>
-        {right && <div className="lf-p12-ph-right">{right}</div>}
+        {right && <div className="lfh-acts">{right}</div>}
       </div>
     </header>
   );

@@ -10,6 +10,7 @@ import '../docs.css';
 import './schedule.css';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import UiButton from '@/components/ui/UiButton';
 import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
@@ -573,14 +574,16 @@ export default function SchedulePage() {
           backHref="/docs"
           backLabel="각종서류"
           maxWidth={1180}
+          compact
           eyebrow="점검 날짜·시간 · 대상 호기 → A4 안내문"
           title="승강기 점검 일정"
           right={
             <>
-              <UiButton variant={showCo ? 'tonal' : 'ghost'} height={34} onClick={() => setShowCo(!showCo)}
-                icon={<Ic d={IC.bld} size={14} />}>회사 정보</UiButton>
-              <UiButton variant="primary" height={34} onClick={newSched}
-                icon={<Ic d={IC.plus} size={14} />}>새 점검 일정</UiButton>
+              <HeaderButton variant="secondary" collapse icon="building"
+                className={showCo ? 'on' : undefined}
+                aria-label="회사 정보"
+                onClick={() => setShowCo(!showCo)}>회사 정보</HeaderButton>
+              <HeaderButton variant="primary" icon="plus" onClick={newSched}>새 점검 일정</HeaderButton>
             </>
           }
         />
@@ -655,10 +658,10 @@ export default function SchedulePage() {
           title={`${cur.site || '새 점검 일정'} / ${fmtShort(cur.dateFrom)} ${cur.start}–${cur.end}`}
           right={
             <>
-              <UiButton variant="ghost" height={34} onClick={() => dup(cur)}
-                icon={<Ic d={IC.copy} size={14} />}>복제</UiButton>
-              <UiButton variant="tonal" height={34} onClick={() => pdf(cur)} disabled={!!busy}
-                icon={<Ic d={IC.down} size={14} />}>PDF 저장</UiButton>
+              <HeaderButton variant="secondary" onClick={() => dup(cur)}
+                icon="copy">복제</HeaderButton>
+              <HeaderButton variant="secondary" onClick={() => pdf(cur)} disabled={!!busy}
+                icon="download">PDF 저장</HeaderButton>
             </>
           }
         />

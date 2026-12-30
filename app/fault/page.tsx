@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/apiClient';
 import { C, Icon, pick } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import SearchBar from '@/components/ui/SearchBar';
 import FilterChips from '@/components/ui/FilterChips';
 import UiCard from '@/components/ui/UiCard';
@@ -1151,23 +1152,21 @@ const groupedElevators = useMemo(() => {
         title={isPersonal ? '고장기록' : '고장 관리'}
         right={
           <>
-            <UiButton
-              variant="tonal"
-              height={34}
+            <HeaderButton
+              variant="secondary"
               onClick={() => { setPdfBusy(null); setPdfModal(true); }}
-              icon={Icon.fileText(14)}
+              icon="filetext"
               aria-label="고장 보고서 PDF"
             >
               PDF
-            </UiButton>
-            <UiButton
+            </HeaderButton>
+            <HeaderButton
               variant="primary"
-              height={34}
               onClick={() => setReportModal(true)}
               aria-label="고장 접수"
             >
               + 신고
-            </UiButton>
+            </HeaderButton>
           </>
         }
       />

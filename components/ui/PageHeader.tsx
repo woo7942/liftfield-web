@@ -1,13 +1,16 @@
 "use client";
 
 // components/ui/PageHeader.tsx
-// LiftField 통일 페이지 헤더 (Phase 0)
-// sticky 흰색 56px 바 · 하단 1px --lf-border · 좌우 16px
-// eyebrow 11.5/600 muted + 제목 17/800 · 뒤로(‹ 라벨) 34px r10 · 우측 액션 슬롯
+// LiftField 통일 페이지 헤더 — 전 메뉴 헤더 버튼 통일 After 시안
+// (work/ui-audit/header-buttons-redesign/after.css · 184/184 PASS)
+// · sticky 60px 바 · 하단 1px · 좌우 16px(폰 12 / 344는 10) · 한 줄 유지
+// · eyebrow 11.5/600 muted(폰≤430 숨김) + 로고 26 + 제목 17/800
+// · 뒤로 버튼: 데스크톱 40px(‹ 아이콘 + 라벨) · 폰≤430 44×44 아이콘만
+// · 우측 액션 슬롯: HeaderButton(.lfh-btn 44px) 등
 import { useRouter } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
-import { LF } from "@/lib/ui-tokens";
 import PageTitleLogo from "@/components/PageTitleLogo";
+import { HeaderIcon } from "./HeaderButton";
 
 export type PageHeaderProps = {
   /** 제목 위 작은 회색 줄 (예: 날짜 · 팀, 회사명, 결과 수) */
@@ -19,12 +22,14 @@ export type PageHeaderProps = {
   backLabel?: string;
   /** 라우터 이동 대신 직접 처리할 뒤로 동작 */
   onBack?: () => void;
-  /** 우측 액션 슬롯 (UiButton 등) */
+  /** 우측 액션 슬롯 (HeaderButton 등) */
   right?: ReactNode;
   /** 내부 콘텐츠 최대 폭 (기본 920) */
   maxWidth?: number;
   /** sticky 고정 여부 (기본 true) */
   sticky?: boolean;
+  /** 긴 제목 화면 — 폰(≤430)에서 로고를 숨겨 1행 유지 (/docs/schedule) */
+  compact?: boolean;
   className?: string;
   style?: CSSProperties;
 };
@@ -38,6 +43,7 @@ export default function PageHeader({
   right,
   maxWidth = 920,
   sticky = true,
+  compact = false,
   className,
   style,
 }: PageHeaderProps) {
@@ -46,106 +52,44 @@ export default function PageHeader({
 
   return (
     <header
-      className={className}
+      className={className ? `lfh ${className}` : "lfh"}
       style={{
         position: sticky ? "sticky" : "static",
         top: 0,
         zIndex: 20,
-        background: LF.surface,
-        borderBottom: `1px solid ${LF.border}`,
         ...style,
       }}
     >
       <div
-        style={{
-          maxWidth,
-          margin: "0 auto",
-          minHeight: 56,
-          display: "flex",
-          alignItems: "center",
-          flexWrap: "wrap",
-          rowGap: 6,
-          gap: 10,
-          padding: "8px 16px",
-          boxSizing: "border-box",
-        }}
+        className={compact ? "lfh-in lfh-compact" : "lfh-in"}
+        style={{ "--lfh-max": `${maxWidth}px` } as CSSProperties}
       >
         {showBack && (
           <button
             type="button"
-            className="lf-btn"
-            data-variant="secondary"
+            className="lfh-back"
             aria-label={backLabel || "뒤로"}
             onClick={() => {
               if (onBack) onBack();
               else if (backHref) router.push(backHref);
             }}
-            style={{
-              height: 34,
-              padding: "0 10px",
-              borderRadius: 10,
-              border: `1px solid ${LF.border}`,
-              background: LF.surface2,
-              color: LF.text,
-              fontSize: 13,
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 3,
-            }}
           >
-            <span aria-hidden style={{ fontSize: 16, lineHeight: 1, marginTop: -1 }}>‹</span>
-            {backLabel || "뒤로"}
+            <HeaderIcon name="chevl" size={16} />
+            <span className="lbl">{backLabel || "뒤로"}</span>
           </button>
         )}
 
-        <div style={{ minWidth: 120, flex: 1 }}>
+        <div className="lfh-t">
           {eyebrow !== undefined && eyebrow !== null && eyebrow !== "" && (
-            <div
-              style={{
-                fontSize: 11.5,
-                fontWeight: 600,
-                color: LF.muted,
-                lineHeight: 1.4,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {eyebrow}
-            </div>
+            <div className="lfh-eb">{eyebrow}</div>
           )}
-          <div
-            className="lf-ptl-row"
-            style={{ gap: 7 }}
-          >
+          <div className="lfh-h1row">
             <PageTitleLogo size={26} />
-            <div
-              style={{
-                fontSize: 17,
-                fontWeight: 800,
-                color: LF.text,
-                lineHeight: 1.3,
-                letterSpacing: "-0.2px",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                flex: 1,
-              }}
-            >
-              {title}
-            </div>
+            <div className="lfh-h1">{title}</div>
           </div>
         </div>
 
-        {right && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginLeft: "auto" }}>
-            {right}
-          </div>
-        )}
+        {right && <div className="lfh-acts">{right}</div>}
       </div>
     </header>
   );

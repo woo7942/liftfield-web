@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
@@ -1547,9 +1548,8 @@ export default function TeamSitesPage() {
         title={isPersonal ? '내 현장' : '팀별 현장'}
         right={
           canAddSite ? (
-            <UiButton
+            <HeaderButton
               variant="primary"
-              height={34}
               onClick={() => {
                 setAddForm(canEdit ? {} : { teamName: userInfo?.team || '' });
                 resetLookupState();
@@ -1559,7 +1559,7 @@ export default function TeamSitesPage() {
               }}
             >
               + 추가
-            </UiButton>
+            </HeaderButton>
           ) : undefined
         }
       />

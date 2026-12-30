@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon from '@/components/ui/AdminIcon';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -291,15 +292,13 @@ export default function AdminCompaniesPage() {
     <>
     <div className="lf-p12 lf-p12-page">
       <AdminPageHeader
+        maxWidth={1200}
         eyebrow="개발자 · 회사 관리"
         title="회사 관리 대시보드"
         backLabel="관리자 홈"
         backHref="/admin"
         right={
-          <button type="button" className="lf-p12-b is-ghost is-sm lf-p12-hide-sm" onClick={logout}>
-            <AdminIcon name="logout" size={15} />
-            <span>로그아웃</span>
-          </button>
+          <HeaderButton variant="danger" icon="logout" collapse aria-label="로그아웃" onClick={logout}>로그아웃</HeaderButton>
         }
       />
 

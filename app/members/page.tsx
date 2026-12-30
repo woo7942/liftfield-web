@@ -12,6 +12,7 @@ import TabBar from '@/components/TabBar';
 import { accountTypeOf } from '@/lib/account';
 import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon from '@/components/ui/AdminIcon';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -199,15 +200,13 @@ export default function MembersPage() {
     <>
     <div className="lf-p12 lf-p12-page">
       <AdminPageHeader
+        maxWidth={1000}
         eyebrow={`팀원 관리${companyName ? ` · ${companyName}` : ''}`}
         title="직원 관리"
         backLabel="홈"
         backHref="/dashboard"
         right={
-          <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => router.push('/leave')}>
-            <AdminIcon name="calendar" size={15} />
-            <span>연차/휴가</span>
-          </button>
+          <HeaderButton variant="secondary" icon="calendar" onClick={() => router.push('/leave')}>연차/휴가</HeaderButton>
         }
       />
 

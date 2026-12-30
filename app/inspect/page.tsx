@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/apiClient';
 import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
+import HeaderButton, { HeaderIcon } from '@/components/ui/HeaderButton';
 import SearchBar from '@/components/ui/SearchBar';
 import { LF } from '@/lib/ui-tokens';
 import { loadPendingDefects } from '@/lib/pendingDefects';
@@ -1428,51 +1429,53 @@ function InspectPageInner() {
       {printMode === 'elev' && selectedElev ? printElev : selectedSite ? printSite : null}
 
       <div className="ins-screen lf-inspt" style={{ background: LF.bg, minHeight: '100vh', paddingBottom: 120, color: LF.text }}>
-        {/* 헤더 */}
-        <header style={{
-          position: 'sticky', top: 0, zIndex: 20, background: LF.surface,
-          borderBottom: `1px solid ${LF.border}`,
-        }}>
-          <div style={{ maxWidth: 920, margin: '0 auto', minHeight: 56, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
+        {/* 헤더 — PageHeader 와 같은 .lfh 구조 (전 메뉴 헤더 버튼 통일 After) */}
+        <header className="lfh">
+          <div className="lfh-in" style={{ '--lfh-max': '920px' } as CSSProperties}>
             {selectedElev ? (
               <button
+                type="button"
+                className="lfh-back"
+                aria-label="뒤로 — 지적사항"
                 onClick={() => { setSelectedElev(null); setApiError(''); }}
-                style={{ height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.text, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
-              >‹ 지적사항</button>
+              >
+                <HeaderIcon name="chevl" size={16} />
+                <span className="lbl">지적사항</span>
+              </button>
             ) : null}
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 11.5, color: LF.muted, fontWeight: 600 }}>
-                {selectedSite ? '검사 지적사항' : '안전검사 · 지적사항'}
-              </div>
-              <div className="lf-ptl-row" style={{ gap: 7 }}>
+            <div className="lfh-t">
+              <div className="lfh-eb">{selectedSite ? '검사 지적사항' : '안전검사 · 지적사항'}</div>
+              <div className="lfh-h1row">
                 <PageTitleLogo size={26} />
-                <div style={{ fontSize: 17, fontWeight: 800, color: LF.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
+                <div className="lfh-h1">
                   {selectedSite ? siteName : '검사 관리'}{selectedElev ? ` · ${unitLabel(selectedElev)}` : ''}
                 </div>
               </div>
             </div>
             {!selectedSite && (
-              <button
-                onClick={() => loadOverview()}
-                disabled={overviewLoading}
-                aria-label="검사 예정 목록 새로고침"
-                style={{
-                  height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: 'var(--lf-insp-accent-fg)',
-                  fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', flexShrink: 0,
-                  cursor: overviewLoading ? 'default' : 'pointer', opacity: overviewLoading ? 0.65 : 1,
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transformOrigin: 'center', animation: (overviewLoading || overviewVerifying) ? 'insSpin 0.8s linear infinite' : 'none' }}>
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
-                </svg>
-                새로고침
-              </button>
+              <div className="lfh-acts">
+                <HeaderButton
+                  variant="secondary"
+                  onClick={() => loadOverview()}
+                  disabled={overviewLoading}
+                  aria-label="검사 예정 목록 새로고침"
+                  icon={
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transformOrigin: 'center', animation: (overviewLoading || overviewVerifying) ? 'insSpin 0.8s linear infinite' : 'none' }}>
+                      <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+                    </svg>
+                  }
+                >
+                  새로고침
+                </HeaderButton>
+              </div>
             )}
             {selectedSite && !selectedElev && (
-              <button
-                onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
-                style={{ height: 38, padding: '0 12px', borderRadius: 10, border: `1px solid ${LF.border}`, background: LF.surface2, color: LF.muted, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
-              >현장 변경</button>
+              <div className="lfh-acts">
+                <HeaderButton
+                  variant="secondary"
+                  onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
+                >현장 변경</HeaderButton>
+              </div>
             )}
           </div>
         </header>

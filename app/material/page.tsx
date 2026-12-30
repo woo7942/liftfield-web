@@ -2,13 +2,12 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import { accountTypeOf } from '@/lib/account';
 import SearchBar from '@/components/ui/SearchBar';
-import UiButton from '@/components/ui/UiButton';
 import PdfmIcon from '@/components/ui/PdfmIcon';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
 import { displaySiteName, shortSiteId } from '@/lib/site-name';
@@ -910,8 +909,8 @@ export default function MaterialPage() {
         title={isPersonal ? '자재기록' : '자재신청 관리'}
         right={
           <>
-            <UiButton variant="tonal" height={44} icon={Icon.fileText(14)} onClick={() => { setPdfBusy(false); setPdfModal(true); }}>PDF</UiButton>
-            <UiButton variant="primary" height={44} onClick={() => setRegisterModal(true)}>{isPersonal ? '+ 자재기록' : '+ 자재신청'}</UiButton>
+            <HeaderButton variant="secondary" icon="filetext" onClick={() => { setPdfBusy(false); setPdfModal(true); }}>PDF</HeaderButton>
+            <HeaderButton variant="primary" onClick={() => setRegisterModal(true)}>{isPersonal ? '+ 자재기록' : '+ 자재신청'}</HeaderButton>
           </>
         }
       />

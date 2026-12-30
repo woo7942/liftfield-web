@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon, { type AdminIconName, BrandRing, ADMIN_TAG_TONE } from '@/components/ui/AdminIcon';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -572,15 +573,13 @@ export default function AdminPage() {
     <>
     <div className="lf-p12 lf-p12-page">
       <AdminPageHeader
+        maxWidth={1160}
         eyebrow="개발자 · SUPER ADMIN ONLY"
         title="개발자 관리"
         backLabel="홈"
         backHref="/dashboard"
         right={
-          <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => router.push('/admin/companies')}>
-            <AdminIcon name="building" size={15} />
-            <span>회사 관리</span>
-          </button>
+          <HeaderButton variant="secondary" icon="building" onClick={() => router.push('/admin/companies')}>회사 관리</HeaderButton>
         }
       />
 

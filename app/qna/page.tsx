@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon, { ADMIN_BRANDS, ADMIN_TAG_TONE, BrandRing, adminBrandOf } from '@/components/ui/AdminIcon';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -414,15 +415,13 @@ export default function QnaPage() {
     <>
     <div className="lf-p12 lf-p12-page">
       <AdminPageHeader
+        maxWidth={1080}
         eyebrow="기술 Q&A · Pro 이상"
         title="승강기 기술 Q&A"
         backLabel={selected ? '목록' : '홈'}
         onBack={() => { if (selected) setSelected(null); else router.push('/'); }}
         right={
-          <button type="button" className="lf-p12-b is-pri is-sm" onClick={() => setShowWrite(true)}>
-            <AdminIcon name="plus" size={16} />
-            <span>질문하기</span>
-          </button>
+          <HeaderButton variant="primary" icon="plus" onClick={() => setShowWrite(true)}>질문하기</HeaderButton>
         }
       />
 

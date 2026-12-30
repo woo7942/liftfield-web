@@ -12,7 +12,7 @@ import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
 import SearchBar from '@/components/ui/SearchBar';
 import FilterChips from '@/components/ui/FilterChips';
-import UiButton from '@/components/ui/UiButton';
+import HeaderButton from '@/components/ui/HeaderButton';
 import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 import { LFH } from '@/lib/ui-tokens';
 import { PARTS as PARTS_DATA } from './opinion-data';
@@ -1003,8 +1003,8 @@ export default function OpinionPage() {
             ]}
           />
           <span className="sp" />
-          <UiButton variant="tonal" height={34} onClick={() => print()} disabled={!current || !!busy}>PDF 출력</UiButton>
-          <UiButton variant="primary" height={34} onClick={save} disabled={!current || !!busy}>{busy || '소견서 저장'}</UiButton>
+          <HeaderButton variant="secondary" onClick={() => print()} disabled={!current || !!busy}>PDF 출력</HeaderButton>
+          <HeaderButton variant="primary" onClick={save} disabled={!current || !!busy}>{busy || '소견서 저장'}</HeaderButton>
         </div>
 
         {/* 현장 · 작성 정보 — 소견서 머리말 */}

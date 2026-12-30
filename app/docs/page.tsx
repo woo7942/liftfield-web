@@ -15,6 +15,7 @@ import { exportDocPDF } from '@/lib/docs-pdf';
 import './docs.css';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
 import UiCard from '@/components/ui/UiCard';
@@ -355,8 +356,8 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
         title={`${meta.short} 여러 건`}
         right={
           <>
-            <UiButton variant="ghost" height={34} onClick={onCancel}>취소</UiButton>
-            <UiButton variant="primary" height={34} onClick={run} disabled={saving}>{saving ? '만드는 중…' : `${valid.length}건 만들기`}</UiButton>
+            <HeaderButton variant="secondary" onClick={onCancel}>취소</HeaderButton>
+            <HeaderButton variant="primary" onClick={run} disabled={saving}>{saving ? '만드는 중…' : `${valid.length}건 만들기`}</HeaderButton>
           </>
         }
       />
@@ -477,19 +478,15 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
   );
   return (
     <>
-      <UiButton variant="tonal" height={34}
+      <HeaderButton
+        variant="secondary"
         className={'tools-btn' + (open ? ' on' : '')}
         onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}
-        icon={
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-            <path d="M4 7h16M4 12h16M4 17h16" />
-          </svg>
-        }>
+        icon="tools"
+        caret
+      >
         도구
-        <svg className="car" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6 9.5l6 6 6-6" />
-        </svg>
-      </UiButton>
+      </HeaderButton>
       {open && (
         <>
           {/* 시트 뒤를 덮는 막 — 바깥을 누르면 닫힌다 */}
@@ -892,11 +889,11 @@ export default function DocsPage() {
               : '각종서류'}
             right={doc ? (
               <>
-                <UiButton variant="ghost" height={34} onClick={() => print()} disabled={!!busy}>PDF로 저장</UiButton>
-                <UiButton variant="primary" height={34} onClick={save} disabled={saving}
+                <HeaderButton variant="secondary" onClick={() => print()} disabled={!!busy}>PDF로 저장</HeaderButton>
+                <HeaderButton variant="primary" onClick={save} disabled={saving}
                   aria-label={`${DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장`}>
                   {saving ? '저장 중…' : '저장'}
-                </UiButton>
+                </HeaderButton>
               </>
             ) : undefined}
           />

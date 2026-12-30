@@ -7,6 +7,7 @@ import { C, Icon } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import InspectionSubtabs from '@/components/inspection-calendar/InspectionSubtabs';
 import PageHeader from '@/components/ui/PageHeader';
+import { HeaderIcon } from '@/components/ui/HeaderButton';
 import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
 import UiButton from '@/components/ui/UiButton';
@@ -76,12 +77,6 @@ interface ReportTarget {
 }
 
 // 헤더 월 이동 버튼 — 터치 타깃 44px
-const monthNavBtn: React.CSSProperties = {
-  width: 44, height: 44, borderRadius: 10, border: 'none', background: 'transparent',
-  color: NV.inkSoft, fontSize: 22, fontWeight: 800, cursor: 'pointer',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-};
-
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
 
 export default function InspectionPage() {
@@ -981,12 +976,10 @@ export default function InspectionPage() {
         eyebrow={userInfo?.companyDisplayName || '점검 현황'}
         title="점검 지도"
         right={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
-            <button type="button" aria-label="이전 달" onClick={prevMonth} style={monthNavBtn}>‹</button>
-            <span style={{ fontSize: 13, fontWeight: 800, color: LF.textSoft, whiteSpace: 'nowrap', padding: '0 4px' }}>
-              {year}년 {MONTHS[month - 1]}
-            </span>
-            <button type="button" aria-label="다음 달" onClick={nextMonth} style={monthNavBtn}>›</button>
+          <div className="lfh-nav">
+            <button type="button" aria-label="이전 달" onClick={prevMonth}><HeaderIcon name="chevl" size={18} /></button>
+            <b>{year}년 {MONTHS[month - 1]}</b>
+            <button type="button" aria-label="다음 달" onClick={nextMonth}><HeaderIcon name="chevr" size={18} /></button>
           </div>
         }
       />

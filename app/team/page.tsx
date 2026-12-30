@@ -7,6 +7,7 @@ import { fetchUserProfile } from '@/lib/account';
 import TabBar from '@/components/TabBar';
 import { useToast, useConfirm, usePrompt } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon from '@/components/ui/AdminIcon';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -594,15 +595,13 @@ export default function TeamPage() {
     <>
     <div className="lf-p12 lf-p12-page">
       <AdminPageHeader
+        maxWidth={1080}
         eyebrow={`팀 관리${userInfo?.companyDisplayName ? ` · ${userInfo.companyDisplayName}` : ''}`}
         title="팀 관리"
         backLabel="홈"
         backHref="/dashboard"
         right={
-          <button type="button" className="lf-p12-b is-ghost is-sm lf-p12-hide-sm" onClick={logout}>
-            <AdminIcon name="logout" size={15} />
-            <span>로그아웃</span>
-          </button>
+          <HeaderButton variant="danger" icon="logout" collapse aria-label="로그아웃" onClick={logout}>로그아웃</HeaderButton>
         }
       />
 

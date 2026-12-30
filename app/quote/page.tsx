@@ -3,13 +3,13 @@
 import { Suspense, useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { C, Icon } from '@/lib/theme';
+import { C } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
+import HeaderButton from '@/components/ui/HeaderButton';
 import { fetchUserProfile } from '@/lib/account';
 import FilterChips from '@/components/ui/FilterChips';
 import SearchBar from '@/components/ui/SearchBar';
-import UiButton from '@/components/ui/UiButton';
 import PdfmIcon from '@/components/ui/PdfmIcon';
 import { displaySiteName, rawSiteName, shortSiteId } from '@/lib/site-name';
 import { LF, lfSelectStyle } from '@/lib/ui-tokens';
@@ -854,9 +854,15 @@ ${docHTML}
               right={
                 <>
                   {isAdmin && (
-                    <UiButton variant="ghost" height={34} onClick={() => setTab('company')}>{isPersonal ? '견적 정보 설정' : '회사정보 설정'}</UiButton>
+                    <HeaderButton
+                      variant="secondary"
+                      icon="gear"
+                      collapse
+                      aria-label={isPersonal ? '견적 정보 설정' : '회사정보 설정'}
+                      onClick={() => setTab('company')}
+                    >{isPersonal ? '견적 정보 설정' : '회사정보 설정'}</HeaderButton>
                   )}
-                  <UiButton variant="primary" height={34} onClick={() => { resetCreateForm(); setShowCreate(true); }}>+ 새 견적서</UiButton>
+                  <HeaderButton variant="primary" onClick={() => { resetCreateForm(); setShowCreate(true); }}>+ 새 견적서</HeaderButton>
                 </>
               }
             />

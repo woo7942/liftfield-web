@@ -2658,7 +2658,7 @@ select.lf-tsm-inp {
    641~1023px(폴드7 펼침·태블릿): 표 숨김 · 2열 3줄 컴팩트 카드
    모바일(≤640px): 헤더 축소 · 미니 타일 · 필터 2줄 · 1열 3줄 컴팩트 카드
    ============================================================ */
-.lf-mat > header > div { min-height: 48px !important; padding: 4px 16px !important; }
+/* [헤더 버튼 통일 After] 구 헤더 48px/4px 강제 해제 — PageHeader(.lfh-in) 60px 규격 사용 */
 .lf-mat .lf-mat-main { padding: 8px 16px 0 !important; }
 .lf-mat .lf-mat-month { margin-bottom: 8px; }
 .lf-mat .lf-mat-tiles { gap: 6px; margin-bottom: 8px; }
@@ -2699,10 +2699,7 @@ select.lf-tsm-inp {
 
 @media (max-width: 640px) {
   /* 상단 헤더: eyebrow 숨기고 제목 1줄 (PDF·+ 자재신청 44px 유지) */
-  .lf-mat > header > div { min-height: 44px !important; padding: 2px 12px !important; gap: 8px !important; }
-  .lf-mat > header > div > div:first-child > div:first-child { display: none !important; }
-  .lf-mat > header > div > div:first-child > div:last-child { font-size: 16px !important; }
-  .lf-mat > header > div > div:last-child { gap: 5px !important; }
+  /* [헤더 버튼 통일 After] 구 헤더 44px/2px·gap 5 강제 해제 — .lfh 컨테이너 쿼리(≤430 eyebrow 숨김 · 12px 패딩) 사용 */
 
   .lf-mat .lf-mat-main { padding: 6px 12px 0 !important; }
   .lf-mat .lf-mat-month { gap: 6px; margin-bottom: 6px; }
@@ -9193,4 +9190,310 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   .lf-ak-card { padding: 14px; }
   .lf-ak-seg-btn { font-size: 12px; padding: 4px 4px; }
   .lf-ak-mini { padding: 0 10px; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   전 메뉴 헤더 액션 버튼 통일 — After 시안 반영
+   (work/ui-audit/header-buttons-redesign/after.css · 184/184 PASS)
+   · 공통 액션 버튼: 44px · 13.5px/700 · 모노라인 아이콘 15px(stroke 2) · 패딩 0 14 · gap 7 · r12
+   · 2위계: Primary(라이트 #2B4257 / 다크 #2563EB) · Secondary 틴트 · Danger(로그아웃)
+   · 위젯(팀 전환 칩 · 연차 팀/보기 세그먼트 · 월 이동): 40px(폰 44) · 13/700 · r11
+   · 폰(≤430): 뒤로 44 아이콘 · 보조 액션 44 아이콘 · eyebrow 숨김 → 헤더 1행 60px
+   ══════════════════════════════════════════════════════════════════════════ */
+:root {
+  --lfh-surface: #FFFFFF;
+  --lfh-surface2: #FAFBFC;
+  --lfh-border: #E2E8F0;
+  --lfh-text: #0F172A;
+  --lfh-muted: #64748B;
+  --lfh-bg: #F3F5F9;
+  --lfh-pri-bg: #2B4257;
+  --lfh-pri-fg: #FFFFFF;
+  --lfh-pri-line: #2B4257;
+  --lfh-pri-shadow: 0 1px 2px rgba(15, 23, 42, .14);
+  --lfh-sec-bg: #EEF2F6;
+  --lfh-sec-fg: #1F3245;
+  --lfh-sec-line: #C3CFDB;
+  --lfh-sec-hi: rgba(255, 255, 255, .65);
+  --lfh-ghost-fg: #475569;
+  --lfh-danger: #B91C1C;
+  --lfh-danger-bg: #FEF2F2;
+  --lfh-danger-line: #F1B5B5;
+  --lfh-chip-bg: #E8EDF3;
+  --lfh-chip-on-bg: #2B4257;
+  --lfh-chip-on-fg: #FFFFFF;
+}
+:root[data-theme="dark"] {
+  --lfh-surface: #1E293B;
+  --lfh-surface2: #243247;
+  --lfh-border: #334155;
+  --lfh-text: #F1F5F9;
+  --lfh-muted: #94A3B8;
+  --lfh-bg: #0F172A;
+  --lfh-pri-bg: #2563EB;
+  --lfh-pri-fg: #FFFFFF;
+  --lfh-pri-line: #2563EB;
+  --lfh-pri-shadow: 0 2px 8px rgba(37, 99, 235, .30);
+  --lfh-sec-bg: #1E3A5F;
+  --lfh-sec-fg: #93C5FD;
+  --lfh-sec-line: #2563EB;
+  --lfh-sec-hi: rgba(255, 255, 255, .07);
+  --lfh-ghost-fg: #CBD5E1;
+  --lfh-danger: #F87171;
+  --lfh-danger-bg: #3B1D1D;
+  --lfh-danger-line: #7F3B3B;
+  --lfh-chip-bg: #2A394E;
+  --lfh-chip-on-bg: #2563EB;
+  --lfh-chip-on-fg: #FFFFFF;
+}
+
+/* ── 헤더 바 (PageHeader · AdminPageHeader 공통 구조) ── */
+.lfh {
+  font-family: var(--lf-font);
+  color: var(--lfh-text);
+  background: var(--lfh-surface);
+  border-bottom: 1px solid var(--lfh-border);
+  width: 100%;
+  box-sizing: border-box;
+  container-type: inline-size;
+  position: relative;
+}
+.lfh *, .lfh *::before, .lfh *::after { box-sizing: border-box; }
+.lfh-in {
+  max-width: var(--lfh-max, 920px);
+  margin: 0 auto;
+  min-height: 60px;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+:root .lfh-back {
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--lf-border);
+  background: var(--lf-surface-2);
+  color: var(--lf-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  line-height: 1;
+}
+:root .lfh-back:hover { border-color: var(--lf-border-strong); }
+:root .lfh-back svg { width: 16px; height: 16px; display: block; flex: 0 0 auto; }
+.lfh-t { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
+.lfh-eb {
+  font-size: 11.5px; font-weight: 600; color: var(--lfh-muted); line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lfh-h1row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lfh-logo {
+  width: 26px; height: 26px; border-radius: 7px; background: var(--lfh-pri-bg); color: var(--lfh-pri-fg);
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  font-size: 11px; font-weight: 800; letter-spacing: -.3px;
+}
+.lfh-h1 {
+  font-size: 17px; font-weight: 800; letter-spacing: -.2px; line-height: 1.3; color: var(--lfh-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto;
+}
+.lfh-acts { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; }
+
+/* ── 공통 액션 버튼 (After 규격) ── */
+:root .lfh-btn {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -.1px;
+  line-height: 1;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color .14s ease, filter .14s ease, box-shadow .14s ease;
+}
+:root .lfh-btn > svg { width: 15px; height: 15px; display: block; flex: 0 0 auto; stroke-linecap: round; stroke-linejoin: round; }
+:root .lfh-btn .lbl { display: inline-block; }
+:root .lfh-btn .car { width: 11px; height: 11px; opacity: .7; margin-left: -1px; }
+:root .lfh-btn:disabled { opacity: .55; cursor: default; }
+:root .lfh-btn:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 2px; }
+
+:root .lfh-btn.lfh-primary {
+  background: var(--lfh-pri-bg);
+  color: var(--lfh-pri-fg);
+  border-color: var(--lfh-pri-line);
+  box-shadow: var(--lfh-pri-shadow);
+}
+:root .lfh-btn.lfh-primary:hover:not(:disabled) { filter: brightness(1.08); }
+:root .lfh-btn.lfh-secondary {
+  background: var(--lfh-sec-bg);
+  color: var(--lfh-sec-fg);
+  border-color: var(--lfh-sec-line);
+  box-shadow: inset 0 1px 0 var(--lfh-sec-hi);
+}
+:root .lfh-btn.lfh-secondary:hover:not(:disabled) { filter: brightness(.97); }
+:root .lfh-btn.lfh-danger {
+  background: var(--lfh-danger-bg);
+  color: var(--lfh-danger);
+  border-color: var(--lfh-danger-line);
+  box-shadow: none;
+}
+:root .lfh-btn.lfh-danger:hover:not(:disabled) { filter: brightness(.97); }
+:root .lfh-btn.lfh-icon { width: 44px; padding: 0; }
+:root .lfh-btn.lfh-icon > svg { width: 18px; height: 18px; }
+:root .lfh-btn.on { box-shadow: inset 0 0 0 2px var(--lfh-sec-line); }
+
+/* ── 점검 지도 월 이동 위젯 (제목 옆) ── */
+.lfh-nav { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.lfh-nav button {
+  width: 40px; height: 40px; border-radius: 11px; border: 1px solid transparent; background: transparent;
+  color: var(--lfh-ghost-fg); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.lfh-nav button:hover { background: var(--lfh-sec-bg); }
+.lfh-nav button svg { width: 18px; height: 18px; }
+.lfh-nav b { font-size: 13.5px; font-weight: 700; color: var(--lfh-text); white-space: nowrap; padding: 0 6px; }
+
+/* ── 매뉴얼 기종 수 배지 (버튼 아님 · 상태 칩) ── */
+.lf-man .hcnt {
+  flex-shrink: 0; height: 32px; padding: 0 11px; border-radius: 10px;
+  background: var(--lfh-sec-bg); color: var(--lfh-sec-fg); border: 1px solid var(--lfh-sec-line);
+  font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center;
+  letter-spacing: -.01em; white-space: nowrap;
+}
+
+/* ── 폰 폭(≤430px) — 한 줄 유지 규칙 ── */
+@container (max-width: 430px) {
+  .lfh-in { padding: 8px 12px; gap: 8px; }
+  .lfh-eb { display: none; }
+  .lfh-compact .lfh-logo, .lfh-compact .lfh-h1row > .lf-ptl { display: none; }
+  :root .lfh-back { width: 44px; height: 44px; padding: 0; }
+  :root .lfh-back .lbl { display: none; }
+  :root .lfh-collapse-sm { width: 44px; padding: 0; }
+  :root .lfh-collapse-sm .lbl, :root .lfh-collapse-sm .car { display: none; }
+  .lfh-date { display: none; }
+  .lfh-nav button { width: 44px; height: 44px; }
+}
+@container (min-width: 431px) and (max-width: 728px) {
+  .lfh-eb { display: none; }
+}
+/* ── 초소형 폰(≤360px, 344 포함) — 긴 제목 화면도 1행 유지 ── */
+@container (max-width: 360px) {
+  .lfh-in { padding: 8px 10px; gap: 6px; }
+  .lfh-h1 { font-size: 15px; }
+  .lfh-acts { gap: 4px; }
+  :root .lfh-btn { padding: 0 10px; }
+}
+
+/* ── /dashboard 팀 전환 칩 (d2-sw) — 40px(폰 44) · 13/700 · r11 ── */
+.d2-switch { display: flex; align-items: center; gap: 4px; background: transparent; border-radius: 0; padding: 0; }
+.d2-sw {
+  height: 40px; padding: 0 12px; border: 1px solid transparent; border-radius: 11px;
+  background: var(--lfh-chip-bg); color: var(--lfh-text);
+  font-size: 13px; font-weight: 700; gap: 5px;
+}
+.d2-sw em { font-size: 11.5px; font-weight: 700; color: #475569; font-family: inherit; }
+.d2-sw.on { background: var(--lfh-chip-on-bg); color: var(--lfh-chip-on-fg); box-shadow: none; font-weight: 700; }
+.d2-sw.on em { color: #FFFFFF; }
+:root[data-theme="dark"] .d2-sw { color: var(--lfh-text); }
+:root[data-theme="dark"] .d2-sw em { color: #CBD5E1; }
+:root[data-theme="dark"] .d2-sw.on { background: #2563EB; color: #FFFFFF; }
+:root[data-theme="dark"] .d2-sw.on em { color: #FFFFFF; }
+@container (max-width: 430px) {
+  .d2-sw { height: 44px; padding: 0 10px; font-size: 12.5px; }
+}
+@container (max-width: 360px) {
+  .d2-sw { padding: 0 8px; font-size: 12px; }
+}
+
+/* ── /work 헤더 아이콘 버튼 — Secondary / Danger 토큰 통일 (44 유지) ── */
+.w2-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); }
+.w2-headin { min-height: 60px; padding: 8px 16px; gap: 8px; }
+.w2 .w2-hbtn {
+  width: 44px; height: 44px; padding: 0; border-radius: 12px;
+  border: 1px solid var(--lfh-sec-line); background: var(--lfh-sec-bg); color: var(--lfh-sec-fg);
+  box-shadow: inset 0 1px 0 var(--lfh-sec-hi);
+}
+.w2 .w2-hbtn svg { width: 18px; height: 18px; }
+.w2 .w2-hbtn:active { filter: brightness(.96); }
+.w2 .w2-hbtn.danger { color: var(--lfh-danger); border-color: var(--lfh-danger-line); background: var(--lfh-danger-bg); box-shadow: none; }
+:root[data-theme="dark"] .w2 .w2-hbtn {
+  border: 1px solid var(--lfh-sec-line); background: var(--lfh-sec-bg); color: var(--lfh-sec-fg);
+  box-shadow: inset 0 1px 0 var(--lfh-sec-hi);
+}
+:root[data-theme="dark"] .w2 .w2-hbtn:active { filter: brightness(1.1); }
+:root[data-theme="dark"] .w2 .w2-hbtn.danger { color: var(--lfh-danger); border-color: var(--lfh-danger-line); background: var(--lfh-danger-bg); }
+
+/* ── /leave 헤더 (팀 필터 칩 + 보기 전환 세그먼트) — 40px(폰 44) · 13/700 · r11 ── */
+.lv-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); }
+.lv-headin { min-height: 60px; padding: 8px 16px 10px; gap: 8px; }
+.lv-htitle .eb { font-size: 11.5px; font-weight: 600; color: var(--lfh-muted); }
+.lv-htitle h1 { font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
+.lv-tchip { height: 40px; padding: 0 13px; border-radius: 11px; color: var(--lfh-ghost-fg); font-size: 13px; font-weight: 700; }
+.lv-tchip.on { background: var(--lfh-pri-bg); color: var(--lfh-pri-fg); font-weight: 700; }
+.lv-seg { background: var(--lfh-chip-bg); border-radius: 12px; padding: 3px; }
+.lv-seg button { height: 40px; padding: 0 14px; border-radius: 9px; color: var(--lfh-ghost-fg); font-size: 13px; font-weight: 700; }
+.lv-seg button.on { background: var(--lfh-surface); color: var(--lfh-text); font-weight: 800; }
+.lv-seg .cnt { background: var(--lfh-pri-bg); color: var(--lfh-pri-fg); }
+.lv-seg button.on .cnt { background: var(--lfh-chip-bg); color: var(--lfh-text); }
+:root[data-theme="dark"] .lv-tchip { color: var(--lfh-ghost-fg); }
+:root[data-theme="dark"] .lv-tchip.on { background: #2563EB; color: #FFFFFF; }
+:root[data-theme="dark"] .lv-seg { background: var(--lfh-chip-bg); }
+:root[data-theme="dark"] .lv-seg button { color: var(--lfh-ghost-fg); }
+:root[data-theme="dark"] .lv-seg button.on { background: var(--lfh-surface); color: var(--lfh-text); }
+:root[data-theme="dark"] .lv-seg .cnt { background: #2563EB; color: #FFFFFF; }
+:root[data-theme="dark"] .lv-seg button.on .cnt { background: var(--lfh-chip-bg); color: var(--lfh-text); }
+@media (max-width: 767px) {
+  .lv-headin { padding: 8px 12px 10px; gap: 8px; min-height: 0; }
+  .lv-seg button { height: 44px; }
+  .lv-tchip { height: 44px; }
+}
+
+/* ── /my-leave 헤더 — 1행 60px ── */
+.lm-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); padding: 0; }
+.lm-headin { max-width: 712px; min-height: 60px; padding: 8px 16px; gap: 8px; }
+.lm-eyebrow { font-size: 11.5px; font-weight: 600; color: var(--lfh-muted); }
+.lm-h1 { font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
+:root[data-theme="dark"] .lm-head { background: var(--lfh-surface); border-bottom: 1px solid var(--lfh-border); }
+:root[data-theme="dark"] .lm-eyebrow { color: var(--lfh-muted); }
+
+/* ── /team-sites 관리자 도구 바 버튼 — 공통 규격(13.5/700 · r12 · 패딩 14 · gap 7 · 아이콘 15) ── */
+.lf-adm-btn { gap: 7px; padding: 0 14px; border-radius: 12px; font-size: 13.5px; font-weight: 700; letter-spacing: -.1px; }
+.lf-adm-btn .ic { display: inline-flex; align-items: center; justify-content: center; font-size: 0; }
+.lf-adm-btn .ic svg { width: 15px; height: 15px; display: block; }
+.lf-adm-ico { font-size: 0; }
+.lf-adm-ico svg { width: 18px; height: 18px; display: block; }
+
+/* ── /work · /dashboard 헤더 글자 규격 (eyebrow 11.5/600 · 제목 17/800 · 폰≤430 eyebrow 숨김) ── */
+.w2-eyebrow { font-size: 11.5px; font-weight: 600; line-height: 1.4; }
+.w2-h1 { font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
+.d2-co { font-size: 11.5px; font-weight: 600; }
+.d2-page { font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
+@container (max-width: 430px) {
+  .w2-eyebrow, .d2-co { display: none; }
+  .w2-headin { padding: 8px 12px; gap: 8px; min-height: 60px; }
+  .d2-top { min-height: 60px; padding: 8px 12px; gap: 8px; }
+  .d2-page, .w2-h1 { font-size: 17px; }
+}
+@container (min-width: 431px) and (max-width: 728px) {
+  .w2-eyebrow, .d2-co { display: none; }
+  .d2-top { min-height: 60px; }
+}
+@container (min-width: 431px) and (max-width: 899px) {
+  .d2-top { min-height: 60px; }
 }
