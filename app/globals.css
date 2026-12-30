@@ -1918,6 +1918,25 @@ details[open] .chev { transform: rotate(180deg); }
 .lf-tsm-kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #E8EDF3; min-width: 0; }
 .lf-tsm-kvl { font-size: 11.5px; font-weight: 600; color: #94A3B8; white-space: nowrap; flex: 0 0 auto; }
 .lf-tsm-kvv { font-size: 12px; font-weight: 700; color: #334155; text-align: right; overflow-wrap: anywhere; word-break: keep-all; min-width: 0; }
+/* 호기 정보 펼침 맨 위 — 승강기 번호(고유번호) 강조 줄 + 복사 버튼(44px) */
+.lf-tsm-elno {
+  display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 7px;
+  padding: 4px 4px 4px 10px; border: 1px solid #CBD5E1; border-radius: 10px; background: #EEF2F6;
+}
+.lf-tsm-elno-k { flex: 0 0 auto; font-size: 11.5px; font-weight: 700; color: #475569; white-space: nowrap; }
+.lf-tsm-elno-v {
+  flex: 1 1 auto; min-width: 0; font-size: 15.5px; font-weight: 800; letter-spacing: .5px; line-height: 1.25;
+  color: #1F3245; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.lf-tsm-elno-v.none { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: #475569; }
+.lf-tsm-elno-cp {
+  flex: 0 0 auto; min-height: 44px; min-width: 60px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid #2B4257; background: #2B4257; color: #FFFFFF;
+  font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  white-space: nowrap; box-sizing: border-box;
+}
+.lf-tsm-elno-cp svg { flex: 0 0 auto; }
+.lf-tsm-elno-cp:active { background: #22364C; }
 .lf-tsm-empty { margin: 0; font-size: 13px; font-weight: 500; color: #94A3B8; text-align: center; padding: 12px 0; }
 
 /* ── 폼 컨트롤 ── */
@@ -6258,6 +6277,11 @@ button.d2-kpi:active { background: #FAFBFC; }
 :root[data-theme="dark"] .lf-tsm-accd{border-top:1px solid #334155;background:#162033}
 :root[data-theme="dark"] .lf-tsm-kv{border-bottom:1px dashed #46586D}
 :root[data-theme="dark"] .lf-tsm-kvv{color:#E2E8F0}
+:root[data-theme="dark"] .lf-tsm-elno{border-color:#3D4957;background:#243247}
+:root[data-theme="dark"] .lf-tsm-elno-k{color:#94A3B8}
+:root[data-theme="dark"] .lf-tsm-elno-v{color:#F1F5F9}
+:root[data-theme="dark"] .lf-tsm-elno-v.none{color:#94A3B8}
+:root[data-theme="dark"] .lf-tsm-elno-cp{border-color:#475569;background:#2B4257;color:#F1F5F9}
 :root[data-theme="dark"] .lf-tsm-lbl{color:#E2E8F0}
 :root[data-theme="dark"] .lf-tsm-req{color:#F87171}
 :root[data-theme="dark"] .lf-tsm-inp{border:1px solid #475569;background:#1E293B;color:#F1F5F9}

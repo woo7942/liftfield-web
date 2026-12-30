@@ -131,6 +131,8 @@ interface ElevatorItem {
   id: string;
   dong?: string;
   hogiNo?: string;
+  /** 승강기 고유번호(elevators.elevator_no) — 호기 정보 펼침에 표시 */
+  elevatorNo?: string;
   type?: string;
   status?: string;
   installDate?: string;
@@ -724,7 +726,7 @@ export default function TeamSitesPage() {
       const { data, error } = await supabase
         .from('elevators')
         .select(`
-          id, dong, hogi_no, type, status, install_date, inspection_date,
+          id, dong, hogi_no, elevator_no, type, status, install_date, inspection_date,
           elvtr_model, manufacturer_name, mnt_cpny_nm, subcntr_cpny,
           live_load, rated_speed, shuttle_section, last_result_nm, installation_place
         `)
@@ -742,6 +744,7 @@ export default function TeamSitesPage() {
         id: d.id,
         dong: d.dong || '',
         hogiNo: d.hogi_no || '',
+        elevatorNo: String(d.elevator_no ?? '').trim(),
         type: d.type || '',
         status: d.status || '',
         installDate: d.install_date || '',
@@ -760,6 +763,19 @@ export default function TeamSitesPage() {
       console.error(e);
     } finally {
       setElevatorsLoading(false);
+    }
+  }
+
+  // ─── 승강기 번호 복사 (호기 정보 펼침의 '승강기 번호' 옆 복사 버튼) ───
+  async function copyElevatorNo(no: string) {
+    const v = (no || '').trim();
+    if (!v) return;
+    try {
+      await navigator.clipboard.writeText(v);
+      toast.success(`승강기 번호 ${v} 복사했어요`);
+    } catch {
+      // 클립보드 권한이 없을 때도 번호는 화면에 그대로 보이므로 값을 토스트로 알려준다
+      toast.info(`승강기 번호: ${v}`);
     }
   }
 
@@ -2351,6 +2367,26 @@ export default function TeamSitesPage() {
                                   </button>
                                   {isOpen && (
                                     <div className="lf-tsm-accd">
+                                      {/* 승강기 번호(고유번호) — 호기 정보를 누르면 가장 먼저 보이게 강조 */}
+                                      <div className="lf-tsm-elno" data-elno-strip>
+                                        <span className="lf-tsm-elno-k">승강기 번호</span>
+                                        {elev.elevatorNo ? (
+                                          <>
+                                            <span className="lf-tsm-elno-v" data-elno-value>{elev.elevatorNo}</span>
+                                            <button
+                                              type="button"
+                                              className="lf-tsm-elno-cp"
+                                              data-elno-copy
+                                              onClick={() => copyElevatorNo(elev.elevatorNo || '')}
+                                              aria-label={`승강기 번호 ${elev.elevatorNo} 복사`}
+                                            >
+                                              {TsMIcon.copy}복사
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <span className="lf-tsm-elno-v none" data-elno-value>미등록</span>
+                                        )}
+                                      </div>
                                       <div className="lf-tsm-kv2">
                                         {[
                                           { label: '호기', value: elev.hogiNo },
@@ -2610,6 +2646,9 @@ const TsMIcon = {
   ),
   qr: (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.2" /><rect x="14" y="3" width="7" height="7" rx="1.2" /><rect x="3" y="14" width="7" height="7" rx="1.2" /><path d="M14 14h3v3h-3zM20 14v1M20 18v3h-3M14 20h1" /></svg>
+  ),
+  copy: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="8.5" y="8.5" width="11.5" height="12.5" rx="2" /><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-6.5a2 2 0 0 0-2 2v9.5a2 2 0 0 0 2 2h1.5" /></svg>
   ),
 };
 // ─── 계약만료 D-day: 이미 로딩된 contract_end 값만으로 계산 (추가 DB 조회 0) ───
