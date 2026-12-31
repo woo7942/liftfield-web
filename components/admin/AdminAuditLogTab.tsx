@@ -65,6 +65,7 @@ const ACTION_META: Record<string, { label: string; tone: Tone }> = {
   'company.delete':               { label: '회사 완전 삭제', tone: 'danger' },
   'company.update':               { label: '회사 수정', tone: 'neutral' },
   'company.create':               { label: '회사 생성', tone: 'ok' },
+  'company.feature_flags.update': { label: '전용 메뉴·기능 스위치 변경', tone: 'info' },
 };
 
 const PERIODS: { key: 'today' | '7d' | '30d' | 'all'; label: string }[] = [
@@ -79,7 +80,7 @@ const ACTION_GROUPS: { key: string; label: string; actions: string[] | null }[] 
   { key: 'impersonation', label: '대리접속', actions: ['impersonation.start', 'impersonation.end', 'impersonation.expire'] },
   { key: 'subscription', label: '구독', actions: ['subscription.update', 'company.subscription_activate', 'company.trial_extend', 'company.subscription_update', 'company.suspend'] },
   { key: 'account', label: '계정', actions: ['user.super_admin_grant', 'user.super_admin_revoke', 'user.suspend', 'user.restore', 'user.delete', 'user.purge_orphans', 'user.update', 'user.company_move', 'user.create'] },
-  { key: 'company', label: '회사', actions: ['company.deletion_schedule', 'company.deletion_cancel', 'company.delete', 'company.update', 'company.create'] },
+  { key: 'company', label: '회사', actions: ['company.deletion_schedule', 'company.deletion_cancel', 'company.delete', 'company.update', 'company.create', 'company.feature_flags.update'] },
   { key: 'notice', label: '공지', actions: ['notice.create', 'notice.update', 'notice.delete'] },
   { key: 'qna', label: 'Q&A', actions: ['qna.delete', 'qna.create', 'qna.update'] },
 ];

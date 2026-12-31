@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
-import AdminPageHeader from '@/components/ui/AdminPageHeader';
-import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon, { type AdminIconName, BrandRing, ADMIN_TAG_TONE } from '@/components/ui/AdminIcon';
 import AdminAuditLogTab from '@/components/admin/AdminAuditLogTab';
 import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
+import OperatorShell, { isOperatorViewKey, type OperatorViewKey } from '@/components/admin/OperatorShell';
+import CompanyFeatureFlagsPanel from '@/components/admin/CompanyFeatureFlagsPanel';
+import OperatorApiMonitor from '@/components/admin/OperatorApiMonitor';
+import { normalizeFeatureFlags, type NormalizedFeatureFlags } from '@/lib/featureFlags';
 import { createdFromKind, isSubscriptionExpired, daysUntil, endOfKstDayIso, maxMemberOptions, nextMaxMembers } from '@/lib/subscription';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -34,6 +35,7 @@ interface UserDoc {
   subscription_status?: string;
   subscription_end_date?: string;
   max_members?: number;
+  data_deletion_at?: string;
 }
 
 interface QnaDoc {
@@ -87,11 +89,21 @@ export default function AdminPage() {
   const confirm = useConfirm();
   const reasonDlg = useAdminReason();
   const [authReady, setAuthReady] = useState(false);
+  const [me, setMe] = useState<{ id: string; name: string } | null>(null);
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [qnaList, setQnaList] = useState<QnaDoc[]>([]);
-  const [activeTab, setActiveTab] = useState<'users' | 'subscription' | 'companies' | 'stats' | 'accounts' | 'qna' | 'health' | 'activity' | 'notice' | 'audit'>('users');
+  // 운영자 전용 콘솔(A안) 8메뉴 — 기존 10탭(가입자·구독·회사·통계·계정·Q&A·점검·활동·공지·감사)을 빠짐없이 이 안에 담는다
+  const [view, setView] = useState<OperatorViewKey>('dashboard');
+  const [usersSub, setUsersSub] = useState<'list' | 'accounts'>('list');
   const [searchText, setSearchText] = useState('');
   const [planFilter, setPlanFilter] = useState('전체');
+  // 회사별 전용 메뉴·기능 스위치 (companies.feature_flags)
+  const [companyFlags, setCompanyFlags] = useState<Record<string, NormalizedFeatureFlags>>({});
+  const [companyRowKnown, setCompanyRowKnown] = useState<Record<string, boolean>>({});
+  const [companyRowsLoaded, setCompanyRowsLoaded] = useState(false);
+  const [panelCompanyId, setPanelCompanyId] = useState<string | null>(null);
+  // 대시보드 › 최근 감사 로그 미리보기
+  const [recentAudit, setRecentAudit] = useState<{ id: number; created_at: string; actor_name?: string | null; action: string; target_label?: string | null; reason?: string | null }[] | null>(null);
 
   // 구독 수정 모달
   const [editUser, setEditUser] = useState<UserDoc | null>(null);
@@ -132,11 +144,29 @@ export default function AdminPage() {
         router.push('/');
         return;
       }
+      setMe({ id: userData.id, name: userData.name || '' });
       setAuthReady(true);
       await loadData();
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  // 첫 진입 때 주소의 ?view= · &company= 를 반영 (다른 화면에서 회사·구독으로 바로 이동할 때)
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const v = sp.get('view');
+      if (v && isOperatorViewKey(v)) setView(v);
+      const cid = sp.get('company');
+      if (cid) setPanelCompanyId(cid);
+    } catch { /* noop */ }
+  }, []);
+
+  const goView = (v: OperatorViewKey) => {
+    setView(v);
+    try { window.history.replaceState(null, '', v === 'dashboard' ? '/admin' : `/admin?view=${v}`); } catch { /* noop */ }
+    try { window.scrollTo(0, 0); } catch { /* noop */ }
+  };
 
   const loadData = async () => {
     // 유저 목록
@@ -152,6 +182,46 @@ export default function AdminPage() {
       .select('*')
       .order('created_at', { ascending: false });
     setQnaList((qnaData || []) as QnaDoc[]);
+
+    // 회사별 전용 메뉴·기능 스위치(companies.feature_flags) — 컬럼/행/권한이 없으면 기본값(전부 ON)
+    await loadCompanyFlags();
+  };
+
+  const loadCompanyFlags = async () => {
+    let rows: { id: string; feature_flags?: unknown }[] | null = null;
+    try {
+      const r1 = await supabase.from('companies').select('id, feature_flags');
+      if (!r1.error && r1.data) rows = r1.data as { id: string; feature_flags?: unknown }[];
+      else {
+        // 마이그레이션 전(컬럼 없음) 등 → id 만이라도 읽어 회사 행 존재 여부를 안다
+        const r2 = await supabase.from('companies').select('id');
+        if (!r2.error && r2.data) rows = r2.data as { id: string; feature_flags?: unknown }[];
+      }
+    } catch { rows = null; }
+    if (!rows) return;
+    const f: Record<string, NormalizedFeatureFlags> = {};
+    const has: Record<string, boolean> = {};
+    for (const r of rows) {
+      has[r.id] = true;
+      f[r.id] = normalizeFeatureFlags(r.feature_flags);
+    }
+    setCompanyFlags(f);
+    setCompanyRowKnown(has);
+    setCompanyRowsLoaded(true);
+  };
+
+  const loadRecentAudit = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('admin_audit_logs')
+        .select('id, created_at, actor_name, action, target_label, reason')
+        .order('created_at', { ascending: false })
+        .limit(5);
+      if (error) { setRecentAudit([]); return; }
+      setRecentAudit((data || []) as { id: number; created_at: string; actor_name?: string | null; action: string; target_label?: string | null; reason?: string | null }[]);
+    } catch {
+      setRecentAudit([]);
+    }
   };
 
   // ── 필터된 유저 ──
@@ -504,11 +574,12 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    if (activeTab === 'health' && !health && users.length) loadHealth();
-    if (activeTab === 'activity' && !activity && users.length) loadActivity();
-    if (activeTab === 'accounts' && !orphans && !orphanLoading) loadOrphans();
+    if (view === 'system' && !health && users.length) loadHealth();
+    if (view === 'dashboard' && !activity && users.length) loadActivity();
+    if (view === 'dashboard' && recentAudit === null && authReady) loadRecentAudit();
+    if (view === 'users' && usersSub === 'accounts' && !orphans && !orphanLoading) loadOrphans();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, users.length]);
+  }, [view, usersSub, users.length, authReady]);
 
   // ── 공지사항 ──
   const loadNotices = async () => {
@@ -624,10 +695,50 @@ export default function AdminPage() {
     return { total: allCompanies.length, paid, trial, ended, noAdmin };
   })();
 
+  // 회사·구독 요약 타일 (/admin/companies 와 같은 규칙 — 관리자 행의 구독 상태 기준)
+  const coSummary = (() => {
+    let trial = 0, active = 0, suspended = 0, scheduled = 0;
+    for (const c of allCompanies) {
+      const a = c.adminUser;
+      if (a?.data_deletion_at) scheduled++;
+      if (!a) continue;
+      const st = a.subscription_status || 'active';
+      if (st === 'cancelled') { suspended++; continue; }
+      if ((a.subscription_plan || 'trial') === 'company') active++; else trial++;
+    }
+    return { total: allCompanies.length, trial, active, suspended, scheduled };
+  })();
+
+  // 운영자 콘솔 공통 페이지 머리말 (틸 액센트 eyebrow + 24px 제목 + 설명 + 선택 액션)
+  const head = (eyebrow: string, title: string, sub: string, acts?: ReactNode) => (
+    <div className="ops-head">
+      <div className="ops-head-main">
+        <div className="ops-head-eb">{eyebrow}</div>
+        <h1>{title}</h1>
+        <div className="ops-head-sub">{sub}</div>
+      </div>
+      {acts && <div className="ops-head-acts">{acts}</div>}
+    </div>
+  );
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const todayKst = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} KST`;
+  })();
+  const expSoonCnt = users.filter((u) => { const d = daysUntil(u.subscription_end_date); return d !== null && d > 0 && d <= 14; }).length;
+  const auditActionLabel: Record<string, string> = {
+    'impersonation.start': '대리접속 시작', 'impersonation.end': '대리접속 종료', 'impersonation.expire': '대리접속 만료',
+    'subscription.update': '구독 수정', 'company.subscription_activate': '결제완료(1년)', 'company.trial_extend': '체험 연장',
+    'company.suspend': '회사 정지', 'company.feature_flags.update': '전용 메뉴·기능 스위치 변경', 'company.delete': '회사 완전 삭제',
+    'user.suspend': '계정 정지', 'user.restore': '계정 복구', 'user.delete': '계정 삭제', 'user.super_admin_grant': 'SuperAdmin 부여',
+    'user.super_admin_revoke': 'SuperAdmin 해제', 'notice.create': '공지 등록', 'notice.update': '공지 수정', 'notice.delete': '공지 삭제',
+    'qna.delete': 'Q&A 삭제',
+  };
+
   useEffect(() => {
-    if (activeTab === 'notice' && notices === null) loadNotices();
+    if (view === 'notice' && notices === null) loadNotices();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [view]);
 
   // ── 모달 닫기 · 배경 스크롤 잠금 · 뒤로가기 · Esc ──
   const closeSubModal = () => setEditUser(null);
@@ -659,18 +770,6 @@ export default function AdminPage() {
     </div>
   );
 
-  const TABS: { key: typeof activeTab; icon: AdminIconName; label: string }[] = [
-    { key: 'users',        icon: 'users',     label: '가입자 목록' },
-    { key: 'subscription', icon: 'card',      label: '구독 관리'   },
-    { key: 'companies',    icon: 'building',  label: '회사 목록'   },
-    { key: 'stats',        icon: 'chart',     label: '통계'         },
-    { key: 'accounts',     icon: 'key',       label: '계정 관리'   },
-    { key: 'qna',          icon: 'message',   label: 'Q&A 관리'    },
-    { key: 'health',       icon: 'pulse',     label: '시스템 점검' },
-    { key: 'activity',     icon: 'clock',     label: '최근 활동' },
-    { key: 'notice',       icon: 'megaphone', label: '공지사항' },
-    { key: 'audit',        icon: 'shield',    label: '감사 로그' },
-  ];
   const pct = (v: number) => (stats.total ? Math.round(v / stats.total * 100) : 0);
   const bar = (label: string, v: number, tone: string, p?: number) => (
     <div className="lf-p12-bar-row">
@@ -692,44 +791,35 @@ export default function AdminPage() {
 
   return (
     <>
-    <div className="lf-p12 lf-p12-page">
-      <AdminPageHeader
-        maxWidth={1160}
-        eyebrow="개발자 · SUPER ADMIN ONLY"
-        title="개발자 관리"
-        backLabel="홈"
-        backHref="/dashboard"
-        right={
-          <HeaderButton variant="secondary" icon="building" onClick={() => router.push('/admin/companies')}>회사 관리</HeaderButton>
-        }
-      />
+    <OperatorShell
+      view={view}
+      onNavigate={goView}
+      userName={me?.name || '운영자'}
+      counts={{ companies: allCompanies.length, users: realUsers.length, qna: qnaList.length }}
+      companies={allCompanies.map((c) => ({ id: c.id, name: c.name, admin: c.admin, members: c.count }))}
+      users={users.map((u) => ({ id: u.id, name: u.name, email: u.email, company: u.company_display_name }))}
+      onPickCompany={(cid) => { setPanelCompanyId(cid); goView('companies'); }}
+      onPickUser={(q) => { setSearchText(q); setUsersSub('list'); goView('users'); }}
+    >
+      {/* ═══ 뷰 1: 대시보드 — 기존 '통계'(tab4) + '최근 활동'(tab8) + 최근 감사 로그 미리보기 ═══ */}
+      {view === 'dashboard' && head('OVERVIEW', '운영 대시보드', '한 화면에서 가입·구독·회사·보안 상태를 봅니다', (
+        <>
+          <button type="button" className="lf-p12-b is-sec is-sm" onClick={() => goView('audit')}><AdminIcon name="shield" size={15} /><span>감사 로그</span></button>
+          <button type="button" className="lf-p12-b is-pri is-sm" onClick={() => goView('companies')}><AdminIcon name="building" size={15} /><span>회사 관리</span></button>
+        </>
+      ))}
 
-      <main className="lf-p12-main" style={{ maxWidth: 1160 }}>
-
-        {/* ── 하위 탭 10개 (46px 아이콘 타일 탭 · 모바일 가로 스크롤) ── */}
-        <div className="lf-p12-stabs" role="tablist" aria-label="개발자 관리 하위 탭">
-          {TABS.map(tab => {
-            const on = activeTab === tab.key;
-            const cnt = tab.key === 'users' ? users.length : tab.key === 'qna' ? qnaList.length : null;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                className="lf-p12-stab"
-                role="tab"
-                aria-selected={on}
-                onClick={() => setActiveTab(tab.key)}
-              >
-                <span className="lf-p12-tile"><AdminIcon name={tab.icon} size={16} /></span>
-                <span>{tab.label}</span>
-                {cnt != null && <span className="lf-p12-stab-n">{cnt}</span>}
-              </button>
-            );
-          })}
+      {/* ═══ 뷰 3: 가입자·계정 — 기존 '가입자 목록'(tab1) + '계정 관리'(tab5) ═══ */}
+      {view === 'users' && head('USERS & ACCOUNTS', '가입자·계정', `전체 가입자 ${stats.total}명(SuperAdmin 제외) · 가입자 목록과 계정 관리를 이 화면에서 처리합니다`)}
+      {view === 'users' && (
+        <div className="ops-seg" role="tablist" aria-label="가입자·계정 하위 보기">
+          <button type="button" role="tab" aria-selected={usersSub === 'list'} className="ops-seg-b" data-testid="users-sub-list" onClick={() => setUsersSub('list')}>가입자 목록 <span className="n">{users.length}</span></button>
+          <button type="button" role="tab" aria-selected={usersSub === 'accounts'} className="ops-seg-b" data-testid="users-sub-accounts" onClick={() => setUsersSub('accounts')}>계정 관리</button>
         </div>
+      )}
 
-        {/* ── 탭 1: 가입자 목록 ── */}
-        {activeTab === 'users' && (
+      {/* ── 뷰 3-1: 가입자 목록 ── */}
+      {view === 'users' && usersSub === 'list' && (
           <div className="lf-p12-sec" style={{ gap: 10 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <div className="lf-p12-search" style={{ flex: '1 1 240px' }}>
@@ -851,10 +941,109 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── 탭 2: 구독 관리 ── */}
-        {activeTab === 'subscription' && (
-          <div className="lf-p12-sec" style={{ gap: 10 }}>
-            <p className="lf-p12-count">행 오른쪽 <b>수정</b> 버튼을 눌러 구독을 바꿀 수 있어요.</p>
+        {/* ═══ 뷰 2: 회사·구독 — 회사 카드 + 회사별 전용 메뉴·기능 스위치 + 기존 '구독 관리'(tab2) ═══ */}
+        {view === 'companies' && (
+          <div className="ops-view">
+            {head('COMPANIES & SUBSCRIPTIONS', '회사·구독', `등록 회사 ${coSummary.total}곳 · 결제완료 ${coSummary.active} · 체험 ${coSummary.trial} · 정지 ${coSummary.suspended} — 구독과 회사별 전용 메뉴를 회사 단위 한 화면으로 모읍니다`, (
+              <button type="button" className="lf-p12-b is-sec is-sm" data-testid="go-companies-full" onClick={() => router.push('/admin/companies')}>
+                <AdminIcon name="building" size={15} /><span>회사 관리 전체 화면</span>
+              </button>
+            ))}
+
+            <div className="lf-p12-tiles is-5" style={{ marginTop: 12 }}>
+              <div className="lf-p12-kpi"><div className="lf-p12-kpi-b"><div className="lf-p12-kpi-l">전체 회사</div><div className="lf-p12-kpi-v" data-testid="co-sum-total">{coSummary.total}</div></div></div>
+              <div className="lf-p12-kpi"><div className="lf-p12-kpi-b"><div className="lf-p12-kpi-l">체험중</div><div className="lf-p12-kpi-v is-info">{coSummary.trial}</div></div></div>
+              <div className="lf-p12-kpi"><div className="lf-p12-kpi-b"><div className="lf-p12-kpi-l">결제완료</div><div className="lf-p12-kpi-v is-ok">{coSummary.active}</div></div></div>
+              <div className="lf-p12-kpi"><div className="lf-p12-kpi-b"><div className="lf-p12-kpi-l">정지됨</div><div className="lf-p12-kpi-v is-dng">{coSummary.suspended}</div></div></div>
+              <div className="lf-p12-kpi"><div className="lf-p12-kpi-b"><div className="lf-p12-kpi-l">삭제예약</div><div className="lf-p12-kpi-v is-warn">{coSummary.scheduled}</div></div></div>
+            </div>
+
+            {allCompanies.length === 0 ? (
+              <div className="lf-p12-card" style={{ marginTop: 12 }}>
+                <div className="lf-p12-empty">
+                  <span className="lf-p12-tile is-lg"><AdminIcon name="building" size={20} /></span>
+                  <b>등록된 회사가 없어요.</b>
+                </div>
+              </div>
+            ) : (
+              <div className="lf-p12-cogrid" style={{ marginTop: 12 }}>
+                {allCompanies.map(c => {
+                  const a = c.adminUser;
+                  const plan = a?.subscription_plan || 'trial';
+                  const st = a?.subscription_status || 'active';
+                  const expired = !!a && isSubscriptionExpired(a.subscription_end_date);
+                  const badge = !a ? { label: '관리자 없음', tone: 'neutral' }
+                    : st === 'cancelled' ? { label: '정지됨', tone: 'danger' }
+                    : plan === 'company' && st === 'active' && !expired ? { label: '결제완료', tone: 'ok' }
+                    : st === 'active' && !expired ? { label: `체험중 D-${daysUntil(a.subscription_end_date) ?? '-'}`, tone: 'info' }
+                    : { label: '체험/구독 종료', tone: 'warn' };
+                  const f = normalizeFeatureFlags(companyFlags[c.id]);
+                  const onCnt = 10 - f.hiddenMenus.length;
+                  return (
+                    <div className="lf-p12-co-card" key={c.id} data-testid={`co-card-${c.id}`}>
+                      <div className="lf-p12-co-top">
+                        <div className="lf-p12-co-main">
+                          <div className="lf-p12-co-name">{c.name}</div>
+                          <div className="lf-p12-co-id">ID: {c.id}</div>
+                          {a && <div className="lf-p12-co-admin">관리자: {a.name} ({a.email})</div>}
+                        </div>
+                        <span className={`lf-p12-tag is-${badge.tone}`}>{badge.label}</span>
+                      </div>
+                      <div className="lf-p12-co-meta">
+                        <span>멤버 <b>{c.count}</b>명</span>
+                        {a?.subscription_end_date && <span>만료일 <b>{formatDate(a.subscription_end_date)}</b></span>}
+                        {a?.max_members != null && <span>최대 <b>{a.max_members}</b>명</span>}
+                        <span>메뉴 <b>기본 {onCnt}/10</b> · 전용 {f.customMenus.length}</span>
+                      </div>
+                      <div className="lf-p12-co-acts">
+                        <button type="button" className="lf-p12-b is-pri is-sm" data-testid={`co-view-${c.id}`} onClick={() => viewAsCompany(c.id, c.name)}>
+                          <AdminIcon name="eye" size={14} /><span>이 회사로 보기</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="lf-p12-b is-sec is-sm"
+                          data-testid={`co-menu-${c.id}`}
+                          onClick={() => {
+                            setPanelCompanyId(c.id);
+                            try { document.getElementById('menuPanel')?.scrollIntoView({ block: 'start' }); } catch { /* noop */ }
+                          }}
+                        >
+                          <AdminIcon name="grid" size={14} /><span>메뉴 설정</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ marginTop: 14 }}>
+              <CompanyFeatureFlagsPanel
+                companies={allCompanies.map((c) => ({ id: c.id, name: c.name, hasRow: companyRowsLoaded ? !!companyRowKnown[c.id] : true }))}
+                saved={companyFlags}
+                selectedId={panelCompanyId || allCompanies[0]?.id || null}
+                onSelect={(cid) => setPanelCompanyId(cid)}
+                onSaved={(cid, flags) => {
+                  setCompanyFlags((prev) => ({ ...prev, [cid]: flags }));
+                  setCompanyRowKnown((prev) => ({ ...prev, [cid]: true }));
+                }}
+              />
+            </div>
+
+            <div className="lf-p12-card ops-note-card" style={{ marginTop: 14 }}>
+              <span className="lf-p12-tile is-warn is-sm"><AdminIcon name="eye" size={15} /></span>
+              <div>
+                <b>‘이 회사로 보기’는 읽기 전용 대리접속입니다</b>
+                <p>사유를 입력하고 들어가면 60분 뒤 자동 종료 · 회사용 화면 맨 위에 주황/노랑 읽기 전용 배너가 표시됩니다 · 시작·종료 모두 감사 로그에 남습니다.</p>
+              </div>
+            </div>
+
+            <div className="lf-p12-sec" style={{ gap: 10, marginTop: 16 }}>
+              <div className="ops-h2row">
+                <span className="lf-p12-tile is-sm"><AdminIcon name="card" size={15} /></span>
+                <h2 className="ops-h2">구독 관리</h2>
+                <span className="lf-p12-sec-s">행 오른쪽 <b>수정</b> 버튼을 눌러 구독을 바꿀 수 있어요.</span>
+              </div>
             <div className="lf-p12-card lf-p12-listtable">
               <div className="lf-p12-tblwrap">
                 <table className="lf-p12-tbl">
@@ -924,95 +1113,24 @@ export default function AdminPage() {
                 })}
               </div>
             </div>
-          </div>
-        )}
-
-        {/* ── 탭 3: 회사 목록 ── */}
-        {activeTab === 'companies' && (
-          <div className="lf-p12-sec" style={{ gap: 12 }}>
-            <div className="lf-p12-card">
-              <div className="lf-p12-card-h">
-                <span className="lf-p12-tile is-sm"><AdminIcon name="eye" size={15} /></span>
-                <h3>회사로 보기</h3>
-                <span className="lf-p12-sec-s">그 회사 화면을 읽기 전용으로 열어 문의를 확인해요 · 60분 뒤 자동 종료 · 전체 {allCompanies.length}개 회사</span>
-              </div>
-              <div className="lf-p12-card-b tight">
-                {allCompanies.length === 0 ? (
-                  <div className="lf-p12-empty" style={{ padding: '24px 16px' }}>
-                    <span className="lf-p12-tile is-lg"><AdminIcon name="building" size={20} /></span>
-                    <b>등록된 회사가 없어요.</b>
-                  </div>
-                ) : (
-                  allCompanies.map(c => (
-                    <div className="lf-p12-actrow" key={c.id} style={{ flexWrap: 'wrap' }}>
-                      <div className="lf-p12-act-main">
-                        <div className="lf-p12-act-ttl">{c.name}</div>
-                        <div className="lf-p12-act-sub">관리자 {c.admin || '-'} · 멤버 {c.count}명</div>
-                      </div>
-                      <button
-                        type="button"
-                        className="lf-p12-b is-tonal is-sm"
-                        onClick={() => viewAsCompany(c.id, c.name)}
-                      >
-                        <AdminIcon name="eye" size={14} />
-                        <span>이 회사로 보기</span>
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
             </div>
 
-            <p className="lf-p12-count">Company 플랜 가입 회사 목록이에요. 총 <b>{companies.length}</b>개 회사</p>
-            {companies.length === 0 ? (
-              <div className="lf-p12-card">
-                <div className="lf-p12-empty">
-                  <span className="lf-p12-tile is-lg"><AdminIcon name="building" size={20} /></span>
-                  <b>등록된 회사가 없어요.</b>
-                </div>
+            <div className="lf-p12-card ops-note-card" style={{ marginTop: 14 }}>
+              <span className="lf-p12-tile is-sm"><AdminIcon name="building" size={15} /></span>
+              <div>
+                <b>결제완료 처리(1년) · 체험 연장 · 정지 · 삭제 예약 · 회사 완전 삭제</b>
+                <p>회사 관리 전체 화면에서 처리합니다. 이 화면의 회사 카드·스위치·구독 수정도 모두 사유 입력 후 감사 로그에 기록됩니다.</p>
+                <button type="button" className="lf-p12-b is-sec is-sm" style={{ marginTop: 8 }} onClick={() => router.push('/admin/companies')}>
+                  <AdminIcon name="arrowl" size={14} /><span>회사 관리 전체 화면 열기</span>
+                </button>
               </div>
-            ) : (
-              <div className="lf-p12-cogrid">
-                {companies.map(c => {
-                  const teams = Array.from(new Set(c.members.map(m => m.team).filter(Boolean)));
-                  return (
-                    <div className="lf-p12-co-card" key={c.company_id}>
-                      <div className="lf-p12-co-top">
-                        <div className="lf-p12-co-main">
-                          <div className="lf-p12-co-name">{c.company_name}</div>
-                          <div className="lf-p12-co-id">ID: {c.company_id}</div>
-                        </div>
-                        <span className="lf-p12-tag is-purple">Company</span>
-                      </div>
-                      {c.admin && (
-                        <div className="lf-p12-who">
-                          <span className="lf-p12-avatar">{(c.admin.name || '?').charAt(0)}</span>
-                          <div className="lf-p12-who-txt">
-                            <b>{c.admin.name}</b>
-                            <span>{c.admin.email}</span>
-                          </div>
-                        </div>
-                      )}
-                      <div className="lf-p12-co-meta">
-                        <span>멤버 <b>{c.members.length}</b>명</span>
-                        <span>최대 <b>{c.admin?.max_members || '-'}</b>명</span>
-                      </div>
-                      {teams.length > 0 && (
-                        <div className="lf-p12-chiprow">
-                          {teams.map(t => <span key={t} className="lf-p12-tag is-info">{t}</span>)}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            </div>
           </div>
         )}
 
-        {/* ── 탭 4: 통계 ── */}
-        {activeTab === 'stats' && (
-          <div className="lf-p12-sec" style={{ gap: 12 }}>
+        {/* ── 뷰 1-1: 대시보드 › 기존 '통계'(tab4) — KPI·가입경로·플랜·회사 현황 ── */}
+        {view === 'dashboard' && (
+          <div className="lf-p12-sec" style={{ gap: 12, marginTop: 12 }}>
             <div className="lf-p12-tiles is-4">
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile is-info"><AdminIcon name="users" size={18} /></span>
@@ -1123,8 +1241,55 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── 탭 5: 계정 관리 ── */}
-        {activeTab === 'accounts' && (
+        {/* ── 대시보드 › 최근 감사 로그 미리보기 + 시스템 상태 요약 ── */}
+        {view === 'dashboard' && (
+          <div className="ops-dash2" style={{ marginTop: 12 }}>
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-h">
+                <span className="lf-p12-tile is-sm"><AdminIcon name="shield" size={15} /></span>
+                <h3>최근 감사 로그</h3>
+                <button type="button" className="lf-p12-b is-ghost is-sm" style={{ marginLeft: 'auto' }} onClick={() => goView('audit')}>전체 보기 →</button>
+              </div>
+              <div className="lf-p12-card-b tight">
+                {recentAudit === null ? (
+                  <div className="lf-p12-empty" style={{ padding: '18px 12px' }}><b>불러오는 중...</b></div>
+                ) : recentAudit.length === 0 ? (
+                  <div className="lf-p12-empty" style={{ padding: '18px 12px' }}>
+                    <span className="lf-p12-tile is-lg"><AdminIcon name="shield" size={20} /></span>
+                    <b>아직 기록이 없어요.</b>
+                    <span>운영자 조작이 생기면 여기에 남습니다.</span>
+                  </div>
+                ) : recentAudit.map((a) => (
+                  <div className="lf-p12-actrow" key={a.id}>
+                    <span className="lf-p12-tag is-info">{auditActionLabel[a.action] || a.action}</span>
+                    <div className="lf-p12-act-main">
+                      <div className="lf-p12-act-ttl">{a.target_label || '-'}</div>
+                      <div className="lf-p12-act-sub">{a.actor_name || '-'} · {a.reason || '사유 없음'} · {formatDateTime(a.created_at)}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="lf-p12-card">
+              <div className="lf-p12-card-h">
+                <span className="lf-p12-tile is-sm"><AdminIcon name="pulse" size={15} /></span>
+                <h3>시스템 상태</h3>
+                <button type="button" className="lf-p12-b is-ghost is-sm" style={{ marginLeft: 'auto' }} onClick={() => goView('system')}>시스템 점검 →</button>
+              </div>
+              <div className="lf-p12-card-b">
+                <div className="ops-minigrid">
+                  <div className="ops-minikpi"><span>등록 회사</span><b>{coSummary.total}</b></div>
+                  <div className="ops-minikpi"><span>결제완료 회사</span><b>{coSummary.active}</b></div>
+                  <div className="ops-minikpi"><span>구독 14일 내 만료</span><b>{expSoonCnt}</b></div>
+                  <div className="ops-minikpi"><span>만료된 계정</span><b>{stats.expired}</b></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── 뷰 3-2: 가입자·계정 › 기존 '계정 관리'(tab5) — 정지·권한·탈퇴·고아 계정 ── */}
+        {view === 'users' && usersSub === 'accounts' && (
           <div className="lf-p12-sec" style={{ gap: 12 }}>
             <p className="lf-p12-count">계정 정지, 권한 변경, 강제 탈퇴를 관리해요.</p>
             <div className="lf-p12-card lf-p12-listtable">
@@ -1254,8 +1419,9 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── 탭 6: Q&A 관리 ── */}
-        {activeTab === 'qna' && (
+        {/* ── 뷰 4: Q&A 관리 (기존 tab6) ── */}
+        {view === 'qna' && head('SUPPORT', 'Q&A 관리', '전체 기술 Q&A를 관리해요 — 질문 삭제는 사유 입력 후 감사 로그에 기록됩니다')}
+        {view === 'qna' && (
           <div className="lf-p12-sec" style={{ gap: 8 }}>
             <p className="lf-p12-count">전체 기술 Q&A를 관리해요. 총 <b>{qnaList.length}</b>개</p>
             {qnaList.length === 0 ? (
@@ -1306,8 +1472,13 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── 탭 7: 시스템 점검 ── */}
-        {activeTab === 'health' && (
+        {/* ── 뷰 7: 시스템 점검 (기존 tab7) ── */}
+        {view === 'system' && head('SECURITY & OBSERVABILITY', '시스템 점검', '데이터 상태를 한 번에 점검해요 — 빨간색은 숫자가 틀어지는 원인이니 정리하는 게 좋아요', (
+          <button type="button" className="lf-p12-b is-pri is-sm" onClick={loadHealth} disabled={healthLoading}>
+            <AdminIcon name="refresh" size={15} /><span>{healthLoading ? '점검 중...' : '다시 점검'}</span>
+          </button>
+        ))}
+        {view === 'system' && (
           <div className="lf-p12-sec" style={{ gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <p className="lf-p12-count" style={{ flex: '1 1 200px' }}>
@@ -1373,8 +1544,8 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── 탭 8: 최근 활동 ── */}
-        {activeTab === 'activity' && (
+        {/* ── 뷰 1-2: 대시보드 › 기존 '최근 활동'(tab8) ── */}
+        {view === 'dashboard' && (
           <div className="lf-p12-sec" style={{ gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <p className="lf-p12-count" style={{ flex: '1 1 200px' }}>
@@ -1409,8 +1580,9 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── 탭 9: 공지사항 ── */}
-        {activeTab === 'notice' && (
+        {/* ── 뷰 5: 공지사항 (기존 tab9) ── */}
+        {view === 'notice' && head('SUPPORT', '공지사항', '표시 중인 공지가 모든 회사 또는 지정 회사 화면 맨 위에 띠로 표시됩니다')}
+        {view === 'notice' && (
           <div className="lf-p12-sec" style={{ gap: 10 }}>
             {noticeErr && (
               <div className="lf-p12-banner is-warn">
@@ -1541,14 +1713,21 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-        {/* ── 탭 10: 감사 로그 (운영자 조작 기록 · super_admin SELECT) ── */}
-        {activeTab === 'audit' && (
+        {/* ── 뷰 6: 감사 로그 (기존 tab10 · 운영자 조작 기록 · super_admin SELECT) ── */}
+        {view === 'audit' && head('SECURITY & AUDIT', '감사 로그', '운영자 조작(구독·계정·회사·메뉴 스위치·공지·Q&A·대리접속)이 사유와 함께 자동으로 기록돼요')}
+        {view === 'audit' && (
           <div className="lf-p12-sec" style={{ gap: 10 }}>
             <p className="lf-p12-count">운영자 조작(구독·계정·회사·공지·Q&amp;A·대리접속)이 사유와 함께 자동으로 기록돼요.</p>
             <AdminAuditLogTab />
           </div>
         )}
-      </main>
+
+        {/* ── 뷰 8: API 모니터 — 기존 api-usage · 환경 점검 조회만 안전하게 연결 ── */}
+        {view === 'api' && head('SECURITY & OBSERVABILITY', 'API 모니터', '회사별 활성 키·웹훅·사용 현황 — 기존 API 사용 조회와 환경 점검만 읽기 전용으로 연결했습니다')}
+        {view === 'api' && (
+          <OperatorApiMonitor companies={allCompanies.map((c) => ({ id: c.id, name: c.name }))} />
+        )}
+      </OperatorShell>
 
       {/* ── 구독 수정 모달 ── */}
       {editUser && (
@@ -1709,10 +1888,6 @@ export default function AdminPage() {
 
       {/* ── 사유 입력 다이얼로그 (P1-1: 모든 파괴적 조작 앞에 공용) ── */}
       {reasonDlg.node}
-    </div>
-
-    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
-    <TabBar active="admin" />
     </>
   );
 }

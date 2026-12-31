@@ -1,0 +1,314 @@
+'use client';
+
+// components/admin/CompanyFeatureFlagsPanel.tsx
+// ─────────────────────────────────────────────────────────────
+// '회사별 전용 메뉴 · 기능 스위치' 패널 — companies.feature_flags(JSONB)
+//   기준 시안: work/ui-audit/operator-console-mockup/mock.js › menuPanel()
+//
+//  · 회사 칩으로 회사를 고르고, 기본 메뉴 10종 ON/OFF + 전용 커스텀 메뉴 애드온(마스터 스위치·목록·추가/삭제)
+//  · [저장] → 사유 입력 다이얼로그(2자 이상) → lf_admin_update_company_feature_flags RPC
+//      (서버가 super_admin 확인 · 사유 검증 · admin_audit_logs 에 before/after 기록)
+//  · 저장 전까지는 이 화면의 '초안'만 바뀐다 — 실제 회사 화면(TabBar)은 [저장] 이후에만 바뀐다
+//  · companies 행이 없는 회사(예: 에이스승강기)는 기본값(전부 ON · 애드온 OFF)으로 보여 주고 저장은 막는다
+// ─────────────────────────────────────────────────────────────
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import AdminIcon from '@/components/ui/AdminIcon';
+import { useToast } from '@/components/ui/UiFeedbackProvider';
+import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
+import {
+  BASE_MENUS, MAX_CUSTOM_LABEL, MAX_CUSTOM_MENUS,
+  normalizeFeatureFlags, sameFeatureFlags, toFlagsPayload,
+  type BaseMenuKey, type NormalizedFeatureFlags,
+} from '@/lib/featureFlags';
+
+export interface FlagCompanyOption {
+  id: string;
+  name: string;
+  /** companies 테이블에 행이 있는지 (없으면 저장 불가 · 기본값으로만 표시) */
+  hasRow: boolean;
+}
+
+export interface CompanyFeatureFlagsPanelProps {
+  companies: FlagCompanyOption[];
+  /** DB 에서 읽은 회사별 feature_flags (없으면 기본값) */
+  saved: Record<string, NormalizedFeatureFlags>;
+  selectedId: string | null;
+  onSelect: (companyId: string) => void;
+  onSaved: (companyId: string, flags: NormalizedFeatureFlags) => void;
+}
+
+export default function CompanyFeatureFlagsPanel({
+  companies, saved, selectedId, onSelect, onSaved,
+}: CompanyFeatureFlagsPanelProps) {
+  const toast = useToast();
+  const reasonDlg = useAdminReason();
+  const company = useMemo(
+    () => companies.find((c) => c.id === selectedId) || companies[0] || null,
+    [companies, selectedId],
+  );
+  const savedFlags = useMemo(
+    () => normalizeFeatureFlags(company ? saved[company.id] : null),
+    [company, saved],
+  );
+  const savedKey = JSON.stringify(savedFlags);
+  const [draft, setDraft] = useState<NormalizedFeatureFlags>(savedFlags);
+  const [addonName, setAddonName] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // 회사를 바꾸거나 저장된 값이 갱신되면 초안을 저장값으로 되돌린다
+  useEffect(() => {
+    setDraft(savedFlags);
+    setAddonName('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company?.id, savedKey]);
+
+  if (!company) {
+    return (
+      <div className="lf-p12-card" id="menuPanel" data-testid="feature-flags-panel">
+        <div className="lf-p12-empty">
+          <span className="lf-p12-tile is-lg"><AdminIcon name="grid" size={20} /></span>
+          <b>등록된 회사가 없어요.</b>
+          <span>회사가 생기면 여기에서 회사별 전용 메뉴를 켜고 끌 수 있어요.</span>
+        </div>
+      </div>
+    );
+  }
+
+  const dirty = !sameFeatureFlags(draft, savedFlags);
+  const enabledCount = BASE_MENUS.filter((m) => !draft.hiddenMenus.includes(m.key)).length;
+  const canSave = company.hasRow && dirty && !saving;
+
+  const toggleMenu = (key: BaseMenuKey) => {
+    setDraft((d) => {
+      const hidden = d.hiddenMenus.includes(key)
+        ? d.hiddenMenus.filter((k) => k !== key)
+        : [...d.hiddenMenus, key];
+      return { ...d, hiddenMenus: hidden };
+    });
+  };
+
+  const addCustomMenu = () => {
+    const label = addonName.trim().slice(0, MAX_CUSTOM_LABEL);
+    if (!label) { toast.info('추가할 전용 메뉴 이름을 입력해 주세요.'); return; }
+    if (!draft.customAddonEnabled) { toast.info('먼저 [전용 메뉴 애드온 사용]을 켜 주세요.'); return; }
+    if (draft.customMenus.length >= MAX_CUSTOM_MENUS) { toast.info(`전용 메뉴는 최대 ${MAX_CUSTOM_MENUS}개까지 붙일 수 있어요.`); return; }
+    if (draft.customMenus.some((m) => m.label === label)) { toast.info('같은 이름의 전용 메뉴가 이미 있어요.'); return; }
+    const id = `menu-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    setDraft((d) => ({ ...d, customMenus: [...d.customMenus, { id, label }] }));
+    setAddonName('');
+  };
+
+  const removeCustomMenu = (id: string) => {
+    setDraft((d) => ({ ...d, customMenus: d.customMenus.filter((m) => m.id !== id) }));
+  };
+
+  const save = async () => {
+    if (!canSave) return;
+    const reason = await reasonDlg.ask({
+      title: `"${company.name}" 메뉴 설정을 저장할까요?`,
+      targetLabel: company.name,
+      description: '기본 메뉴 ON/OFF와 전용 메뉴 애드온을 저장해요. 이 회사 사용자 화면에만 적용되고, 변경은 사유와 함께 감사 로그에 기록돼요.',
+      confirmLabel: '저장',
+      requireReason: true,
+    });
+    if (reason == null) return;
+    setSaving(true);
+    try {
+      const { data, error } = await supabase.rpc('lf_admin_update_company_feature_flags', {
+        p_company_id: company.id,
+        p_flags: toFlagsPayload(draft),
+        p_reason: reason,
+      });
+      if (error) throw error;
+      const next = normalizeFeatureFlags(data ?? draft);
+      setDraft(next);
+      onSaved(company.id, next);
+      toast.success('메뉴 설정을 저장했어요. 이 회사 화면에 바로 적용돼요.');
+    } catch (e: unknown) {
+      toast.error('저장 실패: ' + adminRpcError(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="lf-p12-card ops-flagpanel" id="menuPanel" data-testid="feature-flags-panel">
+      <div className="lf-p12-card-h ops-flag-h">
+        <span className="lf-p12-tile is-sm ops-tile-teal"><AdminIcon name="grid" size={15} /></span>
+        <h3>회사별 전용 메뉴 · 기능 스위치</h3>
+        <span className="lf-p12-tag is-ok ops-tag-teal"><AdminIcon name="lock" size={12} /> 이 회사에만 적용</span>
+      </div>
+      <div className="lf-p12-card-b ops-flag-b">
+        <p className="ops-flag-hint">
+          회사마다 쓰는 메뉴가 다릅니다. 기본 메뉴는 켜고 끄고, 그 회사만의 전용 메뉴는 애드온으로 붙입니다.
+          모든 변경은 사유와 함께 감사 로그에 기록됩니다.
+        </p>
+
+        <div className="ops-fchips" role="group" aria-label="메뉴 설정할 회사 선택">
+          {companies.map((c) => {
+            const f = normalizeFeatureFlags(saved[c.id]);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className="lf-p12-chip ops-fchip"
+                aria-pressed={c.id === company.id}
+                data-testid={`flag-company-${c.id}`}
+                onClick={() => onSelect(c.id)}
+              >
+                {c.name} <span className="n">전용 {f.customMenus.length}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {!company.hasRow && (
+          <div className="lf-p12-banner is-warn" style={{ marginBottom: 12 }}>
+            <span className="lf-p12-tile is-warn is-sm"><AdminIcon name="alert" size={15} /></span>
+            <span className="lf-p12-banner-b">
+              이 회사는 companies 정보가 없어 아직 저장할 수 없어요. 기본값(메뉴 10종 모두 ON · 애드온 OFF)으로 동작합니다.
+            </span>
+          </div>
+        )}
+
+        <div className="ops-flag-cols">
+          <div className="ops-flag-col">
+            <div className="ops-flag-colh">
+              <b>{company.name} · 기본 메뉴</b>
+              <span>ON / OFF {enabledCount}/{BASE_MENUS.length}</span>
+            </div>
+            <div className="ops-swlist">
+              {BASE_MENUS.map((m) => {
+                const on = !draft.hiddenMenus.includes(m.key);
+                return (
+                  <div className="ops-swrow" key={m.key}>
+                    <span className="ops-swic"><AdminIcon name={m.icon} size={16} /></span>
+                    <div className="ops-swtxt"><b>{m.label}</b><span>{m.desc}</span></div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={`${company.name} ${m.label} 메뉴 ${on ? '끄기' : '켜기'}`}
+                      className="ops-sw"
+                      data-testid={`flag-toggle-${m.key}`}
+                      onClick={() => toggleMenu(m.key)}
+                    >
+                      <span />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="ops-flag-col">
+            <div className="ops-flag-colh">
+              <b>전용 커스텀 메뉴 애드온</b>
+              <span>이 회사만 보임</span>
+            </div>
+            <div className="ops-swrow is-master">
+              <span className="ops-swic"><AdminIcon name="plug" size={16} /></span>
+              <div className="ops-swtxt"><b>전용 메뉴 애드온 사용</b><span>켜면 이 회사 관리자 화면에만 전용 메뉴가 붙습니다</span></div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.customAddonEnabled}
+                aria-label={`${company.name} 전용 메뉴 애드온 사용 ${draft.customAddonEnabled ? '끄기' : '켜기'}`}
+                className="ops-sw"
+                data-testid="flag-addon-master"
+                onClick={() => setDraft((d) => ({ ...d, customAddonEnabled: !d.customAddonEnabled }))}
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className={`ops-addonlist${draft.customAddonEnabled ? '' : ' is-off'}`}>
+              {draft.customMenus.length === 0 ? (
+                <div className="ops-addonempty">
+                  {draft.customAddonEnabled
+                    ? '아직 전용 메뉴가 없어요. 아래에서 추가해 보세요.'
+                    : '전용 메뉴 애드온이 꺼져 있어요. 위 스위치를 켜면 붙일 수 있어요.'}
+                </div>
+              ) : draft.customMenus.map((m) => (
+                <div className="ops-addonitem" key={m.id}>
+                  <AdminIcon name="plug" size={15} />
+                  <b>{m.label}</b>
+                  <span className="lf-p12-tag is-ok ops-tag-teal">전용</span>
+                  <button
+                    type="button"
+                    className="ops-addondel"
+                    aria-label={`${m.label} 삭제`}
+                    data-testid="flag-addon-del"
+                    onClick={() => removeCustomMenu(m.id)}
+                  >
+                    <AdminIcon name="x" size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="ops-addonform">
+              <input
+                id="addonName"
+                className="lf-p12-inp"
+                type="text"
+                value={addonName}
+                maxLength={MAX_CUSTOM_LABEL}
+                onChange={(e) => setAddonName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomMenu(); } }}
+                placeholder="예) 주차장 순찰 체크표"
+                aria-label="추가할 전용 메뉴 이름"
+                data-testid="flag-addon-input"
+                disabled={!draft.customAddonEnabled}
+              />
+              <button
+                type="button"
+                className="lf-p12-b is-sec is-sm"
+                data-testid="flag-addon-add"
+                disabled={!draft.customAddonEnabled}
+                onClick={addCustomMenu}
+              >
+                <AdminIcon name="plus" size={15} />
+                <span>전용 메뉴 추가</span>
+              </button>
+            </div>
+            <p className="ops-flag-hint">
+              추가한 전용 메뉴는 이 회사 관리자 화면에만 보이고, 다른 회사에는 나타나지 않습니다.
+            </p>
+          </div>
+        </div>
+
+        <div className="ops-flag-foot">
+          <span className="ops-flag-state" data-testid="flag-state">
+            {dirty
+              ? '저장되지 않은 변경이 있어요. [저장]을 눌러야 이 회사 화면에 적용돼요.'
+              : '저장된 설정과 같아요. 숨김 메뉴가 없으면 기존과 똑같이 모든 메뉴가 보입니다.'}
+          </span>
+          <div className="ops-flag-acts">
+            <button
+              type="button"
+              className="lf-p12-b is-sec is-sm"
+              data-testid="flag-reset"
+              disabled={!dirty || saving}
+              onClick={() => setDraft(savedFlags)}
+            >
+              되돌리기
+            </button>
+            <button
+              type="button"
+              className="lf-p12-b is-pri is-sm"
+              data-testid="flag-save"
+              disabled={!canSave}
+              onClick={save}
+            >
+              <AdminIcon name="check" size={15} />
+              <span>{saving ? '저장 중...' : '저장'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      {reasonDlg.node}
+    </div>
+  );
+}

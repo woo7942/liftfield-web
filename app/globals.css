@@ -9550,3 +9550,304 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   .d2-switch { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .d2-switch::-webkit-scrollbar { display: none; }
 }
+
+/* ============================================================================
+   운영자 전용 콘솔 A안 — 완전 분리형 셸 (.lf-ops, /admin · /admin/companies 전용)
+   · 기준 시안: work/ui-audit/operator-console-mockup/a_console.html · mock.css
+   · 슬레이트 네이비 사이드바 + 틸 액센트(라이트 #0F766E / 다크 #5EEAD4) + 앰버 OPS CONSOLE 배지
+   · 범위: .lf-ops 안쪽만 — 다른 화면 영향 0
+   ============================================================================ */
+.lf-ops {
+  --ops-bg: #F3F5F9; --ops-surface: #FFFFFF; --ops-surface2: #F8FAFC;
+  --ops-border: #E2E8F0; --ops-border-strong: #CBD5E1;
+  --ops-text: #0F172A; --ops-soft: #334155; --ops-muted: #526075;
+  --ops-accent: #0F766E; --ops-accent-strong: #115E59; --ops-accent-soft: #E1F5F1; --ops-accent-line: #5EEAD4; --ops-on-accent: #FFFFFF;
+  --ops-amber: #92400E; --ops-amber-bg: #FEF3C7; --ops-amber-line: #F59E0B; --ops-amber-ink: #78350F;
+  --ops-sidebar-bg: #16293B; --ops-sidebar-text: #C9D6E3; --ops-sidebar-muted: #8FA6BA;
+  --ops-sidebar-line: #27405A; --ops-sidebar-hover: rgba(255,255,255,.07);
+  --ops-sidebar-active: #0F766E; --ops-sidebar-active-text: #FFFFFF;
+  --ops-badge-bg: #F59E0B; --ops-badge-fg: #1C1917;
+  --ops-pop-shadow: 0 12px 40px rgba(15,23,42,.18), 0 2px 8px rgba(15,23,42,.08);
+  background: var(--ops-bg);
+  color: var(--ops-text);
+  min-height: 100vh;
+}
+:root[data-theme="dark"] .lf-ops {
+  --ops-bg: #0F172A; --ops-surface: #1B283B; --ops-surface2: #22324A;
+  --ops-border: #334155; --ops-border-strong: #475569;
+  --ops-text: #F1F5F9; --ops-soft: #CBD5E1; --ops-muted: #A3B4C8;
+  --ops-accent: #5EEAD4; --ops-accent-strong: #2DD4BF; --ops-accent-soft: #123B3A; --ops-accent-line: #2DD4BF; --ops-on-accent: #042F2E;
+  --ops-amber: #FCD34D; --ops-amber-bg: #3A2A10; --ops-amber-line: #F59E0B; --ops-amber-ink: #FDE68A;
+  --ops-sidebar-bg: #0A1420; --ops-sidebar-text: #C9D6E3; --ops-sidebar-muted: #93A8BC;
+  --ops-sidebar-line: #1B2D42; --ops-sidebar-hover: rgba(255,255,255,.06);
+  --ops-badge-bg: #FBBF24; --ops-badge-fg: #1C1917;
+  --ops-pop-shadow: 0 16px 48px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.4);
+}
+
+/* ── 틸 액센트 오버라이드 (p12 공통 버튼·칩을 운영자 콘솔 안에서만) ── */
+.lf-ops .lf-p12-b.is-pri { background: var(--ops-accent); color: var(--ops-on-accent); box-shadow: 0 3px 10px rgba(15,118,110,.22); }
+.lf-ops .lf-p12-b.is-pri:hover:not(:disabled) { filter: brightness(1.06); }
+.lf-ops .lf-p12-b.is-tonal { background: var(--ops-accent-soft); color: var(--ops-accent-strong); border-color: var(--ops-accent-line); }
+:root[data-theme="dark"] .lf-ops .lf-p12-b.is-tonal { color: var(--ops-accent); }
+.lf-ops .lf-p12-chip[aria-pressed="true"] { background: var(--ops-accent-soft); color: var(--ops-accent-strong); border-color: var(--ops-accent-line); }
+:root[data-theme="dark"] .lf-ops .lf-p12-chip[aria-pressed="true"] { color: var(--ops-accent); }
+.lf-ops .lf-p12-sec-s { color: var(--ops-muted); }
+
+/* ── 셸 레이아웃 ── */
+.ops-shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+.ops-side {
+  background: var(--ops-sidebar-bg); color: var(--ops-sidebar-text); display: flex; flex-direction: column;
+  height: 100vh; position: sticky; top: 0; border-right: 1px solid var(--ops-sidebar-line); z-index: 40;
+}
+.ops-brand { display: flex; align-items: center; gap: 9px; padding: 16px 16px 14px; }
+.ops-logo {
+  width: 34px; height: 34px; border-radius: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(160deg, #2F88D8 0%, #1B5FA8 60%, #164E8C 100%); color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+}
+.ops-logo.is-sm { width: 30px; height: 30px; border-radius: 9px; }
+.ops-brand-txt { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.ops-brand-txt b { font-size: 16px; font-weight: 900; color: #FFFFFF; letter-spacing: -.3px; }
+.ops-brand-txt span { font-size: 10px; font-weight: 700; letter-spacing: .8px; color: var(--ops-sidebar-muted); text-transform: uppercase; }
+.ops-badge {
+  display: inline-flex; align-items: center; gap: 5px; margin: 0 16px 10px; align-self: flex-start;
+  height: 24px; padding: 0 9px; border-radius: 7px; background: var(--ops-badge-bg); color: var(--ops-badge-fg);
+  font-size: 11px; font-weight: 900; letter-spacing: 1.1px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.ops-badge.is-sm { margin: 0; height: 21px; padding: 0 7px; font-size: 10px; }
+.ops-nav { flex: 1; overflow-y: auto; padding: 4px 10px 12px; }
+.ops-nav-grp { margin-top: 12px; }
+.ops-nav-grp:first-child { margin-top: 4px; }
+.ops-nav-gl { font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; color: var(--ops-sidebar-muted); padding: 6px 10px 4px; }
+.ops-navi {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 10px; margin-top: 2px;
+  border-radius: 9px; background: transparent; border: none; color: var(--ops-sidebar-text); font-size: 13.5px; font-weight: 700;
+  text-align: left; position: relative; cursor: pointer; font-family: inherit;
+}
+.ops-navi:hover { background: var(--ops-sidebar-hover); color: #FFFFFF; }
+.ops-navi.is-on { background: var(--ops-sidebar-active); color: var(--ops-sidebar-active-text); font-weight: 800; }
+.ops-navi.is-on::before { content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 4px; border-radius: 0 4px 4px 0; background: #FBBF24; }
+.ops-navi .n { margin-left: auto; font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; background: rgba(255,255,255,.1); color: var(--ops-sidebar-text); border-radius: 999px; padding: 1px 7px; }
+.ops-navi.is-on .n { background: rgba(0,0,0,.24); color: #FFFFFF; }
+.ops-sfoot { border-top: 1px solid var(--ops-sidebar-line); padding: 12px 12px 14px; display: flex; align-items: center; gap: 9px; }
+.ops-sfoot-txt { flex: 1; min-width: 0; line-height: 1.25; }
+.ops-sfoot-txt b { display: block; color: #FFFFFF; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-sfoot-txt span { display: block; color: var(--ops-sidebar-muted); font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-sout { background: transparent; border: 1px solid var(--ops-sidebar-line); color: var(--ops-sidebar-text); width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex: none; cursor: pointer; }
+.ops-sout:hover { background: var(--ops-sidebar-hover); color: #FFFFFF; }
+.ops-avatar { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; background: var(--ops-accent-soft); color: var(--ops-accent-strong); flex: none; }
+:root[data-theme="dark"] .ops-avatar { color: var(--ops-accent); }
+.ops-avatar.is-navy { background: #2B4257; color: #FFFFFF; }
+
+.ops-main { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+.ops-topbar {
+  height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 28px; position: sticky; top: 0; z-index: 30;
+  background: var(--ops-bg); border-bottom: 1px solid var(--ops-border);
+}
+.ops-mbrand { display: none; }
+.ops-ttl { min-width: 0; margin-right: auto; display: flex; flex-direction: column; line-height: 1.2; }
+.ops-ttl-eb { font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; color: var(--ops-accent); }
+.ops-ttl b { font-size: 16px; font-weight: 900; letter-spacing: -.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ops-text); }
+.ops-gsbtn {
+  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px 0 12px; min-width: 260px; border-radius: 10px;
+  background: var(--ops-surface); border: 1px solid var(--ops-border); color: var(--ops-muted); font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.ops-gsbtn:hover { border-color: var(--ops-border-strong); }
+.ops-gsbtn .grow { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-gsbtn kbd { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; background: var(--ops-surface2); border: 1px solid var(--ops-border); border-radius: 6px; padding: 1px 6px; color: var(--ops-muted); }
+.ops-anchor { position: relative; }
+.ops-imq { min-height: 38px; }
+.ops-ibtn {
+  display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px;
+  background: transparent; color: var(--ops-soft); border: 1px solid transparent; position: relative; cursor: pointer;
+}
+.ops-ibtn:hover { background: var(--ops-surface2); border-color: var(--ops-border); }
+.ops-ibtn .dot { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #EF4444; border: 2px solid var(--ops-bg); }
+.ops-msearch { display: none; }
+.ops-prof { display: flex; align-items: center; gap: 7px; padding: 0 6px 0 6px; height: 40px; border-radius: 999px; border: 1px solid var(--ops-border); background: var(--ops-surface); color: var(--ops-text); font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
+.ops-prof:hover { background: var(--ops-surface2); }
+.ops-prof .ops-avatar { width: 26px; height: 26px; font-size: 12px; }
+.ops-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 150; width: 300px; max-width: calc(100vw - 24px);
+  background: var(--ops-surface); border: 1px solid var(--ops-border); border-radius: 14px; box-shadow: var(--ops-pop-shadow); padding: 8px;
+}
+.ops-pop-h { font-size: 11.5px; font-weight: 800; letter-spacing: .8px; color: var(--ops-muted); padding: 6px 8px; }
+.ops-pop-i { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 8px; border-radius: 9px; background: transparent; border: none; color: var(--ops-text); font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.ops-pop-i:hover { background: var(--ops-surface2); }
+.ops-pop-i small { color: var(--ops-muted); font-weight: 600; margin-left: auto; font-size: 11.5px; }
+.ops-pop-sep { height: 1px; background: var(--ops-border); margin: 6px 4px; }
+.ops-pop-note { margin: 0; padding: 2px 8px 6px; font-size: 11.5px; font-weight: 600; color: var(--ops-muted); line-height: 1.45; }
+.ops-pop-empty { padding: 10px 8px; font-size: 12.5px; color: var(--ops-muted); font-weight: 600; }
+.ops-pop-me { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; }
+.ops-pop-me b { display: block; font-size: 13.5px; }
+.ops-pop-me span { font-size: 11.5px; color: var(--ops-muted); font-weight: 600; }
+
+.ops-content { padding: 24px 28px 48px; width: 100%; max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.ops-cpage { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.ops-view { display: flex; flex-direction: column; gap: 12px; }
+
+/* ── 페이지 머리말 ── */
+.ops-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.ops-head-main { min-width: 0; }
+.ops-head-eb { font-size: 11.5px; font-weight: 800; letter-spacing: 1.4px; color: var(--ops-accent); }
+.ops-head h1 { margin: 4px 0 2px; font-size: 24px; font-weight: 900; letter-spacing: -.5px; line-height: 1.25; color: var(--ops-text); }
+.ops-head-sub { color: var(--ops-muted); font-size: 13px; font-weight: 600; word-break: keep-all; }
+.ops-head-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ── 하위 보기 세그먼트 (가입자 목록 | 계정 관리) ── */
+.ops-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--ops-surface); border: 1px solid var(--ops-border); align-self: flex-start; flex-wrap: wrap; }
+.ops-seg-b { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: none; border-radius: 9px; background: transparent; color: var(--ops-soft); font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.ops-seg-b[aria-selected="true"] { background: var(--ops-accent-soft); color: var(--ops-accent-strong); font-weight: 800; }
+:root[data-theme="dark"] .ops-seg-b[aria-selected="true"] { color: var(--ops-accent); }
+.ops-seg-b .n { font-size: 11px; font-weight: 800; background: var(--ops-surface2); border-radius: 999px; padding: 1px 7px; color: var(--ops-muted); }
+
+.ops-h2row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ops-h2 { font-size: 15px; font-weight: 800; letter-spacing: -.2px; margin: 0; color: var(--ops-text); }
+.ops-note-card { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; }
+.ops-note-card b { display: block; font-size: 13.5px; font-weight: 800; color: var(--ops-text); }
+.ops-note-card p { margin: 3px 0 0; font-size: 12.5px; font-weight: 600; color: var(--ops-muted); line-height: 1.5; word-break: keep-all; }
+
+/* ── 대시보드 보조 ── */
+.ops-dash2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.ops-minigrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ops-minikpi { padding: 12px 14px; border-radius: 12px; background: var(--ops-surface2); border: 1px solid var(--ops-border); }
+.ops-minikpi span { display: block; font-size: 12px; color: var(--ops-muted); font-weight: 700; }
+.ops-minikpi b { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--ops-text); }
+.ops-tile-teal { background: var(--ops-accent-soft) !important; color: var(--ops-accent-strong) !important; }
+:root[data-theme="dark"] .ops-tile-teal { color: var(--ops-accent) !important; }
+.ops-tag-teal { background: var(--ops-accent-soft) !important; color: var(--ops-accent-strong) !important; }
+:root[data-theme="dark"] .ops-tag-teal { color: var(--ops-accent) !important; }
+
+/* ── 회사별 전용 메뉴 · 기능 스위치 패널 ── */
+.ops-flagpanel { overflow: hidden; }
+.ops-flag-h { flex-wrap: wrap; row-gap: 4px; }
+.ops-flag-b { display: flex; flex-direction: column; gap: 12px; }
+.ops-flag-hint { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ops-muted); line-height: 1.5; word-break: keep-all; }
+.ops-fchips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ops-fchip .n { font-size: 11px; font-weight: 800; opacity: .8; }
+.ops-flag-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.ops-flag-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ops-flag-colh { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ops-flag-colh b { font-size: 13.5px; font-weight: 800; color: var(--ops-text); }
+.ops-flag-colh span { font-size: 12px; font-weight: 700; color: var(--ops-muted); }
+.ops-swlist { display: flex; flex-direction: column; gap: 6px; }
+.ops-swrow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 11px; background: var(--ops-surface2); border: 1px solid var(--ops-border); min-width: 0; }
+.ops-swic { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--ops-accent-soft); color: var(--ops-accent-strong); flex: none; }
+:root[data-theme="dark"] .ops-swic { color: var(--ops-accent); }
+.ops-swtxt { flex: 1; min-width: 0; line-height: 1.3; }
+.ops-swtxt b { display: block; font-size: 13px; font-weight: 800; color: var(--ops-text); }
+.ops-swtxt span { display: block; font-size: 11.5px; font-weight: 600; color: var(--ops-muted); }
+.ops-sw {
+  position: relative; flex: none; width: 46px; height: 26px; border-radius: 999px; border: 1px solid var(--ops-border-strong);
+  background: var(--ops-surface); padding: 0; cursor: pointer; transition: background .12s ease, border-color .12s ease;
+}
+.ops-sw span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--ops-muted); transition: transform .12s ease, background .12s ease; }
+.ops-sw[aria-checked="true"] { background: var(--ops-accent); border-color: var(--ops-accent); }
+.ops-sw[aria-checked="true"] span { transform: translateX(20px); background: var(--ops-on-accent); }
+.ops-sw:focus-visible { outline: 2px solid var(--ops-accent); outline-offset: 2px; }
+.ops-addonlist { display: flex; flex-direction: column; gap: 6px; }
+.ops-addonlist.is-off { opacity: .55; }
+.ops-addonempty { padding: 12px; border-radius: 11px; border: 1px dashed var(--ops-border-strong); font-size: 12.5px; font-weight: 600; color: var(--ops-muted); text-align: center; }
+.ops-addonitem { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 11px; background: var(--ops-surface2); border: 1px solid var(--ops-border); }
+.ops-addonitem b { flex: 1; min-width: 0; font-size: 13px; font-weight: 800; color: var(--ops-text); overflow-wrap: anywhere; }
+.ops-addondel { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--ops-border-strong); background: var(--ops-surface); color: var(--ops-soft); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+.ops-addondel:hover { background: var(--ops-surface2); }
+.ops-addonform { display: flex; gap: 6px; flex-wrap: wrap; }
+.ops-addonform .lf-p12-inp { flex: 1 1 160px; min-width: 0; }
+.ops-addonform .lf-p12-b { min-height: 44px; }
+.ops-flag-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--ops-border); }
+.ops-flag-state { font-size: 12.5px; font-weight: 700; color: var(--ops-muted); flex: 1 1 220px; }
+.ops-flag-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ── API 모니터 환경 점검 ── */
+.ops-envgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ops-envcard { padding: 12px 14px; border-radius: 12px; background: var(--ops-surface2); border: 1px solid var(--ops-border); min-width: 0; }
+.ops-envcard span { display: block; font-size: 12px; font-weight: 700; color: var(--ops-muted); }
+.ops-envcard b { display: block; font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--ops-text); }
+.ops-envcard small { display: block; font-size: 11px; font-weight: 600; color: var(--ops-muted); overflow-wrap: anywhere; }
+
+/* ── 모바일 하단 4탭 + 더보기 시트 + ⌘K 검색 ── */
+.ops-btabs { display: none; }
+.ops-sheet-ov { display: none; }
+.ops-gs-ov { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 220; display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; }
+.ops-gs { width: 100%; max-width: 600px; background: var(--ops-surface); border: 1px solid var(--ops-border); border-radius: 18px; box-shadow: var(--ops-pop-shadow); overflow: hidden; display: flex; flex-direction: column; max-height: 70vh; }
+.ops-gs-top { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--ops-border); color: var(--ops-muted); }
+.ops-gs-top input { flex: 1; border: none; outline: none; font-size: 15px; font-weight: 700; background: transparent; color: var(--ops-text); min-width: 0; font-family: inherit; }
+.ops-gs-top input::placeholder { color: var(--ops-muted); }
+.ops-gs-top kbd { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; border: 1px solid var(--ops-border); border-radius: 6px; padding: 1px 6px; color: var(--ops-muted); }
+.ops-gs-list { overflow-y: auto; padding: 8px; }
+.ops-gs-grp { font-size: 11px; font-weight: 800; letter-spacing: .8px; color: var(--ops-muted); padding: 8px 8px 4px; }
+.ops-gs-i { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 8px; border-radius: 9px; border: none; background: transparent; color: var(--ops-text); font-size: 13.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.ops-gs-i:hover { background: var(--ops-surface2); }
+.ops-gs-i .gi-ic { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--ops-accent-soft); color: var(--ops-accent-strong); flex: none; }
+:root[data-theme="dark"] .ops-gs-i .gi-ic { color: var(--ops-accent); }
+.ops-gs-i small { margin-left: auto; color: var(--ops-muted); font-size: 11.5px; font-weight: 600; }
+.ops-gs-foot { display: flex; gap: 14px; padding: 9px 16px; border-top: 1px solid var(--ops-border); background: var(--ops-surface2); font-size: 11.5px; color: var(--ops-muted); font-weight: 700; flex-wrap: wrap; }
+.ops-gs-empty { padding: 18px 10px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ops-muted); }
+
+.ops-sheet-grab { width: 40px; height: 4px; border-radius: 99px; background: var(--ops-border-strong); margin: 4px auto 10px; }
+
+@media (max-width: 1100px) {
+  .ops-flag-cols { grid-template-columns: minmax(0, 1fr); }
+  .ops-dash2 { grid-template-columns: minmax(0, 1fr); }
+  .ops-envgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .ops-shell { grid-template-columns: minmax(0, 1fr); }
+  .ops-side { display: none; }
+  .ops-topbar { height: 56px; padding: 0 14px; gap: 4px; background: var(--ops-surface); }
+  .ops-topbar .ops-ttl { display: none; }
+  .ops-topbar .ops-gsbtn { display: none; }
+  .ops-topbar .ops-anchor { display: none; }
+  .ops-mbrand { display: flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0; }
+  .ops-mbrand b { font-size: 15px; font-weight: 900; white-space: nowrap; color: var(--ops-text); }
+  .ops-msearch { display: inline-flex; }
+  .ops-content { padding: 16px 14px 96px; }
+  .ops-btabs {
+    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+    background: var(--ops-surface); border-top: 1px solid var(--ops-border); padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -6px 20px rgba(15,23,42,.08);
+  }
+  .ops-bti { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 52px; border: none; background: transparent; color: var(--ops-muted); font-size: 11px; font-weight: 800; border-radius: 10px; cursor: pointer; font-family: inherit; }
+  .ops-bti.is-on { color: var(--ops-accent-strong); background: var(--ops-accent-soft); }
+  :root[data-theme="dark"] .ops-bti.is-on { color: var(--ops-accent); }
+  .ops-sheet-ov { display: flex; position: fixed; inset: 0; z-index: 180; background: rgba(15,23,42,.5); align-items: flex-end; }
+  .ops-sheet { width: 100%; background: var(--ops-surface); border-radius: 20px 20px 0 0; padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ops-border); max-height: 82vh; overflow-y: auto; }
+  .ops-sheet-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .ops-sheet-h b { font-size: 15px; font-weight: 900; color: var(--ops-text); }
+  .ops-sheet-i { display: flex; align-items: center; gap: 10px; width: 100%; height: 48px; padding: 0 6px; background: transparent; border: none; border-radius: 10px; color: var(--ops-text); font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; font-family: inherit; }
+  .ops-sheet-i:hover { background: var(--ops-surface2); }
+  .ops-sheet-i .n { margin-left: auto; font-size: 12px; color: var(--ops-muted); font-weight: 700; }
+  .ops-sheet-sep { height: 1px; background: var(--ops-border); margin: 6px 0; }
+  .ops-head h1 { font-size: 21px; }
+  .ops-envgrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ============================================================================
+   읽기 전용 대리접속 배너 — 주황/노랑 (라이트 #FBBF24 · 다크 #92400E) · 대비 ≥ 4.5:1
+   · 기존 보라(#6d28d9) 인라인 스타일을 클래스로 옮긴 것 — 카운트다운·종료 버튼은 그대로
+   ============================================================================ */
+.lf-impb {
+  height: 40px; background: #FBBF24; color: #1F2937; display: flex; align-items: center; gap: 10px;
+  padding: 0 14px; font-size: 13px; font-weight: 700; border-bottom: 1px solid #D97706; box-sizing: border-box;
+}
+.lf-impb-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.lf-impb-pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px;
+  background: #78350F; color: #FEF3C7; font-size: 11.5px; font-weight: 800; letter-spacing: .2px; vertical-align: middle;
+}
+.lf-impb-time { font-variant-numeric: tabular-nums; font-weight: 900; }
+.lf-impb-btn {
+  margin-left: auto; flex: none; background: #FFFFFF; color: #78350F; border: 1px solid #78350F; border-radius: 8px;
+  padding: 5px 12px; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; line-height: 1.2;
+}
+.lf-impb-btn:hover:not(:disabled) { background: #FEF3C7; }
+.lf-impb-btn:disabled { opacity: .7; cursor: default; }
+:root[data-theme="dark"] .lf-impb { background: #92400E; color: #FFFBEB; border-bottom-color: #B45309; }
+:root[data-theme="dark"] .lf-impb-pill { background: #FFFBEB; color: #78350F; }
+:root[data-theme="dark"] .lf-impb-btn { background: #FFFBEB; color: #78350F; border-color: #FDE68A; }
+:root[data-theme="dark"] .lf-impb-btn:hover:not(:disabled) { background: #FEF3C7; }
+@media (max-width: 600px) {
+  .lf-impb { padding: 0 10px; gap: 6px; font-size: 12px; }
+  .lf-impb-btn { padding: 5px 10px; font-size: 12px; }
+}

@@ -3,11 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import TabBar from '@/components/TabBar';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
-import AdminPageHeader from '@/components/ui/AdminPageHeader';
-import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon from '@/components/ui/AdminIcon';
+import OperatorShell from '@/components/admin/OperatorShell';
 import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
 import { isSubscriptionExpired, daysUntil } from '@/lib/subscription';
 import { useBackClose } from '@/lib/useBackClose';
@@ -60,6 +58,7 @@ export default function AdminCompaniesPage() {
   const confirm = useConfirm();
   const reasonDlg = useAdminReason();
   const [authReady, setAuthReady] = useState(false);
+  const [meName, setMeName] = useState('');
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [apiUsage, setApiUsage] = useState<Record<string, ApiUsage>>({});
   const [search, setSearch] = useState('');
@@ -79,11 +78,12 @@ export default function AdminCompaniesPage() {
         if (!session) { router.push('/login'); return; }
         const { data: me } = await supabase
           .from('users')
-          .select('super_admin')
+          .select('super_admin, name')
           .eq('id', session.user.id)
           .single();
         if (!active) return;
         if (!me || me.super_admin !== true) { router.push('/'); return; }
+        setMeName(me.name || '');
         setAuthReady(true);
         await loadUsers();
         await loadUsage();
@@ -350,21 +350,39 @@ export default function AdminCompaniesPage() {
   };
   const logout = () => { supabase.auth.signOut().then(() => router.push('/login')); };
 
+  // 운영자 콘솔 셸(⌘K 검색 · 대리접속 빠른 이동)에 넘기는 목록 — 회사는 관리자 제외 전 회사, 가입자는 전체
+  const allCompaniesLite = Object.values(
+    users.filter(u => u.company_id && u.company_id !== '__system__').reduce<Record<string, { id: string; name: string; count: number }>>((acc, u) => {
+      const cid = u.company_id!;
+      const c = acc[cid] || (acc[cid] = { id: cid, name: u.company_display_name || cid, count: 0 });
+      c.count++;
+      return acc;
+    }, {})
+  );
+
   return (
     <>
-    <div className="lf-p12 lf-p12-page">
-      <AdminPageHeader
-        maxWidth={1200}
-        eyebrow="개발자 · 회사 관리"
-        title="회사 관리 대시보드"
-        backLabel="관리자 홈"
-        backHref="/admin"
-        right={
-          <HeaderButton variant="danger" icon="logout" collapse aria-label="로그아웃" onClick={logout}>로그아웃</HeaderButton>
-        }
-      />
+    <OperatorShell
+      view="companies"
+      userName={meName || '운영자'}
+      counts={{ companies: allCompaniesLite.length, users: users.filter(u => !u.super_admin).length }}
+      companies={allCompaniesLite.map(c => ({ id: c.id, name: c.name, members: c.count }))}
+      users={users.map(u => ({ id: u.id, name: u.name, email: u.email, company: u.company_display_name }))}
+    >
+      <div className="ops-head">
+        <div className="ops-head-main">
+          <div className="ops-head-eb">COMPANIES &amp; SUBSCRIPTIONS</div>
+          <h1>회사 관리 대시보드</h1>
+          <div className="ops-head-sub">결제완료 처리(1년) · 체험 연장 · 정지 · 삭제 예약 · 회사 완전 삭제 — 모든 조작은 사유 입력 후 감사 로그에 기록됩니다</div>
+        </div>
+        <div className="ops-head-acts">
+          <button type="button" className="lf-p12-b is-sec is-sm" data-testid="back-to-ops-companies" onClick={() => router.push('/admin?view=companies')}>
+            <AdminIcon name="arrowl" size={14} /><span>운영자 콘솔 회사·구독</span>
+          </button>
+        </div>
+      </div>
 
-      <main className="lf-p12-main" style={{ maxWidth: 1200 }}>
+      <main className="ops-cpage">
 
         {/* ── 5요약 타일 ── */}
         <div className="lf-p12-tiles is-5">
@@ -583,10 +601,7 @@ export default function AdminCompaniesPage() {
 
       {/* ── 사유 입력 다이얼로그 (P1-1) ── */}
       {reasonDlg.node}
-    </div>
-
-    {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}
-    <TabBar active="admin" />
+    </OperatorShell>
     </>
   );
 }

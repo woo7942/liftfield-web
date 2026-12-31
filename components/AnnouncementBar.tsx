@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/components/ui/UiFeedbackProvider';
 import { adminRpcError } from '@/components/admin/AdminReasonDialog';
+import AdminIcon from '@/components/ui/AdminIcon';
 
 interface Ann { id: string; title: string; body?: string; level?: 'info' | 'warn' | 'urgent' }
 interface Imp {
@@ -144,20 +145,22 @@ export default function AnnouncementBar() {
         <style>{`[data-testid="imp-banner"] .imp-btn-short{display:none}@media (max-width: 600px){[data-testid="imp-banner"] .imp-extra{display:none}[data-testid="imp-banner"] .imp-txt{font-size:12px}[data-testid="imp-banner"] .imp-end-btn{padding:5px 10px;font-size:12px}[data-testid="imp-banner"] .imp-btn-long{display:none}[data-testid="imp-banner"] .imp-btn-short{display:inline}}`}</style>
       )}
       {imp && (
-        <div
-          data-testid="imp-banner"
-          style={{ height: 40, background: '#6d28d9', color: '#fff', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', fontSize: 13, fontWeight: 700 }}
-        >
-          <span className="imp-txt" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            👀 <b>{imp.target_company_name || imp.target_company_id}</b><span className="imp-extra"> 회사 화면</span> · {imp.mode === 'read_only' ? '읽기 전용' : '수정 가능'} · {mmss(remain)} 후 자동 종료
+        // 읽기 전용 대리접속 배너 — 주황/노랑(라이트 #FBBF24 · 다크 #92400E) · 대비 ≥ 4.5:1
+        //  색은 app/globals.css 의 .lf-impb* (라이트/다크 토큰) 에서 정한다
+        <div data-testid="imp-banner" className="lf-impb" role="status">
+          <span className="imp-txt lf-impb-txt">
+            <span aria-hidden="true">👀</span> <b>{imp.target_company_name || imp.target_company_id}</b><span className="imp-extra"> 회사 화면</span> ·{' '}
+            <span className="lf-impb-pill">
+              <AdminIcon name="lock" size={12} />{imp.mode === 'read_only' ? '읽기 전용' : '수정 가능'}
+            </span>{' '}
+            · <span className="lf-impb-time">{mmss(remain)}</span> 후 자동 종료
           </span>
           <button
             type="button"
             data-testid="imp-end-btn"
-            className="imp-end-btn"
+            className="imp-end-btn lf-impb-btn"
             onClick={() => endImpersonation(false)}
             disabled={busy}
-            style={{ marginLeft: 'auto', flex: 'none', background: '#fff', color: '#6d28d9', border: 'none', borderRadius: 8, padding: '5px 12px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}
           >
             {busy ? '돌아가는 중...' : (<><span className="imp-btn-long">종료하고 돌아가기</span><span className="imp-btn-short">종료</span></>)}
           </button>

@@ -229,6 +229,7 @@ export function adminRpcError(raw: unknown): string {
   if (msg.includes('already_impersonating')) return '이미 대리접속 중이에요. 먼저 종료해 주세요.';
   if (msg.includes('already_in_company')) return '이미 그 회사 화면이에요.';
   if (msg.includes('company_not_found')) return '회사를 찾을 수 없어요.';
+  if (msg.includes('invalid_flags')) return '메뉴 설정 값이 올바르지 않아요.';
   if (msg.includes('impersonation_read_only')) return '읽기 전용 대리접속 중에는 수정할 수 없어요.';
   if (msg.includes('super_admin only')) return 'SuperAdmin 만 할 수 있어요.';
   if (msg.includes('Could not find the function') || msg.includes('does not exist')) {

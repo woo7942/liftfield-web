@@ -12,6 +12,7 @@ import ExamAlerts from "@/components/ExamAlerts";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import { fetchUserProfile } from "@/lib/account";
 import AdminPendingWidget, { useAdminPending } from "@/components/admin/AdminPendingWidget";
+import { filterTabsByFlags, normalizeFeatureFlags, type NormalizedFeatureFlags } from "@/lib/featureFlags";
 
 // ─────────────────────────────────────────────
 // 메뉴 정의 (팀원 하단바 / 관리자 사이드바 공용)
@@ -106,9 +107,10 @@ const DESKTOP_MIN = 768; // 이 폭 이상 + 관리자일 때만 사이드바
 // ※ 캐시는 "로그인한 사용자 id" 와 함께 저장 → 같은 브라우저에서 계정을 바꿔도
 //    이전 판정이 남지 않음. account_type 컬럼이 아직 DB에 없어도 fetchUserProfile 이 재시도한다.
 const CACHE_KEY = "lf_account_mode_v1";
-let modeCache: { uid: string; mode: AccountMode } | null = null;
+type AccountInfo = { mode: AccountMode; companyId: string | null };
+let modeCache: { uid: string; mode: AccountMode; cid?: string | null } | null = null;
 
-function readCache(): { uid: string; mode: AccountMode } | null {
+function readCache(): { uid: string; mode: AccountMode; cid?: string | null } | null {
   if (modeCache) return modeCache;
   if (typeof window === "undefined") return null;
   try {
@@ -116,16 +118,16 @@ function readCache(): { uid: string; mode: AccountMode } | null {
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 }
-function writeCache(v: { uid: string; mode: AccountMode } | null) {
+function writeCache(v: { uid: string; mode: AccountMode; cid?: string | null } | null) {
   modeCache = v;
   if (typeof window === "undefined") return;
   if (v) sessionStorage.setItem(CACHE_KEY, JSON.stringify(v));
   else sessionStorage.removeItem(CACHE_KEY);
 }
 
-function useAccountMode(): AccountMode | null {
+function useAccountInfo(): AccountInfo | null {
   // 첫 렌더는 무조건 "판별 전(null)" → 팀원 화면에 사이드바가 깜빡 보이는 일 없음
-  const [mode, setMode] = useState<AccountMode | null>(null);
+  const [info, setInfo] = useState<AccountInfo | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -134,34 +136,56 @@ function useAccountMode(): AccountMode | null {
 
     const resolve = async () => {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) { writeCache(null); if (alive) setMode("company_member"); return; }
+      if (!session) { writeCache(null); if (alive) setInfo({ mode: "company_member", companyId: null }); return; }
       const uid = session.user.id;
 
       const c = readCache();
-      if (c && c.uid === uid) { if (alive) setMode(c.mode); return; }
+      if (c && c.uid === uid) { if (alive) setInfo({ mode: c.mode, companyId: c.cid ?? null }); return; }
 
-      const { data, accountType } = await fetchUserProfile(uid, "role, super_admin");
+      const { data, accountType } = await fetchUserProfile(uid, "role, super_admin, company_id");
       const m: AccountMode =
         accountType === "personal"
           ? "personal"
           : data && (data.role === "admin" || data.super_admin === true)
             ? "company_admin"
             : "company_member";
-      writeCache({ uid, mode: m });
-      if (alive) setMode(m);
+      const cid: string | null = data?.company_id ?? null;
+      writeCache({ uid, mode: m, cid });
+      if (alive) setInfo({ mode: m, companyId: cid });
     };
     resolve();
 
     // 로그아웃 / 다른 계정 로그인 시 다시 판별
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") { writeCache(null); if (alive) setMode("company_member"); return; }
+      if (event === "SIGNED_OUT") { writeCache(null); if (alive) setInfo({ mode: "company_member", companyId: null }); return; }
       const c = readCache();
       if (session && (!c || c.uid !== session.user.id)) { writeCache(null); resolve(); }
     });
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);
 
-  return mode;
+  return info;
+}
+
+// 회사별 전용 메뉴·기능 스위치(companies.feature_flags) — 회사 사용자 메뉴 필터
+//  · null · 빈 값 · 컬럼/행 없음 → 기본값(숨김 0) → 기존과 100% 똑같이 모든 메뉴가 보인다
+function useCompanyFlags(companyId: string | null | undefined): NormalizedFeatureFlags | null {
+  const [flags, setFlags] = useState<NormalizedFeatureFlags | null>(null);
+  useEffect(() => {
+    if (!companyId) { setFlags(null); return; }
+    let alive = true;
+    (async () => {
+      try {
+        const { data: co, error } = await supabase.from("companies").select("feature_flags").eq("id", companyId).maybeSingle();
+        if (error || !co) { if (alive) setFlags(null); return; }
+        if (alive) setFlags(normalizeFeatureFlags((co as { feature_flags?: unknown }).feature_flags));
+      } catch {
+        if (alive) setFlags(null);
+      }
+    })();
+    return () => { alive = false; };
+  }, [companyId]);
+  return flags;
 }
 
 function useIsDesktop() {
@@ -181,23 +205,25 @@ function useIsDesktop() {
 // 각 페이지의 <TabBar active="..." /> 는 그대로 두면 됩니다.
 // ─────────────────────────────────────────────
 export default function TabBar({ active }: { active: string }) {
-  const mode = useAccountMode();
+  const info = useAccountInfo();
   const isDesktop = useIsDesktop();
+  const flags = useCompanyFlags(info?.companyId);
 
-  if (mode === null) return null; // 첫 판별 전 깜빡임 방지
+  if (!info) return null; // 첫 판별 전 깜빡임 방지
+  const mode = info.mode;
   // 개인(1인 작업공간): 항상 하단바(개인 메뉴 11개) · 승인 알림(AdminAlerts)·팀 고장 알림 없음
-  if (mode === "personal") return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} /></>;
+  if (mode === "personal") return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} flags={flags} /></>;
   const isAdmin = mode === "company_admin";
   // 관리자는 어느 화면에 있든 자재·견적·휴가 신청 알림을 받음
   // 고장 알림(FaultAlerts)은 팀원·관리자 모두, 신청 알림(AdminAlerts)은 관리자만
-  if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} /><AdminAlerts /><FaultAlerts /><ExamAlerts /><AdminPendingWidget /></>;
-  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} />{isAdmin && <AdminAlerts />}<FaultAlerts /><ExamAlerts />{isAdmin && <AdminPendingWidget />}</>;
+  if (isAdmin && isDesktop) return <><AnnouncementBar /><AdminSidebar active={active} flags={flags} /><AdminAlerts /><FaultAlerts /><ExamAlerts /><AdminPendingWidget /></>;
+  return <><AnnouncementBar /><BottomTabBar active={active} mode={mode} flags={flags} />{isAdmin && <AdminAlerts />}<FaultAlerts /><ExamAlerts />{isAdmin && <AdminPendingWidget />}</>;
 }
 
 // ─────────────────────────────────────────────
 // 관리자 왼쪽 고정 사이드바
 // ─────────────────────────────────────────────
-function AdminSidebar({ active }: { active: string }) {
+function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeatureFlags | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const [mini, setMini] = useState(false);
@@ -254,8 +280,10 @@ function AdminSidebar({ active }: { active: string }) {
     router.push("/login");
   };
 
+  // 회사별 스위치(feature_flags.hiddenMenus)에 포함된 메뉴만 숨긴다 — null/미설정이면 원본 그대로
+  //  · 설정(settings)·홈(home)은 스위치 대상이 아니므로 항상 남는다
   const byKey = Object.fromEntries(
-    [...TABS, ...ADMIN_ONLY].map((t) => [t.key, { ...t, path: ADMIN_PATH_OVERRIDE[t.key] || t.path }])
+    filterTabsByFlags([...TABS, ...ADMIN_ONLY], flags).map((t) => [t.key, { ...t, path: ADMIN_PATH_OVERRIDE[t.key] || t.path }])
   );
 
   return (
@@ -410,8 +438,9 @@ function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] 
     .filter((g) => g.items.length > 0);
 }
 
-function BottomTabBar({ active, mode }: { active: string; mode: AccountMode }) {
-  const tabs = tabsFor(mode);
+function BottomTabBar({ active, mode, flags }: { active: string; mode: AccountMode; flags: NormalizedFeatureFlags | null }) {
+  // 회사별 스위치(feature_flags.hiddenMenus)에 포함된 메뉴만 숨긴다 — null/미설정이면 원본 그대로
+  const tabs = filterTabsByFlags(tabsFor(mode), flags);
   // 폭과 무관하게 항상 AD-1(5자리 플로팅 알약 + 전체메뉴 시트) — 가운데 정렬은 globals.css(.lf-adwrap)
   return <AdCompactBar active={active} tabs={tabs} mode={mode} />;
 }
