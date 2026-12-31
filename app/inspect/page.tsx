@@ -154,10 +154,7 @@ function InspectPageInner() {
 
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewList, setOverviewList] = useState<any[]>([]);
-  const [overviewVerifying, setOverviewVerifying] = useState('');
   const [overviewFilter, setOverviewFilter] = useState<'all' | 'overdue' | 'd30' | 'd90'>('all');
-  // 기한초과로 뜬 호기는 세션당 한 번 공단 API로 최신 이력을 다시 확인
-  const verifiedRef = useRef<Set<string>>(new Set());
 
   // ── 화면 닫기 공용 동작 (헤더 뒤로가기·현장 변경·브라우저 뒤로가기·탭 재클릭) ──
   const resetElevView = () => {
@@ -439,31 +436,16 @@ function InspectPageInner() {
         return rows;
       };
 
+      // 목록은 DB 저장본으로만 계산한다(공단 API 자동 호출 없음 — 정보센터 일일 한도 보호).
+      // 최신 이력이 필요하면 현장에 들어가 수동 '새로고침'을 누른다.
       const elevIds = (allElevs || []).map((e: any) => e.id);
-      let latestMap = await fetchLatestInspections(elevIds);
-      let rows = build(latestMap);
+      const latestMap = await fetchLatestInspections(elevIds);
+      const rows = build(latestMap);
       setOverviewList(rows);
-      setOverviewLoading(false);
-
-      // ── 아직 '기한초과'로 남은 호기만 공단 API로 최신 이력 재확인 → 저장 → 다시 계산 ──
-      const toVerify = rows
-        .filter((r: any) => (r.dday.diffDays ?? 0) < 0 && r.elev.elevatorNo && !verifiedRef.current.has(String(r.elev.id)))
-        .slice(0, 40);
-      if (toVerify.length > 0) {
-        for (let i = 0; i < toVerify.length; i++) {
-          setOverviewVerifying(`최신 검사이력 확인 중 ${i + 1}/${toVerify.length}`);
-          verifiedRef.current.add(String(toVerify[i].elev.id));
-          await fetchAndSaveForReport(toVerify[i].elev, toVerify[i].site);
-        }
-        latestMap = await fetchLatestInspections(elevIds);
-        rows = build(latestMap);
-        setOverviewList(rows);
-      }
     } catch (e) {
       console.error('임박 검사 알림 로드 실패', e);
     } finally {
       setOverviewLoading(false);
-      setOverviewVerifying('');
     }
   };
 
@@ -1577,7 +1559,7 @@ function InspectPageInner() {
                   disabled={overviewLoading}
                   aria-label="검사 예정 목록 새로고침"
                   icon={
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transformOrigin: 'center', animation: (overviewLoading || overviewVerifying) ? 'insSpin 0.8s linear infinite' : 'none' }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transformOrigin: 'center', animation: overviewLoading ? 'insSpin 0.8s linear infinite' : 'none' }}>
                       <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
                     </svg>
                   }
@@ -1747,9 +1729,6 @@ function InspectPageInner() {
                 )}
               </div>
 
-              {overviewVerifying && (
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lf-warn-text)', marginBottom: 8 }}>{overviewVerifying}</div>
-              )}
               {overviewLoading && <div className="empty-card">불러오는 중...</div>}
               {!overviewLoading && overviewList.length === 0 && (
                 <div className="empty-card">90일 이내 예정된 검사가 없습니다</div>
