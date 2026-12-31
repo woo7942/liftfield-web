@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { fetchUserProfile, accountTypeOf } from '@/lib/account';
 import { pickStartPage } from '@/lib/userPrefs';
+import { superAdminConsoleTarget } from '@/lib/superAdminLanding';
 
 /* ------------------------------------------------------------------
    LiftField 랜딩 v3 (슬레이트 네이비 · 블러 벤토 6탭 · 개인/회사 비교)
@@ -39,6 +40,11 @@ export default function HomePage() {
         const { data: userData, accountType } = await fetchUserProfile(session.user.id, 'name, role, company_id, company_display_name, team, super_admin, subscription');
 
         if (userData) {
+          // 개발자(super_admin) + 활성 대리접속 아님 → 운영자 전용 콘솔(/admin)로 바로 (대리접속 중이면 회사 화면 그대로)
+          if (await superAdminConsoleTarget(userData as UserInfo)) {
+            router.replace('/admin');
+            return;
+          }
           setUserInfo({ ...(userData as UserInfo), uid: session.user.id, account_type: accountType });
 
           // 개인 계정은 회사 랜딩 대신 개인 작업 홈으로 (설정된 기본 시작 화면이 있으면 그곳으로)
@@ -78,6 +84,12 @@ export default function HomePage() {
         const { data: userData, accountType } = await fetchUserProfile(session.user.id, 'name, role, company_id, company_display_name, team, super_admin, subscription');
 
         if (userData) {
+          // 개발자(super_admin) + 활성 대리접속 아님 → 운영자 전용 콘솔(/admin)로 바로
+          if (await superAdminConsoleTarget(userData as UserInfo)) {
+            router.replace('/admin');
+            setAuthLoading(false);
+            return;
+          }
           setUserInfo({ ...(userData as UserInfo), uid: session.user.id, account_type: accountType });
           if (accountType === 'personal') {
             router.push(pickStartPage('/work'));

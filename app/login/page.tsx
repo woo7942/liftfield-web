@@ -9,6 +9,7 @@ import { accountTypeOf } from '@/lib/account';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { pickStartPage } from '@/lib/userPrefs';
 import { safeRedirectPath } from '@/lib/safeRedirect';
+import { superAdminConsoleTarget, isAdminConsolePath } from '@/lib/superAdminLanding';
 
 function LoginContent() {
   const router = useRouter();
@@ -19,7 +20,8 @@ function LoginContent() {
   const [error, setError] = useState('');
   const [trialBanner, setTrialBanner] = useState('');
 
-  const redirectParam = safeRedirectPath(searchParams.get('redirect'), '');
+  // redirect(기존) · next(별칭) 모두 안전한 내부 경로만 허용 — 오픈 리다이렉트 차단
+  const redirectParam = safeRedirectPath(searchParams.get('redirect') || searchParams.get('next'), '');
   const inviteCodeMatch = redirectParam.match(/code=([^&]+)/);
   const inviteCode = inviteCodeMatch ? inviteCodeMatch[1] : '';
 
@@ -113,6 +115,18 @@ function LoginContent() {
         setError('접근 권한이 없습니다.');
         await supabase.auth.signOut();
         return;
+      }
+
+      // 개발자(super_admin) 계정 — 활성 대리접속 중이 아니면 운영자 전용 콘솔(/admin)로 바로 착지
+      //  · redirect/next 가 /admin 계열이면 그 경로 그대로(/admin · /admin/companies …)
+      //  · 없거나 /dashboard·/·/work 등이면 /admin (일반 admin·member·개인 계정은 이 블록을 타지 않음 → 변화 0)
+      //  · 활성 대리접속 중('이 회사로 보기')이면 null → 아래 router.push(redirectUrl) 로 대상 회사 화면 이동
+      if (isSuperAdmin) {
+        const consoleTarget = await superAdminConsoleTarget(userData);
+        if (consoleTarget) {
+          router.push(isAdminConsolePath(redirectUrl) ? redirectUrl : consoleTarget);
+          return;
+        }
       }
 
       router.push(redirectUrl);

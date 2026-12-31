@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Icon, pick, parseYmd, dDay, timeAgo } from "@/lib/theme";
 import { accountTypeOf } from "@/lib/account";
+import { superAdminConsoleTarget } from "@/lib/superAdminLanding";
 import TabBar from "@/components/TabBar";
 import ExamAlertBanner from "@/components/ExamAlertBanner";
 import PageTitleLogo from "@/components/PageTitleLogo";
@@ -299,6 +300,14 @@ export default function WorkPage() {
       const { data: userData, error: userErr } = await supabase.from("users").select("*").eq("id", uid).single();
       if (userErr) console.error("USER QUERY ERROR:", userErr.message);
       if (!aliveRef.current) return;
+
+      // 개발자(super_admin) + 활성 대리접속 아님 → 운영자 전용 콘솔(/admin)로 바로 (화면·데이터 조회 없이)
+      //  · 활성 대리접속 중('이 회사로 보기')이면 null → 대상 회사의 작업 홈을 기존 그대로 보여 준다
+      if (await superAdminConsoleTarget(userData as { super_admin?: boolean | null } | null)) {
+        if (aliveRef.current) router.replace("/admin");
+        return;
+      }
+
       setUserRaw(userData);
 
       const team = pick(userData, ["team", "team_name"], "");

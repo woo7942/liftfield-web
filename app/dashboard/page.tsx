@@ -19,6 +19,7 @@ import ExamAlertBanner from '@/components/ExamAlertBanner';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import HomeHistoryFlow from '@/components/home-history/HomeHistoryFlow';
 import { fetchUserProfile } from '@/lib/account';
+import { superAdminConsoleTarget } from '@/lib/superAdminLanding';
 import { loadPendingDefects, type PendingDefect } from '@/lib/pendingDefects';
 import { displaySiteName } from '@/lib/site-name';
 
@@ -88,6 +89,9 @@ export default function OpsHomePage() {
       if (!u) { router.push('/login'); return; }
       // 개인 계정은 운영 대시보드가 없다 → 작업 홈으로
       if (accountType === 'personal') { router.replace('/work'); return; }
+      // 개발자(super_admin) + 활성 대리접속 아님 → 운영자 전용 콘솔(/admin)로 바로
+      //  · 활성 대리접속 중('이 회사로 보기')이면 null → 아래에서 대상 회사의 대시보드를 그대로 보여 준다
+      if (await superAdminConsoleTarget(u as { super_admin?: boolean | null })) { router.replace('/admin'); return; }
       if (!(u.role === 'admin' || u.super_admin === true)) { router.push('/work'); return; }
       setMe({ uid: session.user.id, name: u.name || '', companyId: u.company_id || '', companyName: u.company_display_name || '' });
     })();
