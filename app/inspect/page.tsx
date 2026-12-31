@@ -14,6 +14,14 @@ import { LF } from '@/lib/ui-tokens';
 import { loadPendingDefects } from '@/lib/pendingDefects';
 import { displaySiteName, rawSiteName } from '@/lib/site-name';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
+import { useBackClose } from '@/lib/useBackClose';
+
+// 사이트 현장 새로고침 — 최근 1시간 이내 갱신된 호기는 건너뛴다(정보센터 일일 API 한도 보호)
+const FORCE_SKIP_RECENT_MS = 60 * 60 * 1000;
+const INSPECT_QUOTA_NOTICE = '정보센터 일일 조회 한도 또는 분당 제한에 도달했습니다.';
+// HTTP 429 · 분당 제한 문구 · 공공데이터 일일 한도 초과 에러 감지
+const isQuotaOrRateError = (status: number, text: string) =>
+  status === 429 || /요청이 너무 많아요|LIMITED_NUMBER_OF_SERVICE|SERVICE_REQUEST_LIMIT|한도\s*초과|일일\s*(조회\s*)?한도/i.test(String(text || ''));
 
 const getTag = (xml: string, tag: string) =>
   xml.match(new RegExp(`<${tag}>(.*?)<\/${tag}>`))?.[1] || '';
@@ -136,8 +144,13 @@ function InspectPageInner() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const [siteReportLoading, setSiteReportLoading] = useState(false);
+  const [siteRefreshing, setSiteRefreshing] = useState(false);
   const [siteReportRows, setSiteReportRows] = useState<{ elev: any; latest: any | null }[]>([]);
   const [reportProgress, setReportProgress] = useState('');
+  // 현장 전환·이탈 시 진행 중인 현장 조회 결과가 화면을 덮어쓰지 않도록 하는 요청 번호
+  const reportReqIdRef = useRef(0);
+  // 공단 API 429·한도 초과 감지 → 루프 즉시 중단용
+  const reportRateLimitedRef = useRef(false);
 
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewList, setOverviewList] = useState<any[]>([]);
@@ -145,6 +158,38 @@ function InspectPageInner() {
   const [overviewFilter, setOverviewFilter] = useState<'all' | 'overdue' | 'd30' | 'd90'>('all');
   // 기한초과로 뜬 호기는 세션당 한 번 공단 API로 최신 이력을 다시 확인
   const verifiedRef = useRef<Set<string>>(new Set());
+
+  // ── 화면 닫기 공용 동작 (헤더 뒤로가기·현장 변경·브라우저 뒤로가기·탭 재클릭) ──
+  const resetElevView = () => {
+    setSelectedElev(null);
+    setApiError('');
+  };
+  const resetSiteView = () => {
+    reportReqIdRef.current += 1;   // 진행 중인 현장 조회 결과가 화면을 덮어쓰지 않도록 무효화
+    setSelectedSite(null);
+    setSelectedElev(null);
+    setElevators([]);
+    setSiteReportRows([]);
+    setApiError('');
+    setElevPickerOpen(false);
+    setElevsLoading(false);
+    setSiteReportLoading(false);
+    setSiteRefreshing(false);
+    setReportProgress('');
+  };
+  // 모바일/브라우저 뒤로가기: 호기 상세 → 현장 화면 → 검사 목록 순으로 1단계씩 닫힘
+  useBackClose(!!selectedSite, resetSiteView);
+  useBackClose(!!selectedElev, resetElevView);
+  // 같은 '검사' 탭 재클릭(TabBar 의 lf-tab-reset) → 현장 화면이면 검사 목록으로 복귀
+  useEffect(() => {
+    const onTabReset = (e: Event) => {
+      const p = (e as CustomEvent)?.detail?.path;
+      if (p && p !== '/inspect') return;
+      resetSiteView();
+    };
+    window.addEventListener('lf-tab-reset', onTabReset);
+    return () => window.removeEventListener('lf-tab-reset', onTabReset);
+  }, []);
 
   // ── 지적항목 체크/비고 ──
   const [checks, setChecks] = useState<Record<string, Record<string, ItemCheck>>>({});
@@ -423,6 +468,7 @@ function InspectPageInner() {
   };
 
   const handleSiteClick = async (site: any) => {
+    const reqId = ++reportReqIdRef.current;
     setSelectedSite(site);
     setSiteSearch('');
     setSelectedElev(null);
@@ -439,6 +485,7 @@ function InspectPageInner() {
         .eq('company_id', userInfo!.companyId);
 
       if (error) throw error;
+      if (reqId !== reportReqIdRef.current) return;   // 그새 다른 현장·목록으로 이동함
 
       const elevList = (data || []).map((e: any) => ({
         id: e.id,
@@ -459,6 +506,7 @@ function InspectPageInner() {
           cacheMap[c.elevator_no] = c;
         });
       }
+      if (reqId !== reportReqIdRef.current) return;
 
       const merged = elevList.map((e: any) => {
         const c = e.elevatorNo ? cacheMap[e.elevatorNo] : null;
@@ -780,6 +828,7 @@ function InspectPageInner() {
       // HTTP/JSON/XML 오류 응답을 XML로 파싱해 '이력 없음'으로 오인하지 않도록 먼저 확인
       const histErr = readApiError(histRes, histText);
       if (histErr) {
+        if (isQuotaOrRateError(histRes.status, `${histErr} ${histText.slice(0, 600)}`)) reportRateLimitedRef.current = true;
         console.warn(`${elev.elevatorNo} 검사이력 조회 실패: ${histErr}`);
         return null;
       }
@@ -805,6 +854,7 @@ function InspectPageInner() {
         const failText = await failRes.text();
         const failErr = readApiError(failRes, failText);
         if (failErr) {
+          if (isQuotaOrRateError(failRes.status, `${failErr} ${failText.slice(0, 600)}`)) reportRateLimitedRef.current = true;
           console.warn(`${elev.elevatorNo} 지적사항(${h.failCd}) 조회 실패: ${failErr}`);
           throw new Error(failErr);
         }
@@ -956,9 +1006,16 @@ function InspectPageInner() {
   };
 
   // ── 현장 전체 지적사항 불러오기 (화면 표시용, 인쇄는 별도) ──
-  const loadSiteReport = async (site: any = selectedSite, elevs: any[] = elevators) => {
+  //   forceRefresh=false (현장 진입): DB 저장본을 표시하고, DB에 행이 전혀 없는(missing) 호기만 공단 API 1회 조회
+  //     → 이미 기록이 있는 호기는 DB 저장본 유지 (정보센터 일일 API 한도 보호 — 2026-12-31 10:19 스티어링)
+  //   forceRefresh=true (현장 화면 수동 '새로고침'): 승강기 번호가 있는 호기를 공단 API로 재조회해 갱신.
+  //     단, updated_at 이 최근 1시간 이내인 호기는 건너뛰고, 429·한도 초과면 즉시 중단한다.
+  const loadSiteReport = async (site: any = selectedSite, elevs: any[] = elevators, forceRefresh = false) => {
     if (!site || !userInfo || elevs.length === 0) return;
-    setSiteReportLoading(true);
+    const reqId = ++reportReqIdRef.current;
+    reportRateLimitedRef.current = false;
+    if (forceRefresh) setSiteRefreshing(true);
+    else setSiteReportLoading(true);
     setReportProgress('');
     try {
       const elevIds = elevs.map((e: any) => e.id);
@@ -974,40 +1031,100 @@ function InspectPageInner() {
         if (res.error) throw res.error;
         return (res.data || []) as any[];
       };
+      const applyRows = (data: any[], clearDirty: boolean) => {
+        const rowsByElev: Record<string, any[]> = {};
+        data.forEach((row: any) => {
+          (rowsByElev[row.elevator_id] = rowsByElev[row.elevator_id] || []).push(row);
+        });
+        const latestMap: Record<string, any> = {};
+        Object.keys(rowsByElev).forEach((id) => {
+          const rows = rowsByElev[id];
+          const failRow = rows.find((r) => Array.isArray(r.fail_detail) && r.fail_detail.length > 0);
+          latestMap[id] = { ...rows[0], _failSource: failRow || null };
+        });
+        setSiteReportRows(elevs.map((e: any) => ({ elev: e, latest: latestMap[e.id] || null })));
+        setChecks((prev) => {
+          const n = { ...prev };
+          data.forEach((r: any) => {
+            // 저장하지 않은 로컬 체크(dirty)는 새로고침이 덮어쓰지 않는다
+            if (r.item_checks && typeof r.item_checks === 'object' && (clearDirty || !dirty[r.id])) n[r.id] = r.item_checks;
+          });
+          return n;
+        });
+        if (clearDirty) setDirty({});
+      };
 
       let data = await query();
-      const have = new Set(data.map((r: any) => r.elevator_id));
-      const missing = elevs.filter((e: any) => !have.has(e.id) && e.elevatorNo);
-      if (missing.length > 0) {
-        for (let i = 0; i < missing.length; i++) {
-          setReportProgress(`검사이력 확인 중 ${i + 1}/${missing.length}`);
-          await fetchAndSaveForReport(missing[i], site);
+      if (reqId !== reportReqIdRef.current) return;
+
+      if (forceRefresh) {
+        // 최근 1시간 이내 갱신된 호기는 스킵, 나머지를 공단 API로 재조회
+        const lastUpdated: Record<string, number> = {};
+        data.forEach((r: any) => {
+          const t = r.updated_at ? Date.parse(r.updated_at) : NaN;
+          if (!isNaN(t) && t > (lastUpdated[r.elevator_id] || 0)) lastUpdated[r.elevator_id] = t;
+        });
+        const now = Date.now();
+        const eligible = elevs.filter((e: any) => e.elevatorNo);
+        let skippedRecent = 0;
+        const targets: any[] = [];
+        eligible.forEach((e: any) => {
+          if (lastUpdated[e.id] && now - lastUpdated[e.id] < FORCE_SKIP_RECENT_MS) skippedRecent += 1;
+          else targets.push(e);
+        });
+        let refreshed = 0;
+        for (let i = 0; i < targets.length; i++) {
+          if (reqId !== reportReqIdRef.current) return;
+          setReportProgress(`검사이력 새로고침 중 (${i + 1}/${targets.length})`);
+          const result = await fetchAndSaveForReport(targets[i], site);
+          if (reqId !== reportReqIdRef.current) return;
+          if (reportRateLimitedRef.current) break;   // 429·한도 초과 → 즉시 중단
+          if (result) refreshed += 1;
         }
+        if (reqId !== reportReqIdRef.current) return;
         data = await query();
+        if (reqId !== reportReqIdRef.current) return;
+        applyRows(data, false);
+        if (reportRateLimitedRef.current) {
+          toast.error(INSPECT_QUOTA_NOTICE);
+        } else if (refreshed > 0) {
+          toast.success(skippedRecent > 0
+            ? `${refreshed}대 갱신 (최근 1시간 내 ${skippedRecent}대 건너뜀)`
+            : `${refreshed}대 갱신`);
+        } else if (targets.length === 0 && skippedRecent > 0) {
+          toast.info(`최근 1시간 내 갱신된 호기라 새로 조회하지 않았어요 (${skippedRecent}대 건너뜀)`);
+        } else if (eligible.length === 0) {
+          toast.info('승강기 번호가 있는 호기가 없어 새로고침할 수 없습니다.');
+        } else {
+          toast.info('최신 검사이력을 확인했지만 갱신된 호기가 없어요.');
+        }
+      } else {
+        // 현장 진입: DB에 행이 전혀 없는 호기만 최초 1회 조회 (이미 기록이 있는 호기는 DB 저장본 유지)
+        const have = new Set(data.map((r: any) => r.elevator_id));
+        const missing = elevs.filter((e: any) => !have.has(e.id) && e.elevatorNo);
+        if (missing.length > 0) {
+          for (let i = 0; i < missing.length; i++) {
+            if (reqId !== reportReqIdRef.current) return;
+            setReportProgress(`검사이력 확인 중 ${i + 1}/${missing.length}`);
+            await fetchAndSaveForReport(missing[i], site);
+            if (reqId !== reportReqIdRef.current) return;
+            if (reportRateLimitedRef.current) break;   // 429·한도 초과 → 즉시 중단
+          }
+          data = await query();
+          if (reqId !== reportReqIdRef.current) return;
+        }
+        applyRows(data, true);
+        if (reportRateLimitedRef.current) toast.error(INSPECT_QUOTA_NOTICE);
       }
-
-      const rowsByElev: Record<string, any[]> = {};
-      data.forEach((row: any) => {
-        (rowsByElev[row.elevator_id] = rowsByElev[row.elevator_id] || []).push(row);
-      });
-      const latestMap: Record<string, any> = {};
-      Object.keys(rowsByElev).forEach((id) => {
-        const rows = rowsByElev[id];
-        const failRow = rows.find((r) => Array.isArray(r.fail_detail) && r.fail_detail.length > 0);
-        latestMap[id] = { ...rows[0], _failSource: failRow || null };
-      });
-
-      setSiteReportRows(elevs.map((e: any) => ({ elev: e, latest: latestMap[e.id] || null })));
-      const ck: typeof checks = {};
-      data.forEach((r: any) => { if (r.item_checks && typeof r.item_checks === 'object') ck[r.id] = r.item_checks; });
-      setChecks((prev) => ({ ...prev, ...ck }));
-      setDirty({});
     } catch (e) {
       console.error(e);
-      toast.error('지적사항을 불러오지 못했습니다.');
+      if (reqId === reportReqIdRef.current) toast.error('지적사항을 불러오지 못했습니다.');
     } finally {
-      setSiteReportLoading(false);
-      setReportProgress('');
+      if (reqId === reportReqIdRef.current) {
+        setSiteReportLoading(false);
+        setSiteRefreshing(false);
+        setReportProgress('');
+      }
     }
   };
 
@@ -1401,10 +1518,10 @@ function InspectPageInner() {
   );
 
   // ───── 상단 액션 바 상태 ─────
-  const refreshBusy = selectedElev ? apiLoading : siteReportLoading;
+  const refreshBusy = selectedElev ? apiLoading : (siteReportLoading || siteRefreshing);
   const refreshDisabled = selectedElev
     ? (apiLoading || !selectedElev.elevatorNo)
-    : (elevsLoading || siteReportLoading || elevators.length === 0);
+    : (elevsLoading || siteReportLoading || siteRefreshing || elevators.length === 0);
   const printDisabled = selectedElev
     ? (apiLoading || history.length === 0)
     : (siteReportLoading || unitRows.length === 0);
@@ -1437,7 +1554,7 @@ function InspectPageInner() {
                 type="button"
                 className="lfh-back"
                 aria-label="뒤로 — 지적사항"
-                onClick={() => { setSelectedElev(null); setApiError(''); }}
+                onClick={resetElevView}
               >
                 <HeaderIcon name="chevl" size={16} />
                 <span className="lbl">지적사항</span>
@@ -1473,7 +1590,7 @@ function InspectPageInner() {
               <div className="lfh-acts">
                 <HeaderButton
                   variant="secondary"
-                  onClick={() => { setSelectedSite(null); setSelectedElev(null); setElevators([]); setSiteReportRows([]); setApiError(''); }}
+                  onClick={resetSiteView}
                 >현장 변경</HeaderButton>
               </div>
             )}
@@ -1485,7 +1602,7 @@ function InspectPageInner() {
           <div style={{ background: LF.surface, borderBottom: `1px solid ${LF.border}` }}>
             <div style={{ maxWidth: 920, margin: '0 auto', padding: '10px 16px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.inkDim, marginBottom: 8 }}>
-                <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: apiError ? '#B42318' : (apiLoading || siteReportLoading) ? '#B45309' : '#2B4257' }} />
+                <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: apiError ? '#B42318' : (apiLoading || siteReportLoading || siteRefreshing) ? '#B45309' : '#2B4257' }} />
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {selectedElev
                     ? (apiLoading ? '조회 중...'
@@ -1494,6 +1611,7 @@ function InspectPageInner() {
                       : dataSource === 'cache' ? `저장된 데이터${lastSyncedAt ? ` · ${new Date(lastSyncedAt).toLocaleDateString('ko-KR')} 기준` : ''}`
                       : `승강기번호 ${selectedElev.elevatorNo || '없음'}`)
                     : ((elevsLoading || siteReportLoading) ? (reportProgress || '검사 이력을 불러오는 중...')
+                      : siteRefreshing ? (reportProgress || '최신 검사이력 확인 중...')
                       : lastReportSync ? `저장된 데이터 · ${new Date(lastReportSync).toLocaleDateString('ko-KR')} 기준`
                       : unitRows.length > 0 ? '검사 이력 준비됨'
                       : elevators.length === 0 ? '등록된 호기 없음'
@@ -1505,7 +1623,7 @@ function InspectPageInner() {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: 8 }}>
                 <button
-                  onClick={() => (selectedElev ? handleElevClick(selectedElev, true) : loadSiteReport(selectedSite, elevators))}
+                  onClick={() => (selectedElev ? handleElevClick(selectedElev, true) : loadSiteReport(selectedSite, elevators, true))}
                   disabled={refreshDisabled}
                   style={{
                     height: 44, borderRadius: 12, border: `1px solid ${LF.accentLine}`, background: LF.accentSoft, color: 'var(--lf-insp-accent-fg)',

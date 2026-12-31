@@ -199,7 +199,18 @@ export default function TabBar({ active }: { active: string }) {
 // ─────────────────────────────────────────────
 function AdminSidebar({ active }: { active: string }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [mini, setMini] = useState(false);
+
+  // 현재 보고 있는 탭을 다시 누르면 페이지를 그대로 둔 채 '탭 초기화' 이벤트를 보낸다
+  // (예: /inspect 현장 화면에서 검사 탭 재클릭 → 검사 목록으로 복귀)
+  const goTab = (path: string) => {
+    if (path === pathname) {
+      window.dispatchEvent(new CustomEvent('lf-tab-reset', { detail: { path } }));
+      return;
+    }
+    router.push(path);
+  };
   const [userName, setUserName] = useState("");
   const [isSuper, setIsSuper] = useState(false);
   const pending = useAdminPending();
@@ -285,7 +296,7 @@ function AdminSidebar({ active }: { active: string }) {
                 <div
                   key={t.key}
                   title={cnt > 0 ? `${t.label} (${cnt})` : t.label}
-                  onClick={() => router.push(t.path)}
+                  onClick={() => goTab(t.path)}
                   className={`lf-as-item${on ? " on" : ""}${mini ? " is-mini" : ""}`}
                 >
                   {t.icon(19)}
@@ -438,8 +449,14 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
   // 시트가 열린 채 다른 페이지로 이동할 때: 더미 엔트리를 되돌리면 이동이 취소되므로
   // leave() 로 레이어만 해제한 뒤 router.replace → [이전 페이지, 목적지] 스택(죽은 뒤로가기 0)
   const go = (path: string) => {
+    // 현재 보고 있는 탭을 다시 누르면: 시트만 닫고 '탭 초기화' 이벤트를 보낸다
+    // (예: /inspect 현장 화면에서 검사 타일 재클릭 → 검사 목록으로 복귀)
+    if (path === pathname) {
+      if (open) setOpen(false);
+      window.dispatchEvent(new CustomEvent('lf-tab-reset', { detail: { path } }));
+      return;
+    }
     if (!open) { router.push(path); return; }
-    if (path === pathname) { setOpen(false); return; } // 같은 화면 타일: 시트만 닫기(더미 정리)
     back.leave();
     setOpen(false);
     router.replace(path);
