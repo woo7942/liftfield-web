@@ -37,6 +37,10 @@ export const NV = {
   ok: 'var(--insp-ok)',
   warn: 'var(--insp-warn)',
   danger: 'var(--insp-danger)',
+  selBg: 'var(--insp-sel-bg)',
+  selRing: 'var(--insp-sel-ring)',
+  selBadgeBg: 'var(--insp-sel-badge-bg)',
+  selBadgeFg: 'var(--insp-sel-badge-fg)',
 } as const;
 
 export const WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'];

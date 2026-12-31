@@ -126,6 +126,12 @@
   --insp-pill-fg-ok: #FFFFFF;
   --insp-pill-fg-warn: #FFFFFF;
   --insp-pill-fg-line: #FFFFFF;
+  /* 날짜 선택 피드백 (월간 그리드 — 오늘(네이비 채움)과 구분되는 블루 링·배경) */
+  --insp-sel-bg: #E1EDFC;
+  --insp-sel-ring: #2563EB;
+  --insp-sel-badge-bg: #2563EB;
+  --insp-sel-badge-fg: #FFFFFF;
+  --insp-sel-pulse: rgba(37, 99, 235, .34);
 }
 :root[data-theme="dark"] {
   --insp-accent: #93C5FD;
@@ -169,6 +175,12 @@
   --insp-pill-fg-ok: #0F172A;
   --insp-pill-fg-warn: #1E293B;
   --insp-pill-fg-line: #FFFFFF;
+  /* 날짜 선택 피드백 — 다크: 밝은 블루 링·배지 */
+  --insp-sel-bg: rgba(96, 165, 250, .22);
+  --insp-sel-ring: #60A5FA;
+  --insp-sel-badge-bg: #60A5FA;
+  --insp-sel-badge-fg: #0B1220;
+  --insp-sel-pulse: rgba(96, 165, 250, .36);
 }
 
 @theme inline {
@@ -5875,6 +5887,18 @@ body:has(.lf-mo) .aw { display: none !important; }
    · 넓은 화면(≥760)의 현장명 가로 막대는 그대로 mg- 를 쓰지 않는다
    ───────────────────────────────────────────── */
 .mg-sq { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; box-sizing: border-box; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .10); }
+/* 날짜 선택 피드백 — 상세 카드 헤더 순간 펄스(선택할 때마다 재생) */
+@keyframes mgDetailPulse {
+  0% { box-shadow: inset 0 0 0 999px var(--insp-sel-pulse); }
+  65% { box-shadow: inset 0 0 0 999px transparent; }
+  100% { box-shadow: inset 0 0 0 999px transparent; }
+}
+.mg-dhead.mg-pulse { animation: mgDetailPulse .85s ease-out 1; }
+.mg-dcount { white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .mg-dhead.mg-pulse { animation: none; }
+  .mg-detail { scroll-behavior: auto; }
+}
 .mg-mks { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px; padding: 4px 2px 0; min-width: 0; max-width: 100%; }
 .mg-more { font-size: 9.5px; font-weight: 800; color: #64748B; line-height: 10px; }
 @media (max-width: 359px) {

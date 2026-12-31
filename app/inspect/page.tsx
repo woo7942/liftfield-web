@@ -1807,7 +1807,6 @@ function InspectPageInner() {
                 value={siteSearch}
                 onChange={setSiteSearch}
                 placeholder="현장명 · 주소로 검색해 지적사항 보기"
-                autoFocus
               />
               {siteSearch && (
                 <div style={{ ...card, marginTop: 8, overflow: 'hidden' }}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Panel } from './ui';
 import { holidayOf } from './holidays';
@@ -82,8 +82,26 @@ export default function MonthGrid({
 
   const today = todayStr();
   const [selDay, setSelDay] = useState<string>(today);
+  // 날짜 선택 피드백(2026-12-31): 선택 셀 강조 + 모바일에서 상세 카드로 부드럽게 스크롤 + 헤더 펄스
+  const [pulseN, setPulseN] = useState(0);
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const revealDetail = () => {
+    // 상세 카드가 화면(뷰포트) 밖에 있으면 좁은 화면(모바일)에서만 끌어내린다 — PC 는 달력·상세가 한눈에 들어와 스크롤 불필요
+    window.setTimeout(() => {
+      const el = detailRef.current;
+      if (!el || window.innerWidth >= 760) return;
+      const r = el.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      if (r.top >= 8 && r.bottom <= vh - 8) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
   // 읽기 전용(검사 일정)에서는 날짜 클릭이 기간 선택(picked)을 건드리지 않고 그 날짜만 고른다
-  const pickDay = (ds: string) => { if (readOnly) setSelDay(ds); else { onPick(ds); setSelDay(ds); } };
+  const pickDay = (ds: string) => {
+    if (readOnly) setSelDay(ds); else { onPick(ds); setSelDay(ds); }
+    setPulseN((n) => n + 1);
+    revealDetail();
+  };
   useEffect(() => { setSelDay(today); }, [y, m, today]);
 
   // '+N' 주간 팝오버
@@ -192,6 +210,7 @@ export default function MonthGrid({
                 const inMonth = ds.slice(0, 7) === monthKey;
                 const h = holidayOf(ds);
                 const isToday = ds === today;
+                const isSel = ds === selDay;
                 const isPicked = picked.includes(ds);
                 const dow = dowOf(ds);
                 const red = dow === 0 || h?.kind === 'public';
@@ -204,22 +223,28 @@ export default function MonthGrid({
                   <div
                     key={ds}
                     data-d={ds}
+                    data-selected={isSel ? 'true' : undefined}
+                    data-today={isToday ? 'true' : undefined}
                     onClick={() => pickDay(ds)}
                     style={{
                       minHeight: wide ? 96 + rowLane * LANE_H : 60,
                       padding: wide ? '6px 6px 4px' : '6px 2px',
                       borderRight: di < 6 ? `1px solid ${NV.bg}` : 'none',
-                      background: isPicked ? NV.accentTint : !inMonth ? NV.offDay : (h?.kind === 'public' || dow === 0) ? NV.redDay : NV.surface,
-                      cursor: 'pointer', transition: 'background .12s',
+                      // 선택 셀: 뚜렷한 배경 + 2px 안쪽 링(오늘 표시는 날짜 배지로 구분)
+                      background: isSel ? NV.selBg : isPicked ? NV.accentTint : !inMonth ? NV.offDay : (h?.kind === 'public' || dow === 0) ? NV.redDay : NV.surface,
+                      boxShadow: isSel ? `inset 0 0 0 2px ${NV.selRing}` : undefined,
+                      cursor: 'pointer', transition: 'background .12s, box-shadow .12s',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, justifyContent: wide ? 'flex-start' : 'center', minWidth: 0 }}>
                       <span style={{
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         minWidth: 21, height: 21, borderRadius: 999, padding: '0 4px', flexShrink: 0,
-                        fontSize: 12, fontWeight: isToday ? 800 : 700,
-                        background: isToday ? NV.accentFill : 'transparent',
-                        color: isToday ? NV.onAccent : !inMonth ? NV.offDayText : red ? NV.danger : dow === 6 ? NV.accent : NV.inkSoft,
+                        fontSize: 12, fontWeight: (isToday || isSel) ? 800 : 700,
+                        background: isToday ? NV.accentFill : isSel ? NV.selBadgeBg : 'transparent',
+                        color: isToday ? NV.onAccent : isSel ? NV.selBadgeFg : !inMonth ? NV.offDayText : red ? NV.danger : dow === 6 ? NV.accent : NV.inkSoft,
+                        // 오늘 + 선택 동시: 오늘 배지(네이비/파랑 채움) 바깥에 선택 링을 둘러 둘 다 표시
+                        boxShadow: isToday && isSel ? `0 0 0 2px ${NV.surface}, 0 0 0 4px ${NV.selRing}` : undefined,
                       }}>{d}</span>
                       {wide && h && (
                         <span title={h.name} style={{
@@ -268,7 +293,7 @@ export default function MonthGrid({
                   return (
                     <button
                       key={s.key}
-                      onClick={(e) => { e.stopPropagation(); if (readOnly) setSelDay(s.start); else onOpenEvent(s.ev); }}
+                      onClick={(e) => { e.stopPropagation(); if (readOnly) pickDay(s.start); else onOpenEvent(s.ev); }}
                       title={`${s.ev.title}${tmTip ? ` ${tmTip}` : ''}${s.ev.site_name ? ` · ${s.ev.site_name}` : ''} (${fmtRange(s.start, s.end)})`}
                       style={{
                         position: 'absolute', top: s.lane * LANE_H, height: BAR_H,
@@ -319,10 +344,15 @@ export default function MonthGrid({
       </Panel>
 
       {/* 선택한 날짜 상세 */}
-      <Panel style={{ marginTop: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: `1px solid ${NV.border}`, background: NV.surface2, flexWrap: 'wrap' }}>
+      <div ref={detailRef} className="mg-detail" data-mg-detail style={{ marginTop: 12, scrollMarginTop: 12 }}>
+      <Panel>
+        <div key={pulseN} className={`mg-dhead${pulseN > 0 ? ' mg-pulse' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: `1px solid ${NV.border}`, background: NV.surface2, flexWrap: 'wrap' }}>
           <b style={{ fontSize: 14.5, color: NV.ink }}>{Number(selDay.slice(5, 7))}월 {Number(selDay.slice(8, 10))}일</b>
           <span style={{ fontSize: 12, color: NV.faint }}>{WEEK_KO[dowOf(selDay)]}요일</span>
+          <span className="mg-dcount" style={{
+            fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 999,
+            background: NV.selBg, color: NV.accent, border: `1px solid ${NV.line}`,
+          }}>{exam ? '검사' : '일정'} {dayList.length}건</span>
           {hol && (
             <span style={{
               fontSize: 11.5, fontWeight: 700, padding: '2px 7px', borderRadius: 5,
@@ -393,6 +423,7 @@ export default function MonthGrid({
           );
         })}
       </Panel>
+      </div>
 
       {/* '+N' 팝오버 — 그 주 전체 일정 */}
       {popWeek && (
@@ -412,7 +443,7 @@ export default function MonthGrid({
                 const d0 = o.start < popWeek.wk[0] ? popWeek.wk[0] : o.start;
                 const d1 = o.end > popWeek.wk[6] ? popWeek.wk[6] : o.end;
                 return (
-                  <button key={o.key} type="button" onClick={() => { setWeekPop(null); if (readOnly) setSelDay(o.start); else onOpenEvent(o.ev); }} style={{
+                  <button key={o.key} type="button" onClick={() => { setWeekPop(null); if (readOnly) pickDay(o.start); else onOpenEvent(o.ev); }} style={{
                     width: '100%', minHeight: 44, display: 'flex', alignItems: 'stretch', gap: 10, padding: '10px 8px',
                     border: 'none', borderTop: `1px solid ${NV.bg}`, background: 'none', textAlign: 'left', cursor: 'pointer',
                   }}>
