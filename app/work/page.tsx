@@ -138,7 +138,7 @@ function FaultItemRow({ f, onClick }: { f: any; onClick: () => void }) {
   const status = pick(f, ["status"], "접수대기");
   const hoursAgo = (Date.now() - new Date(createdAt).getTime()) / 3600000;
   const urgent = status === "접수대기" && hoursAgo >= 2;
-  const ac = urgent ? "#DC2626" : status === "접수대기" ? "#D97706" : "#64748B";
+  const ac = urgent ? "#B42323" : status === "접수대기" ? "#A15C07" : "#5B6B7C";
   const acbg = urgent ? "#FEECEC" : status === "접수대기" ? "#FFF4E5" : "#F1F5F9";
   const badge = urgent ? "긴급" : status;
   return (
@@ -174,7 +174,7 @@ function InspectItemRow({ i, onClick }: { i: any; onClick: () => void }) {
   const d = dDay(applcEnDt);
   const overdue = d < 0;
   const imminent = d >= 0 && d <= 3;
-  const ac = overdue ? "#DC2626" : imminent ? "#D97706" : "#2B4257";
+  const ac = overdue ? "#B42323" : imminent ? "#A15C07" : "#2B4257";
   const acbg = overdue ? "#FEECEC" : imminent ? "#FFF4E5" : "#EEF2F6";
   const badgeText = overdue ? `D+${Math.abs(d)}` : `D-${d}`;
 
@@ -204,7 +204,7 @@ function MaterialItemRow({ m, onClick }: { m: any; onClick: () => void }) {
   const materialName = pick(m, ["material_name", "item_name", "material", "name"], "자재명 없음");
   const quantity = pick(m, ["quantity", "qty", "count"], "-");
   const status = pick(m, ["status"], "접수");
-  const ac = status === "수령" ? "#2B4257" : status === "교체완료" ? "#1F6B46" : "#D97706";
+  const ac = status === "수령" ? "#2B4257" : status === "교체완료" ? "#1F6B46" : "#A15C07";
   const acbg = status === "수령" ? "#EEF2F6" : status === "교체완료" ? "#E8F4ED" : "#FFF4E5";
   const steps = ["접수", "수령", "교체완료"];
   const currentStep = steps.indexOf(status);
@@ -663,11 +663,11 @@ export default function WorkPage() {
                       <div className="w2-ifoot">
                         <div className="w2-isum">
                           <span className="w2-dot" />
-                          <span style={{ color: overdueInspectCount > 0 ? "#B42323" : "#475569" }}>
+                          <span className={overdueInspectCount > 0 ? "od" : "z"}>
                             기한 초과 {overdueInspectCount}건
                           </span>
-                          <span style={{ color: "#94A3B8" }}>·</span>
-                          <span style={{ color: imminentInspectCount > 0 ? "#A15C07" : "#475569" }}>
+                          <span className="sep">·</span>
+                          <span className={imminentInspectCount > 0 ? "im" : "z"}>
                             3일 내 임박 {imminentInspectCount}건
                           </span>
                           <span className="w2-inote">급한 순 6건 표시</span>
