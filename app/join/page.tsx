@@ -19,14 +19,11 @@ interface UserInfo {
 }
 
 interface InviteInfo {
-  docId: string;
   code: string;
-  companyId: string;
   companyDisplayName: string;
   teamName: string;
-  usedCount: number;
-  maxMembers: number;
-  status: string;
+  role: 'member' | 'admin';
+  remaining: number;
   expireAt: Date | null;
 }
 
@@ -208,40 +205,40 @@ function JoinContent() {
 
     setVerifying(true);
     try {
-      const { data: invRows, error: invError } = await supabase
-        .from('invitations')
-        .select('*')
-        .eq('code', trimCode)
-        .eq('status', 'active');
+      // S1: invitations 테이블은 로그인 사용자도 같은 회사만 조회 가능 —
+      //     초대 확인은 최소 필드만 돌려주는 정의자 RPC(lf_invite_preview)로 한다
+      const { data, error: invError } = await supabase.rpc('lf_invite_preview', { p_code: trimCode });
+      const row: any = Array.isArray(data) ? data[0] : data;
 
-      if (invError) throw invError;
-      if (!invRows || invRows.length === 0) {
+      if (invError || !row) {
+        setError('유효하지 않거나 만료된 초대코드예요. 관리자에게 새 코드를 요청해주세요.');
+        return;
+      }
+      const state = String(row.state || '');
+      if (state === 'expired') {
+        setError('만료된 초대코드예요. 관리자에게 새 코드를 요청해주세요.');
+        return;
+      }
+      if (state === 'full') {
+        setError('초대 가능 인원이 초과됐어요. 관리자에게 문의해주세요.');
+        return;
+      }
+      if (state === 'seats_full') {
+        setError('회사 최대 인원이 가득 차서 더 이상 합류할 수 없어요. 관리자에게 문의해주세요.');
+        return;
+      }
+      if (state !== 'ok') {
         setError('유효하지 않거나 만료된 초대코드예요. 관리자에게 새 코드를 요청해주세요.');
         return;
       }
 
-      const inv = invRows[0];
-      const expireAt = inv.expire_at ? new Date(inv.expire_at) : null;
-
-      if (expireAt && expireAt < new Date()) {
-        setError('만료된 초대코드예요. 관리자에게 새 코드를 요청해주세요.');
-        return;
-      }
-      if ((inv.used_count || 0) >= inv.max_members) {
-        setError('초대 가능 인원이 초과됐어요. 관리자에게 문의해주세요.');
-        return;
-      }
-
       setInviteInfo({
-        docId:              inv.id,
         code:               trimCode,
-        companyId:          inv.company_id,
-        companyDisplayName: inv.company_display_name || inv.company_id,
-        teamName:           inv.team_name,
-        usedCount:          inv.used_count    || 0,
-        maxMembers:         inv.max_members,
-        status:             inv.status,
-        expireAt,
+        companyDisplayName: row.company_display_name || '초대받은 회사',
+        teamName:           row.team_name || '',
+        role:               row.role === 'admin' ? 'admin' : 'member',
+        remaining:          Number(row.remaining) || 0,
+        expireAt:           row.expire_at ? new Date(row.expire_at) : null,
       });
       setMoveChoice('move');
       setStep('confirm');
@@ -393,8 +390,12 @@ function JoinContent() {
                 <b className="lf-su-invite-team">{inviteInfo.teamName || '-'}</b>
               </div>
               <div className="lf-su-row">
+                <span>역할</span>
+                <b>{inviteInfo.role === 'admin' ? '추가 관리자' : '팀원'}</b>
+              </div>
+              <div className="lf-su-row">
                 <span>잔여 초대 인원</span>
-                <b>{inviteInfo.maxMembers - inviteInfo.usedCount}명 남음</b>
+                <b>{inviteInfo.remaining}명 남음</b>
               </div>
               {inviteInfo.expireAt && (
                 <div className="lf-su-row">
@@ -477,7 +478,7 @@ function JoinContent() {
             )}
 
             <div className="lf-jn-warn">
-              ⚠️ 합류 후에는 이 계정이 위 회사 / 팀의 팀원(member) 계정으로 전환됩니다.
+              ⚠️ 합류 후에는 이 계정이 위 회사 / 팀의 {inviteInfo.role === 'admin' ? '추가 관리자(admin)' : '팀원(member)'} 계정으로 전환됩니다.
             </div>
 
             {rpcMissing && (

@@ -26,50 +26,23 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
   const inviteCode = (meta.pending_invite_code || '').trim().toUpperCase();
 
   if (inviteCode) {
-    const { data: invRows, error: invError } = await supabase
-      .from('invitations')
-      .select('*')
-      .eq('code', inviteCode)
-      .eq('status', 'active');
-
-    if (invError || !invRows || invRows.length === 0) {
-      throw new Error('초대코드가 유효하지 않아요. 관리자에게 새 코드를 요청해주세요.');
-    }
-    const inv = invRows[0];
-    const expireAt = inv.expire_at ? new Date(inv.expire_at) : null;
-    if (expireAt && expireAt < new Date()) {
-      throw new Error('초대코드가 만료됐어요. 관리자에게 새 코드를 요청해주세요.');
-    }
-    if ((inv.used_count || 0) >= inv.max_members) {
-      throw new Error('초대 가능 인원이 초과됐어요. 관리자에게 문의해주세요.');
-    }
-
-    const { error: insertError } = await supabase.from('users').insert({
-      id: uid,
-      email,
-      name: meta.name || '',
-      phone: meta.phone || '',
-      role: 'member',
-      team: inv.team_name || '',
-      status: 'approved',
-      permissions: {},
-      company_id: inv.company_id,
-      company_display_name: inv.company_display_name || '',
-      super_admin: false,
-      subscription_plan: 'company',
-      subscription_status: 'active',
-      subscription: 'company',
-      max_members: 1,
-      joined_at: now,
-      created_at: now,
-      updated_at: now,
-      agree_marketing: meta.agree_marketing || false,
-      created_from: 'web_signup',
+    // B5: 초대 확인·users INSERT·used_count +1 을 정의자 RPC 한 번(한 트랜잭션)으로 처리.
+    //     - 좌석(대표 관리자 max_members)·만료·인원 초과는 RPC 가 거부한다
+    //     - role 은 invitations.role (팀원 / 추가 관리자)
+    const { data: rpcData, error: rpcError } = await supabase.rpc('lf_accept_invite', {
+      p_code: inviteCode,
+      p_name: meta.name || '',
+      p_phone: meta.phone || '',
+      p_agree_marketing: meta.agree_marketing || false,
     });
-    if (insertError) throw insertError;
-
-    await supabase.rpc('increment_invitation_used_count', { invitation_id: inv.id });
-    return { ok: true, companyId: inv.company_id, team: inv.team_name };
+    if (rpcError) {
+      throw new Error(rpcError.message || '초대코드로 합류하지 못했어요. 관리자에게 새 코드를 요청해주세요.');
+    }
+    const res: any = rpcData && typeof rpcData === 'object' ? rpcData : null;
+    if (res && res.ok === false) {
+      throw new Error(res.message || '초대코드로 합류하지 못했어요. 관리자에게 새 코드를 요청해주세요.');
+    }
+    return { ok: true, companyId: res?.company_id, team: res?.team };
   }
 
   // ── 초대코드 없음 + 개인으로 시작 → 1인 워크스페이스 (회사·팀·초대 없음) ──

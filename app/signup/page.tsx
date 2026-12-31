@@ -9,6 +9,7 @@ import PageTitleLogo from '@/components/PageTitleLogo';
 interface InvitePreview {
   companyDisplayName: string;
   teamName: string;
+  role: 'member' | 'admin';
   remaining: number;
 }
 
@@ -49,33 +50,41 @@ function SignupContent() {
   useEffect(() => {
     if (!codeParam) { setCheckingInvite(false); return; }
     const check = async () => {
-      const { data, error: err } = await supabase
-        .from('invitations')
-        .select('*')
-        .eq('code', codeParam)
-        .eq('status', 'active');
+      // S1: invitations 테이블은 anon 조회 불가 — 최소 필드만 돌려주는 정의자 RPC 로 확인한다
+      const { data, error: err } = await supabase.rpc('lf_invite_preview', { p_code: codeParam });
+      const row: any = Array.isArray(data) ? data[0] : data;
 
-      if (err || !data || data.length === 0) {
+      if (err || !row) {
         setInviteError('유효하지 않거나 만료된 초대코드예요.');
         setCheckingInvite(false);
         return;
       }
-      const inv = data[0];
-      const expireAt = inv.expire_at ? new Date(inv.expire_at) : null;
-      if (expireAt && expireAt < new Date()) {
+      const state = String(row.state || '');
+      if (state === 'expired') {
         setInviteError('만료된 초대코드예요. 관리자에게 새 코드를 요청해주세요.');
         setCheckingInvite(false);
         return;
       }
-      if ((inv.used_count || 0) >= inv.max_members) {
+      if (state === 'full') {
         setInviteError('초대 가능 인원이 초과됐어요.');
         setCheckingInvite(false);
         return;
       }
+      if (state === 'seats_full') {
+        setInviteError('회사 최대 인원이 가득 차서 더 이상 합류할 수 없어요. 관리자에게 문의해주세요.');
+        setCheckingInvite(false);
+        return;
+      }
+      if (state !== 'ok') {
+        setInviteError('유효하지 않거나 만료된 초대코드예요.');
+        setCheckingInvite(false);
+        return;
+      }
       setInvitePreview({
-        companyDisplayName: inv.company_display_name || inv.company_id,
-        teamName: inv.team_name,
-        remaining: inv.max_members - (inv.used_count || 0),
+        companyDisplayName: row.company_display_name || '초대받은 회사',
+        teamName: row.team_name || '',
+        role: row.role === 'admin' ? 'admin' : 'member',
+        remaining: Number(row.remaining) || 0,
       });
       setCheckingInvite(false);
     };
@@ -210,6 +219,14 @@ function SignupContent() {
             <div className="lf-su-row">
               <span>팀명</span>
               <b className="lf-su-invite-team">{invitePreview.teamName}</b>
+            </div>
+            <div className="lf-su-row">
+              <span>역할</span>
+              <b>{invitePreview.role === 'admin' ? '추가 관리자' : '팀원'}</b>
+            </div>
+            <div className="lf-su-row">
+              <span>남은 초대 인원</span>
+              <b>{invitePreview.remaining}명</b>
             </div>
           </div>
         )}

@@ -46,6 +46,7 @@ interface InviteInfo {
   docId: string;
   code: string;
   status: string;
+  role: 'member' | 'admin';
   expireAt?: Date;
   usedCount: number;
   maxMembers: number;
@@ -83,6 +84,7 @@ export default function TeamPage() {
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteTeam, setInviteTeam]           = useState<TeamItem | null>(null);
   const [inviteMaxMembers, setInviteMaxMembers] = useState(5);
+  const [inviteRole, setInviteRole]           = useState<'member' | 'admin'>('member');
   const [inviteLoading, setInviteLoading]     = useState(false);
   const [selectedMember, setSelectedMember]   = useState<TeamMember | null>(null);
 
@@ -136,6 +138,19 @@ export default function TeamPage() {
       const isAdmin      = userData.role === 'admin';
       if (!isSuperAdmin && !isAdmin) { router.push('/'); return; }
 
+      // B3: 좌석 기준(max_members)은 본인 행이 아니라 회사 대표 관리자(created_at ASC) 기준으로 읽는다.
+      //     추가 관리자로 승격/초대된 행은 max_members=1 로 남아 있어 본인 행을 읽으면 "최대 1명"이 된다.
+      let repMaxMembers: number | null = null;
+      try {
+        const { data: subData } = await supabase.rpc('get_company_subscription', {
+          p_company_id: userData.company_id,
+        });
+        const subRow: any = Array.isArray(subData) ? subData[0] : subData;
+        if (subRow && typeof subRow.max_members === 'number' && subRow.max_members > 0) {
+          repMaxMembers = subRow.max_members;
+        }
+      } catch { /* 폴백: 본인 행 값 */ }
+
       setUserInfo({
         uid:                session.user.id,
         name:               userData.name                || '',
@@ -145,7 +160,7 @@ export default function TeamPage() {
         companyId:          userData.company_id          || '',
         companyDisplayName: userData.company_display_name || '',
         superAdmin:         isSuperAdmin,
-        maxMembers:         userData.max_members         || 1,
+        maxMembers:         repMaxMembers ?? (userData.max_members || 1),
         subscription:       userData.subscription        || { plan: 'trial', status: 'active' },
       });
       setLoading(false);
@@ -202,6 +217,7 @@ export default function TeamPage() {
             docId:      d.id,
             code:       d.code,
             status:     d.status,
+            role:       d.role === 'admin' ? 'admin' : 'member',
             expireAt,
             usedCount:  d.used_count  || 0,
             maxMembers: d.max_members || 0,
@@ -369,25 +385,40 @@ export default function TeamPage() {
   // ── 초대코드 발급 ──
   const handleIssueInvite = async () => {
     if (!inviteTeam || !userInfo) return;
+
+    // B2: 남은 좌석(대표 관리자 max_members - 현재 인원)을 넘는 초대는 발급 차단
+    const remainingSeats = Math.max(0, (userInfo.maxMembers || 0) - members.length);
+    if (remainingSeats <= 0) {
+      toast.error('남은 좌석이 없어 초대코드를 발급할 수 없어요. 구독의 최대 인원을 먼저 늘려주세요.');
+      return;
+    }
+    if (inviteMaxMembers > remainingSeats) {
+      toast.error(`남은 좌석(${remainingSeats}명)보다 많은 인원은 초대할 수 없어요.`);
+      return;
+    }
+
     setInviteLoading(true);
     try {
       const expireAt = new Date();
       expireAt.setDate(expireAt.getDate() + 7);
       const newCode = generateCode();
 
-      // 기존 초대코드 조회
-      const { data: existing } = await supabase
+      // 기존 초대코드 조회 (오래된 행부터 = 갱신 대상 고정)
+      const { data: existing, error: existError } = await supabase
         .from('invitations')
         .select('id')
         .eq('company_id', userInfo.companyId)
-        .eq('team_name', inviteTeam.name);
+        .eq('team_name', inviteTeam.name)
+        .order('created_at', { ascending: true });
+
+      if (existError) throw existError;
 
       let docId = '';
 
       if (existing && existing.length > 0) {
         // 기존 문서 재활성화
         docId = existing[0].id;
-        await supabase
+        const { error: updError } = await supabase
           .from('invitations')
           .update({
             code:                 newCode,
@@ -395,10 +426,12 @@ export default function TeamPage() {
             expire_at:            expireAt.toISOString(),
             max_members:          inviteMaxMembers,
             used_count:           0,
+            role:                 inviteRole,
             owner_name:           userInfo.name,
             company_display_name: userInfo.companyDisplayName,
           })
           .eq('id', docId);
+        if (updError) throw updError;
       } else {
         // 신규 생성
         const { data: newInv, error } = await supabase
@@ -412,6 +445,7 @@ export default function TeamPage() {
             status:               'active',
             max_members:          inviteMaxMembers,
             used_count:           0,
+            role:                 inviteRole,
             created_at:           new Date().toISOString(),
             expire_at:            expireAt.toISOString(),
           })
@@ -429,6 +463,7 @@ export default function TeamPage() {
           docId,
           code:       newCode,
           status:     'active',
+          role:       inviteRole,
           expireAt,
           usedCount:  0,
           maxMembers: inviteMaxMembers,
@@ -575,12 +610,20 @@ export default function TeamPage() {
   const unassignedMembers = members.filter(m => !m.team);
   const activeInvCount    = Object.keys(invitations).length;
   const remainingMembers  = Math.max(0, maxMembers - members.length);
+  // B2: 초대할 인원 선택지 = 남은 좌석 이하만 + 남은 좌석(최대) 자체를 선택지에 포함
+  const seatOptions       = (() => {
+    const base = [3, 5, 10, 15, 20, 30, 50, 100].filter(n => n < remainingMembers);
+    if (remainingMembers > 0 && !base.includes(remainingMembers)) base.push(remainingMembers);
+    return base.sort((a, b) => a - b);
+  })();
   const origin            = typeof window !== 'undefined' ? window.location.origin : '';
   const logout = () => { supabase.auth.signOut().then(() => router.push('/login')); };
   const openCreateModal = () => { setNewTeamName(''); setCreateError(''); setShowCreateModal(true); };
   const openInviteModal = (team: TeamItem) => {
     const currentMax = invitations[team.name]?.maxMembers || 5;
-    setInviteMaxMembers(currentMax);
+    // 남은 좌석을 넘는 값은 열 때부터 남은 좌석으로 맞춘다
+    setInviteMaxMembers(remainingMembers > 0 ? Math.max(1, Math.min(currentMax, remainingMembers)) : 1);
+    setInviteRole(invitations[team.name]?.role === 'admin' ? 'admin' : 'member');
     setInviteTeam(team);
     setShowInviteModal(true);
   };
@@ -761,7 +804,7 @@ export default function TeamPage() {
                           </div>
                         );
                       }
-                      const joinUrl = `${origin}/join?code=${inv.code}`;
+                      const joinUrl = `${origin}/signup?code=${inv.code}`;
                       return (
                         <div className="lf-p12-invbox">
                           <div className="lf-p12-inv-top">
@@ -769,7 +812,7 @@ export default function TeamPage() {
                               <div className="lf-p12-inv-label">활성 초대코드</div>
                               <div className="lf-p12-inv-code">{inv.code}</div>
                               <div className="lf-p12-inv-meta">
-                                <AdminIcon name="users" size={13} /> {inv.usedCount}/{inv.maxMembers}명 · 만료: {formatDate(inv.expireAt)}
+                                <AdminIcon name="users" size={13} /> {inv.usedCount}/{inv.maxMembers}명 · 역할: {inv.role === 'admin' ? '추가 관리자' : '팀원'} · 만료: {formatDate(inv.expireAt)}
                               </div>
                             </div>
                             <div className="lf-p12-inv-acts">
@@ -813,6 +856,9 @@ export default function TeamPage() {
                                 복사
                               </button>
                             </div>
+                            <p className="lf-p12-fhint">
+                              초대 링크는 하나예요 — 신규 가입자는 바로 가입하고, 이미 계정이 있는 사람은 로그인 후 합류 확인 화면으로 이어집니다.
+                            </p>
                           </div>
                         </div>
                       );
@@ -935,9 +981,35 @@ export default function TeamPage() {
                 </div>
               </div>
               <div className="lf-p12-fld">
+                <span className="lf-p12-flabel">역할</span>
+                <div className="lf-p12-optgrid c2" role="group" aria-label="초대 역할 선택">
+                  <button
+                    type="button"
+                    className="lf-p12-opt"
+                    aria-pressed={inviteRole === 'member'}
+                    onClick={() => setInviteRole('member')}
+                  >
+                    팀원
+                  </button>
+                  <button
+                    type="button"
+                    className="lf-p12-opt"
+                    aria-pressed={inviteRole === 'admin'}
+                    onClick={() => setInviteRole('admin')}
+                  >
+                    추가 관리자
+                  </button>
+                </div>
+                <p className="lf-p12-fhint">
+                  {inviteRole === 'admin'
+                    ? '추가 관리자는 팀·직원 관리와 초대코드 발급을 함께 할 수 있어요. 회사 구독·좌석 기준은 대표 관리자 그대로예요.'
+                    : '팀원은 배정된 팀의 현장·점검·고장 업무를 해요.'}
+                </p>
+              </div>
+              <div className="lf-p12-fld">
                 <span className="lf-p12-flabel">초대할 인원</span>
                 <div className="lf-p12-optgrid c4">
-                  {[3, 5, 10, 15, 20, 30, 50].map(n => (
+                  {seatOptions.map(n => (
                     <button
                       key={n}
                       type="button"
@@ -949,14 +1021,22 @@ export default function TeamPage() {
                     </button>
                   ))}
                 </div>
+                <p className="lf-p12-fhint">
+                  남은 좌석 <b>{remainingMembers}명</b>까지 초대할 수 있어요. (현재 {members.length}명 / 최대 {maxMembers}명)
+                </p>
               </div>
+              {remainingMembers === 0 && (
+                <div className="lf-p12-banner is-dng" role="alert">
+                  <span className="lf-p12-banner-b">남은 좌석이 없어 새 초대코드를 발급할 수 없어요. 구독의 최대 인원을 먼저 늘려주세요.</span>
+                </div>
+              )}
               <div className="lf-p12-banner is-warn">
                 <span className="lf-p12-banner-b">초대코드는 <b>7일간</b> 유효해요. 기존 코드가 있으면 갱신돼요.</span>
               </div>
             </div>
             <div className="lf-p12-mdl-f">
               <button type="button" className="lf-p12-b is-sec" onClick={closeInviteModal}>취소</button>
-              <button type="button" className="lf-p12-b is-pri" onClick={handleIssueInvite} disabled={inviteLoading}>
+              <button type="button" className="lf-p12-b is-pri" onClick={handleIssueInvite} disabled={inviteLoading || remainingMembers === 0}>
                 <AdminIcon name="link" size={16} />
                 <span>{inviteLoading ? '발급 중...' : '발급하기'}</span>
               </button>
