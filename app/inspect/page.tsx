@@ -51,6 +51,13 @@ const ymdDash = (v: any): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// KST(Asia/Seoul = UTC+9) 기준 'YYYY-MM-DD' — UTC 자정 오차로 같은 날 두 번 조회되지 않게
+const kstYmd = (v: any): string => {
+  const t = typeof v === 'number' ? v : Date.parse(String(v ?? ''));
+  if (!Number.isFinite(t)) return '';
+  return new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+};
+
 // /api/inspect 응답 검증 — HTTP 오류(JSON error), 200 JSON 오류, 공공데이터 XML 오류코드를 걸러냄
 const readApiError = (res: Response, text: string): string => {
   const trimmed = String(text || '').trim();
@@ -258,6 +265,13 @@ function InspectPageInner() {
       };
     return null;
   }
+
+  // 스마트 캐시 — 기한이 지난 호기인지 (기존 getDdayInfo 기준 diffDays < 0)
+  //   기한 미도래(diffDays >= 0) · 운행중 아님 · 기한 정보 없음은 false → 자동 조회 대상 아님
+  const isOverdueElev = (elev: any): boolean => {
+    const d: any = getDdayInfo(elev);
+    return typeof d?.diffDays === 'number' && d.diffDays < 0;
+  };
 
   const GENERIC_FAIL_DESC = '안전검사기준에 적합하지 않음';
   const formatFailText = (f: any) => {
@@ -988,8 +1002,10 @@ function InspectPageInner() {
   };
 
   // ── 현장 전체 지적사항 불러오기 (화면 표시용, 인쇄는 별도) ──
-  //   forceRefresh=false (현장 진입): DB 저장본을 표시하고, DB에 행이 전혀 없는(missing) 호기만 공단 API 1회 조회
-  //     → 이미 기록이 있는 호기는 DB 저장본 유지 (정보센터 일일 API 한도 보호 — 2026-12-31 10:19 스티어링)
+  //   forceRefresh=false (현장 진입) — 3줄 스마트 캐시 (정보센터 일일 API 한도 보호):
+  //     ① 기록이 없는 새 호기(missing) → 최초 1회 자동 조회
+  //     ② 검사기한이 남은 호기(getDdayInfo diffDays >= 0 · 운행중 아님 · 기한 정보 없음) → 자동 조회 0회 (DB 저장본 그대로)
+  //     ③ 검사기한이 지난 호기(diffDays < 0) → updated_at 이 오늘(KST YYYY-MM-DD) 이전일 때만 하루 1회 자동 조회
   //   forceRefresh=true (현장 화면 수동 '새로고침'): 승강기 번호가 있는 호기를 공단 API로 재조회해 갱신.
   //     단, updated_at 이 최근 1시간 이내인 호기는 건너뛰고, 429·한도 초과면 즉시 중단한다.
   const loadSiteReport = async (site: any = selectedSite, elevs: any[] = elevators, forceRefresh = false) => {
@@ -1081,22 +1097,49 @@ function InspectPageInner() {
           toast.info('최신 검사이력을 확인했지만 갱신된 호기가 없어요.');
         }
       } else {
-        // 현장 진입: DB에 행이 전혀 없는 호기만 최초 1회 조회 (이미 기록이 있는 호기는 DB 저장본 유지)
+        // 현장 진입 — 3줄 스마트 캐시:
+        //   ① 기록이 없는 새 호기(missing) → 최초 1회 자동 조회
+        //   ② 검사기한이 남은 호기 → 자동 조회 0회 (DB 저장본 그대로)
+        //   ③ 검사기한이 지난 호기 → updated_at 이 오늘(KST) 이전일 때만 하루 1회 자동 조회
         const have = new Set(data.map((r: any) => r.elevator_id));
         const missing = elevs.filter((e: any) => !have.has(e.id) && e.elevatorNo);
+        const lastUpdated: Record<string, number> = {};
+        data.forEach((r: any) => {
+          const t = r.updated_at ? Date.parse(r.updated_at) : NaN;
+          if (!isNaN(t) && t > (lastUpdated[r.elevator_id] || 0)) lastUpdated[r.elevator_id] = t;
+        });
+        const todayKst = kstYmd(Date.now());
+        const overdueTargets = elevs.filter(
+          (e: any) => have.has(e.id) && e.elevatorNo && isOverdueElev(e) && kstYmd(lastUpdated[e.id]) !== todayKst
+        );
+        let refreshed = 0;
         if (missing.length > 0) {
           for (let i = 0; i < missing.length; i++) {
             if (reqId !== reportReqIdRef.current) return;
-            setReportProgress(`검사이력 확인 중 ${i + 1}/${missing.length}`);
-            await fetchAndSaveForReport(missing[i], site);
+            setReportProgress(`검사이력 확인 중 (${i + 1}/${missing.length})`);
+            const result = await fetchAndSaveForReport(missing[i], site);
             if (reqId !== reportReqIdRef.current) return;
+            if (result) refreshed += 1;
             if (reportRateLimitedRef.current) break;   // 429·한도 초과 → 즉시 중단
           }
+        }
+        if (!reportRateLimitedRef.current) {
+          for (let i = 0; i < overdueTargets.length; i++) {
+            if (reqId !== reportReqIdRef.current) return;
+            setReportProgress(`기한 초과 호기 확인 중 (${i + 1}/${overdueTargets.length})`);
+            const result = await fetchAndSaveForReport(overdueTargets[i], site);
+            if (reqId !== reportReqIdRef.current) return;
+            if (result) refreshed += 1;
+            if (reportRateLimitedRef.current) break;   // 429·한도 초과 → 즉시 중단
+          }
+        }
+        if (missing.length > 0 || overdueTargets.length > 0) {
           data = await query();
           if (reqId !== reportReqIdRef.current) return;
         }
         applyRows(data, true);
         if (reportRateLimitedRef.current) toast.error(INSPECT_QUOTA_NOTICE);
+        else if (refreshed > 0) toast.info(`검사이력 ${refreshed}대를 새로 갱신했어요`);
       }
     } catch (e) {
       console.error(e);
