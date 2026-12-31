@@ -8,6 +8,8 @@ import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
 import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon from '@/components/ui/AdminIcon';
+import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
+import { isSubscriptionExpired, daysUntil } from '@/lib/subscription';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
@@ -56,6 +58,7 @@ export default function AdminCompaniesPage() {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
+  const reasonDlg = useAdminReason();
   const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [apiUsage, setApiUsage] = useState<Record<string, ApiUsage>>({});
@@ -136,11 +139,11 @@ export default function AdminCompaniesPage() {
     if (!admin) return { badge: '관리자 없음', tone: 'neutral', daysLeft: null, daysToDelete: null };
     const plan = admin.subscription_plan || 'trial';
     const status = admin.subscription_status || 'active';
-    const endDate = admin.subscription_end_date ? new Date(admin.subscription_end_date) : null;
+    // 만료 기준은 lib/subscription 하나로 통일 — KST 그날 23:59:59 까지 유효
+    const isExpired = isSubscriptionExpired(admin.subscription_end_date);
+    const daysLeft = daysUntil(admin.subscription_end_date);
     const deletionAt = admin.data_deletion_at ? new Date(admin.data_deletion_at) : null;
     const now = new Date();
-    const isExpired = endDate ? endDate < now : false;
-    const daysLeft = endDate ? Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null;
     const daysToDelete = deletionAt ? Math.ceil((deletionAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null;
 
     if (status === 'cancelled') return { badge: '정지됨', tone: 'danger', daysLeft, daysToDelete };
@@ -149,39 +152,58 @@ export default function AdminCompaniesPage() {
     return { badge: '체험/구독 종료', tone: 'warn', daysLeft, daysToDelete };
   };
 
+  // ── P1-1: 모든 회사 관리 조작은 사유 필수 래퍼 RPC(lf_admin_*) 로만 실행한다 ──
   const handleActivate = async (admin: UserDoc) => {
     if (!(await confirm({
       title: '결제완료(1년) 상태로 변경할까요?',
       body: `"${admin.company_display_name}" 회사를 결제완료(1년) 상태로 변경할까요?`,
       confirmLabel: '변경',
     }))) return;
+    const reason = await reasonDlg.ask({
+      title: '결제완료(1년) 상태로 변경할까요?',
+      targetLabel: `"${admin.company_display_name}" 회사 · 관리자 ${admin.name}`,
+      description: '관리자 계정의 구독을 Company 플랜 · 1년으로 바꿔요.',
+      confirmLabel: '변경',
+      requireReason: true,
+    });
+    if (reason == null) return;
     setBusyId(admin.id);
     const oneYearLater = new Date();
     oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
-    const { error } = await supabase.rpc('update_company_subscription', {
+    const { error } = await supabase.rpc('lf_admin_update_company_subscription', {
       p_admin_id: admin.id,
       p_plan: 'company',
       p_status: 'active',
       p_end_date: oneYearLater.toISOString(),
       p_max_members: admin.max_members || 5,
+      p_reason: reason,
     });
-    if (error) toast.error('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + adminRpcError(error));
     await loadUsers();
     setBusyId(null);
   };
 
   const handleExtendTrial = async (admin: UserDoc, days: number) => {
+    const reason = await reasonDlg.ask({
+      title: `체험 기간을 ${days}일 연장할까요?`,
+      targetLabel: `"${admin.company_display_name}" 회사 · 관리자 ${admin.name}`,
+      description: '관리자 계정의 체험 구독 만료일을 늘려요.',
+      confirmLabel: `+${days}일`,
+      requireReason: true,
+    });
+    if (reason == null) return;
     setBusyId(admin.id);
     const base = admin.subscription_end_date ? new Date(admin.subscription_end_date) : new Date();
     const newEnd = new Date(Math.max(base.getTime(), Date.now()) + days * 24 * 60 * 60 * 1000);
-    const { error } = await supabase.rpc('update_company_subscription', {
+    const { error } = await supabase.rpc('lf_admin_update_company_subscription', {
       p_admin_id: admin.id,
       p_plan: 'trial',
       p_status: 'active',
       p_end_date: newEnd.toISOString(),
       p_max_members: admin.max_members || 5,
+      p_reason: reason,
     });
-    if (error) toast.error('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + adminRpcError(error));
     await loadUsers();
     setBusyId(null);
   };
@@ -194,15 +216,25 @@ export default function AdminCompaniesPage() {
       confirmLabel: willSuspend ? '정지' : '해제',
       danger: willSuspend,
     }))) return;
+    const reason = await reasonDlg.ask({
+      title: willSuspend ? '회사를 정지할까요?' : '회사 정지를 해제할까요?',
+      targetLabel: `"${admin.company_display_name}" 회사 · 관리자 ${admin.name}`,
+      description: willSuspend ? '구독 상태를 취소로 바꿔 회사 화면을 정지해요.' : '취소된 구독을 다시 활성 상태로 되돌려요.',
+      confirmLabel: willSuspend ? '정지' : '해제',
+      danger: willSuspend,
+      requireReason: true,
+    });
+    if (reason == null) return;
     setBusyId(admin.id);
-    const { error } = await supabase.rpc('update_company_subscription', {
+    const { error } = await supabase.rpc('lf_admin_update_company_subscription', {
       p_admin_id: admin.id,
       p_plan: admin.subscription_plan || 'trial',
       p_status: willSuspend ? 'cancelled' : 'active',
       p_end_date: admin.subscription_end_date || null,
       p_max_members: admin.max_members || 5,
+      p_reason: reason,
     });
-    if (error) toast.error('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + adminRpcError(error));
     await loadUsers();
     setBusyId(null);
   };
@@ -214,20 +246,38 @@ export default function AdminCompaniesPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
+    const reason = await reasonDlg.ask({
+      title: `${days}일 후 삭제 예정으로 지정할까요?`,
+      targetLabel: `"${admin.company_display_name}" 회사 · 관리자 ${admin.name}`,
+      description: `${days}일 뒤 회사 데이터가 삭제될 예정으로 표시해요.`,
+      confirmLabel: '삭제 예약',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
     setBusyId(admin.id);
-    const { error } = await supabase.rpc('schedule_company_deletion', {
+    const { error } = await supabase.rpc('lf_admin_schedule_company_deletion', {
       p_admin_id: admin.id,
       p_days: days,
+      p_reason: reason,
     });
-    if (error) toast.error('처리 실패: ' + error.message);
+    if (error) toast.error('처리 실패: ' + adminRpcError(error));
     await loadUsers();
     setBusyId(null);
   };
 
   const handleCancelDeletion = async (admin: UserDoc) => {
+    const reason = await reasonDlg.ask({
+      title: '삭제 예약을 취소할까요?',
+      targetLabel: `"${admin.company_display_name}" 회사 · 관리자 ${admin.name}`,
+      description: '삭제 예정일을 지우고 회사를 계속 사용할 수 있게 되돌려요.',
+      confirmLabel: '예약 취소',
+      requireReason: true,
+    });
+    if (reason == null) return;
     setBusyId(admin.id);
-    const { error } = await supabase.rpc('cancel_company_deletion', { p_admin_id: admin.id });
-    if (error) toast.error('처리 실패: ' + error.message);
+    const { error } = await supabase.rpc('lf_admin_cancel_company_deletion', { p_admin_id: admin.id, p_reason: reason });
+    if (error) toast.error('처리 실패: ' + adminRpcError(error));
     await loadUsers();
     setBusyId(null);
   };
@@ -238,13 +288,24 @@ export default function AdminCompaniesPage() {
       toast.info('회사명을 정확히 입력해주세요.');
       return;
     }
+    const reason = await reasonDlg.ask({
+      title: `${deleteTarget.company_name} 회사를 완전히 삭제할까요?`,
+      targetLabel: `"${deleteTarget.company_name}" · 팀원 ${deleteTarget.members.length}명`,
+      description: '팀원·현장·승강기 캐시·초대코드가 영구 삭제돼요. 이 작업은 되돌릴 수 없어요.',
+      confirmLabel: '영구 삭제',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
     setDeleteLoading(true);
-    const { error } = await supabase.rpc('delete_company_permanently', {
+    const { error } = await supabase.rpc('lf_admin_delete_company_permanently', {
       p_company_id: deleteTarget.company_id,
+      p_confirm_name: deleteConfirmText,
+      p_reason: reason,
     });
     setDeleteLoading(false);
     if (error) {
-      toast.error('삭제 실패: ' + error.message);
+      toast.error('삭제 실패: ' + adminRpcError(error));
       return;
     }
     setDeleteTarget(null);
@@ -262,6 +323,7 @@ export default function AdminCompaniesPage() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (document.querySelector('.lf-fb-ov')) return;
+      if (document.querySelector('[data-lf-reason]')) return;
       closeDeleteModal();
     };
     window.addEventListener('keydown', onKey);
@@ -518,6 +580,9 @@ export default function AdminCompaniesPage() {
           </div>
         </div>
       )}
+
+      {/* ── 사유 입력 다이얼로그 (P1-1) ── */}
+      {reasonDlg.node}
     </div>
 
     {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}

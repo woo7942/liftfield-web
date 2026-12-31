@@ -8,6 +8,9 @@ import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
 import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon, { type AdminIconName, BrandRing, ADMIN_TAG_TONE } from '@/components/ui/AdminIcon';
+import AdminAuditLogTab from '@/components/admin/AdminAuditLogTab';
+import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
+import { createdFromKind, isSubscriptionExpired, daysUntil, endOfKstDayIso, maxMemberOptions, nextMaxMembers } from '@/lib/subscription';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
@@ -82,10 +85,11 @@ export default function AdminPage() {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
+  const reasonDlg = useAdminReason();
   const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [qnaList, setQnaList] = useState<QnaDoc[]>([]);
-  const [activeTab, setActiveTab] = useState<'users' | 'subscription' | 'companies' | 'stats' | 'accounts' | 'qna' | 'health' | 'activity' | 'notice'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'subscription' | 'companies' | 'stats' | 'accounts' | 'qna' | 'health' | 'activity' | 'notice' | 'audit'>('users');
   const [searchText, setSearchText] = useState('');
   const [planFilter, setPlanFilter] = useState('전체');
 
@@ -174,14 +178,19 @@ export default function AdminPage() {
   );
 
   // ── 통계 ──
+  //  · 플랜·가입경로 집계는 SuperAdmin 계정을 제외한다(SuperAdmin 은 별도 KPI) → 합이 전체와 일치
+  //  · 만료 기준은 isSubscriptionExpired(KST 그날 23:59:59 까지 유효) 하나로 통일
+  //  · 가입경로는 createdFromKind('web_signup' 포함) 로 셈 → 앱%+웹%=100%
+  const realUsers = users.filter(u => !u.super_admin);
+  const expiredOf = (u: UserDoc) => isSubscriptionExpired(u.subscription_end_date);
   const stats = {
-    total:       users.length,
-    trial:       users.filter(u => u.subscription_plan === 'trial').length,
-    pro:         users.filter(u => u.subscription_plan === 'pro').length,
-    company:     users.filter(u => u.subscription_plan === 'company').length,
-    expired:     users.filter(u => u.subscription_plan === 'expired').length,
-    fromWeb:     users.filter(u => u.created_from === 'web').length,
-    fromApp:     users.filter(u => u.created_from === 'app' || !u.created_from).length,
+    total:       realUsers.length,
+    trial:       realUsers.filter(u => u.subscription_plan === 'trial').length,
+    pro:         realUsers.filter(u => u.subscription_plan === 'pro').length,
+    company:     realUsers.filter(u => u.subscription_plan === 'company').length,
+    expired:     realUsers.filter(expiredOf).length,
+    fromWeb:     realUsers.filter(u => createdFromKind(u.created_from) === 'web').length,
+    fromApp:     realUsers.filter(u => createdFromKind(u.created_from) === 'app').length,
     superAdmins: users.filter(u => u.super_admin).length,
   };
 
@@ -194,26 +203,34 @@ export default function AdminPage() {
     setEditMaxMembers(u.max_members || 5);
   };
 
-  // ── 구독 저장 ──
+  // ── 구독 저장 (P1-1: 사유 필수 래퍼 RPC) ──
   const saveSubscription = async () => {
     if (!editUser) return;
+    const reason = await reasonDlg.ask({
+      title: '구독을 수정할까요?',
+      targetLabel: `${editUser.name} (${editUser.email})`,
+      description: '플랜·구독 상태·만료일·최대 인원을 바꿔요. 만료일은 그 날 23:59(KST)까지 유효해요.',
+      confirmLabel: '저장',
+      requireReason: true,
+    });
+    if (reason == null) return;
     setEditLoading(true);
     try {
-      const { error } = await supabase
-        .from('users')
-        .update({
-          subscription_plan:     editPlan,
-          subscription_status:   editStatus,
-          subscription_end_date: editEndDate ? new Date(editEndDate).toISOString() : null,
-          max_members:           editPlan === 'company' ? editMaxMembers : 1,
-        })
-        .eq('id', editUser.id);
+      const { error } = await supabase.rpc('lf_admin_update_subscription', {
+        p_user_id: editUser.id,
+        p_plan: editPlan,
+        p_status: editStatus,
+        p_end_date: endOfKstDayIso(editEndDate),
+        p_max_members: nextMaxMembers(editPlan, editMaxMembers, editUser.max_members),
+        p_reason: reason,
+      });
 
       if (error) throw error;
       await loadData();
       setEditUser(null);
-    } catch (e) {
-      toast.error('저장 실패: ' + e);
+      toast.success('구독을 저장했어요.');
+    } catch (e: unknown) {
+      toast.error('저장 실패: ' + adminRpcError(e));
     } finally {
       setEditLoading(false);
     }
@@ -228,11 +245,20 @@ export default function AdminPage() {
       danger: true,
     });
     if (!ok) return;
+    const reason = await reasonDlg.ask({
+      title: '계정을 삭제할까요?',
+      targetLabel: `${u.name} (${u.email})`,
+      description: '로그인 계정까지 완전히 지워지며 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
     setManageLoading(true);
     try {
       // 브라우저에서 users.delete() 는 RLS 때문에 0건 삭제(에러 없음)로 끝나고,
-      // 로그인 계정(auth.users)은 아예 못 지움 → 서버 함수로 처리
-      const { error } = await supabase.rpc('admin_delete_user', { p_uid: u.id });
+      // 로그인 계정(auth.users)은 아예 못 지움 → 서버 함수로 처리(P1-1 사유 필수 래퍼)
+      const { error } = await supabase.rpc('lf_admin_delete_user', { p_uid: u.id, p_reason: reason });
       if (error) throw new Error(error.message);
       setUsers(prev => prev.filter(x => x.id !== u.id));
       await loadData();
@@ -240,9 +266,9 @@ export default function AdminPage() {
       toast.success(`"${u.name}" 계정을 탈퇴 처리했어요.`);
     } catch (e: any) {
       const msg = String(e?.message || e);
-      toast.error(msg.includes('admin_delete_user')
-        ? '삭제 실패: 서버 함수가 아직 없어요.\nSupabase SQL Editor에서 supabase/admin_account_cleanup.sql 을 먼저 실행해주세요.'
-        : '삭제 실패: ' + msg);
+      toast.error('삭제 실패: ' + (msg.includes('admin_delete_user')
+        ? '서버 함수가 아직 없어요.\nSupabase SQL Editor에서 supabase/admin_account_cleanup.sql 을 먼저 실행해주세요.'
+        : adminRpcError(e)));
     } finally {
       setManageLoading(false);
     }
@@ -272,8 +298,17 @@ export default function AdminPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
-    const { error } = await supabase.rpc('admin_delete_user', { p_uid: o.id });
-    if (error) { toast.error('삭제 실패: ' + error.message); return; }
+    const reason = await reasonDlg.ask({
+      title: '가입 계정을 삭제할까요?',
+      targetLabel: o.email || o.id,
+      description: '목록에 없는 로그인 계정을 삭제해요. 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_admin_delete_user', { p_uid: o.id, p_reason: reason });
+    if (error) { toast.error('삭제 실패: ' + adminRpcError(error)); return; }
     setOrphans(prev => (prev || []).filter(x => x.id !== o.id));
   };
 
@@ -285,15 +320,24 @@ export default function AdminPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
+    const reason = await reasonDlg.ask({
+      title: '목록에 없는 가입 계정을 모두 삭제할까요?',
+      targetLabel: `${orphans.length}개 계정 일괄 정리`,
+      description: '목록에 보이는 계정은 그대로 유지돼요. 되돌릴 수 없어요.',
+      confirmLabel: '전부 정리',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
     setOrphanLoading(true);
-    const { data, error } = await supabase.rpc('admin_purge_orphan_auth_users');
+    const { data, error } = await supabase.rpc('lf_admin_purge_orphan_auth_users', { p_reason: reason });
     setOrphanLoading(false);
-    if (error) { toast.error('정리 실패: ' + error.message); return; }
+    if (error) { toast.error('정리 실패: ' + adminRpcError(error)); return; }
     toast.success(`${data ?? 0}개 계정을 정리했어요.`);
     await loadOrphans();
   };
 
-  // ── SuperAdmin 토글 ──
+  // ── SuperAdmin 토글 (P1-1 래퍼 RPC) ──
   const handleToggleSuperAdmin = async (u: UserDoc) => {
     if (!(await confirm({
       title: `SuperAdmin 권한을 ${u.super_admin ? '해제' : '부여'}할까요?`,
@@ -301,14 +345,25 @@ export default function AdminPage() {
       confirmLabel: u.super_admin ? '해제' : '부여',
       danger: !!u.super_admin,
     }))) return;
-    const { error } = await supabase
-      .from('users')
-      .update({ super_admin: !u.super_admin })
-      .eq('id', u.id);
-    if (!error) await loadData();
+    const reason = await reasonDlg.ask({
+      title: `SuperAdmin 권한을 ${u.super_admin ? '해제' : '부여'}할까요?`,
+      targetLabel: `${u.name} (${u.email})`,
+      description: 'SuperAdmin 은 모든 회사의 데이터와 운영자 콘솔을 볼 수 있어요.',
+      confirmLabel: u.super_admin ? '해제' : '부여',
+      danger: !!u.super_admin,
+      requireReason: true,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_admin_set_super_admin', {
+      p_user_id: u.id,
+      p_grant: !u.super_admin,
+      p_reason: reason,
+    });
+    if (error) { toast.error('변경 실패: ' + adminRpcError(error)); return; }
+    await loadData();
   };
 
-  // ── 계정 정지/복구 ──
+  // ── 계정 정지/복구 (P1-1 래퍼 RPC) ──
   const handleToggleStatus = async (u: UserDoc) => {
     const newStatus = u.status === 'approved' ? 'suspended' : 'approved';
     if (!(await confirm({
@@ -317,14 +372,25 @@ export default function AdminPage() {
       confirmLabel: newStatus === 'suspended' ? '정지' : '복구',
       danger: newStatus === 'suspended',
     }))) return;
-    const { error } = await supabase
-      .from('users')
-      .update({ status: newStatus })
-      .eq('id', u.id);
-    if (!error) await loadData();
+    const reason = await reasonDlg.ask({
+      title: `계정을 ${newStatus === 'suspended' ? '정지' : '복구'}할까요?`,
+      targetLabel: `${u.name} (${u.email})`,
+      description: newStatus === 'suspended' ? '정지된 계정은 로그인할 수 없어요.' : '정지된 계정을 다시 사용할 수 있게 복구해요.',
+      confirmLabel: newStatus === 'suspended' ? '정지' : '복구',
+      danger: newStatus === 'suspended',
+      requireReason: true,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_admin_set_user_status', {
+      p_user_id: u.id,
+      p_status: newStatus,
+      p_reason: reason,
+    });
+    if (error) { toast.error('변경 실패: ' + adminRpcError(error)); return; }
+    await loadData();
   };
 
-  // ── Q&A 삭제 ──
+  // ── Q&A 삭제 (P1-1 래퍼 RPC) ──
   const handleDeleteQna = async (id: string) => {
     if (!(await confirm({
       title: '질문을 삭제할까요?',
@@ -332,8 +398,18 @@ export default function AdminPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
-    const { error } = await supabase.from('qna').delete().eq('id', id);
-    if (!error) setQnaList(prev => prev.filter(q => q.id !== id));
+    const reason = await reasonDlg.ask({
+      title: '질문을 삭제할까요?',
+      targetLabel: `Q&A ${id.slice(0, 8)}…`,
+      description: '질문을 삭제하면 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_admin_delete_qna', { p_qna_id: id, p_reason: reason });
+    if (error) { toast.error('삭제 실패: ' + adminRpcError(error)); return; }
+    setQnaList(prev => prev.filter(q => q.id !== id));
   };
 
   // ── 시스템 점검 (데이터 상태) ──
@@ -375,9 +451,13 @@ export default function AdminPage() {
         countOf('push_subscriptions'),
         countOf('fault_reports', (q) => q.neq('status', '완료')),
       ]);
-      const now = Date.now();
-      const expSoon = users.filter((u) => u.subscription_end_date && new Date(u.subscription_end_date).getTime() - now < 14 * 864e5 && new Date(u.subscription_end_date).getTime() > now).length;
-      const expired = users.filter((u) => u.subscription_end_date && new Date(u.subscription_end_date).getTime() < now && u.subscription_plan !== 'expired').length;
+      const now = new Date();
+      // 만료 기준은 lib/subscription 하나로 통일 (KST 그날 23:59:59 까지 유효)
+      const expSoon = users.filter((u) => {
+        const d = daysUntil(u.subscription_end_date, now);
+        return d !== null && d > 0 && d <= 14;
+      }).length;
+      const expired = users.filter((u) => isSubscriptionExpired(u.subscription_end_date, now) && u.subscription_plan !== 'expired').length;
 
       setHealth([
         { label: '전체 현장 / 승강기', value: `${sites.length.toLocaleString()} / ${elevs.length.toLocaleString()}`, level: 'ok', hint: '모든 회사 합계' },
@@ -438,23 +518,43 @@ export default function AdminPage() {
   };
   const saveNotice = async () => {
     if (!nForm.title.trim()) { toast.info('제목을 입력하세요'); return; }
+    const reason = await reasonDlg.ask({
+      title: '공지를 등록할까요?',
+      targetLabel: nForm.title.trim(),
+      description: '모든 회사 또는 지정 회사 화면 위쪽에 띠로 표시돼요.',
+      confirmLabel: '공지 등록',
+      requireReason: false,
+    });
+    if (reason == null) return;
     setNSaving(true);
     try {
-      const { error } = await supabase.from('announcements').insert({
-        title: nForm.title.trim(), body: nForm.body.trim() || null, level: nForm.level,
-        target_company_id: nForm.target || null,
-        starts_at: nForm.starts_at ? new Date(nForm.starts_at).toISOString() : new Date().toISOString(),
-        ends_at: nForm.ends_at ? new Date(nForm.ends_at).toISOString() : null,
-        active: true,
+      const { error } = await supabase.rpc('lf_admin_notice_save', {
+        p_id: null,
+        p_title: nForm.title.trim(),
+        p_body: nForm.body.trim() || null,
+        p_level: nForm.level,
+        p_target_company_id: nForm.target || null,
+        p_starts_at: nForm.starts_at ? new Date(nForm.starts_at).toISOString() : new Date().toISOString(),
+        p_ends_at: nForm.ends_at ? new Date(nForm.ends_at).toISOString() : null,
+        p_reason: reason || null,
       });
       if (error) throw error;
       setNForm({ title: '', body: '', level: 'info', target: '', starts_at: '', ends_at: '' });
       await loadNotices();
-    } catch (e: any) { toast.error('저장 실패: ' + e.message); } finally { setNSaving(false); }
+    } catch (e: any) { toast.error('저장 실패: ' + adminRpcError(e)); } finally { setNSaving(false); }
   };
   const toggleNotice = async (n: any) => {
-    const { error } = await supabase.from('announcements').update({ active: !n.active }).eq('id', n.id);
-    if (!error) loadNotices();
+    const reason = await reasonDlg.ask({
+      title: n.active ? '공지를 숨김 처리할까요?' : '공지를 다시 표시할까요?',
+      targetLabel: n.title,
+      description: '공지 띠의 표시 여부를 바꿔요.',
+      confirmLabel: n.active ? '숨김' : '표시',
+      requireReason: false,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_admin_notice_toggle', { p_id: n.id, p_active: !n.active, p_reason: reason || null });
+    if (error) { toast.error('변경 실패: ' + adminRpcError(error)); return; }
+    loadNotices();
   };
   const deleteNotice = async (n: any) => {
     if (!(await confirm({
@@ -463,47 +563,66 @@ export default function AdminPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
-    const { error } = await supabase.from('announcements').delete().eq('id', n.id);
-    if (!error) loadNotices();
+    const reason = await reasonDlg.ask({
+      title: '공지를 삭제할까요?',
+      targetLabel: n.title,
+      description: '삭제한 공지는 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_admin_notice_delete', { p_id: n.id, p_reason: reason });
+    if (error) { toast.error('삭제 실패: ' + adminRpcError(error)); return; }
+    loadNotices();
   };
 
-  // ── 회사로 보기: 내 계정의 company_id를 잠시 바꿔서 그 회사 관리자 화면을 열기 ──
+  // ── 회사로 보기 (P1-2 대리접속 · B안): 서버 RPC lf_impersonation_start 만 호출한다 ──
+  //    읽기 전용 · 60분 뒤 자동 종료 · 사유 필수 · 모든 열람이 감사 로그에 남는다.
+  //    (예전처럼 users.company_id 를 브라우저에서 직접 UPDATE 하지 않는다)
   const viewAsCompany = async (companyId: string, companyName: string) => {
-    if (!(await confirm({
+    const reason = await reasonDlg.ask({
       title: `"${companyName}" 회사 화면으로 들어갈까요?`,
-      body: '• 스텔스 모드: 이 회사 직원 목록·팀·알림 대상에 개발자는 나타나지 않아요.\n• 이 회사의 실제 데이터가 보이고, 수정하면 그대로 반영돼요.\n• 화면 위쪽 보라색 띠의 [내 회사로 돌아가기]로 복귀해요.',
+      targetLabel: companyName,
+      description: '읽기 전용 · 60분 뒤 자동 종료 · 모든 열람이 기록됩니다.',
       confirmLabel: '들어가기',
-    }))) return;
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return;
-    const { data: me, error: meErr } = await supabase.from('users')
-      .select('company_id, company_display_name, home_company_id').eq('id', session.user.id).single();
-    if (meErr || !me) { toast.error('내 정보를 불러오지 못했어요: ' + (meErr?.message || '')); return; }
-    const { error } = await supabase.from('users').update({
-      // 처음 들어갈 때만 원래 회사를 기억 (다른 회사로 또 이동해도 원래 회사는 유지)
-      home_company_id: me.home_company_id || me.company_id,
-      ...(me.home_company_id ? {} : { home_company_display_name: me.company_display_name }),
-      company_id: companyId,
-      company_display_name: companyName,
-    }).eq('id', session.user.id);
+      requireReason: true,
+    });
+    if (reason == null) return;
+    const { error } = await supabase.rpc('lf_impersonation_start', {
+      p_company_id: companyId,
+      p_reason: reason,
+      p_minutes: 60,
+    });
     if (error) {
-      toast.error(error.message.includes('home_company')
-        ? 'Supabase에 home_company_id 컬럼이 아직 없어요. 안내된 SQL을 먼저 실행해 주세요.'
-        : '전환 실패: ' + error.message);
+      toast.error('전환 실패: ' + adminRpcError(error));
       return;
     }
     sessionStorage.clear();
     window.location.href = '/dashboard';
   };
 
-  // 모든 회사 목록 (플랜 상관없이 company_id 기준)
-  const allCompanies = Object.values(users.filter(u => !u.super_admin).reduce<Record<string, { id: string; name: string; count: number; admin?: string }>>((acc, u) => {
+  // 모든 회사 목록 (플랜 상관없이 company_id 기준 — SuperAdmin 제외)
+  const allCompanies = Object.values(users.filter(u => !u.super_admin).reduce<Record<string, { id: string; name: string; count: number; admin?: string; adminUser?: UserDoc }>>((acc, u) => {
     if (!u.company_id) return acc;
     const c = acc[u.company_id] || (acc[u.company_id] = { id: u.company_id, name: u.company_display_name || u.company_id, count: 0 });
     c.count++;
-    if (u.role === 'admin' && !c.admin) c.admin = u.name;
+    if (u.role === 'admin' && !c.admin) { c.admin = u.name; c.adminUser = u; }
     return acc;
   }, {})).sort((a, b) => b.count - a.count);
+
+  // 회사 단위 현황 (관리자 행의 구독 상태 기준 — /admin/companies 와 같은 규칙)
+  const companyStats = (() => {
+    let paid = 0, trial = 0, ended = 0, noAdmin = 0;
+    for (const c of allCompanies) {
+      const a = c.adminUser;
+      if (!a) { noAdmin++; continue; }
+      const st = a.subscription_status || 'active';
+      if (st === 'cancelled' || isSubscriptionExpired(a.subscription_end_date)) { ended++; continue; }
+      if ((a.subscription_plan || 'trial') === 'company') paid++; else trial++;
+    }
+    return { total: allCompanies.length, paid, trial, ended, noAdmin };
+  })();
 
   useEffect(() => {
     if (activeTab === 'notice' && notices === null) loadNotices();
@@ -523,6 +642,8 @@ export default function AdminPage() {
       if (e.key !== 'Escape') return;
       // 위에 확인 시트(P1-1 공통)가 떠 있으면 그쪽 Esc 처리를 따른다
       if (document.querySelector('.lf-fb-ov')) return;
+      // 사유 입력 다이얼로그가 떠 있으면 그쪽이 우선(Escape 로 그 다이얼로그만 닫는다)
+      if (document.querySelector('[data-lf-reason]')) return;
       closeAnyModal();
     };
     window.addEventListener('keydown', onKey);
@@ -548,6 +669,7 @@ export default function AdminPage() {
     { key: 'health',       icon: 'pulse',     label: '시스템 점검' },
     { key: 'activity',     icon: 'clock',     label: '최근 활동' },
     { key: 'notice',       icon: 'megaphone', label: '공지사항' },
+    { key: 'audit',        icon: 'shield',    label: '감사 로그' },
   ];
   const pct = (v: number) => (stats.total ? Math.round(v / stats.total * 100) : 0);
   const bar = (label: string, v: number, tone: string, p?: number) => (
@@ -561,7 +683,6 @@ export default function AdminPage() {
       </div>
     </div>
   );
-  const expiredOf = (u: UserDoc) => !!u.subscription_end_date && new Date(u.subscription_end_date) < new Date();
   const statusOf = (u: UserDoc) => {
     if (u.status === 'suspended') return { label: '정지', tone: 'danger' };
     if (expiredOf(u)) return { label: '만료', tone: 'warn' };
@@ -585,7 +706,7 @@ export default function AdminPage() {
 
       <main className="lf-p12-main" style={{ maxWidth: 1160 }}>
 
-        {/* ── 하위 탭 9개 (46px 아이콘 타일 탭 · 모바일 가로 스크롤) ── */}
+        {/* ── 하위 탭 10개 (46px 아이콘 타일 탭 · 모바일 가로 스크롤) ── */}
         <div className="lf-p12-stabs" role="tablist" aria-label="개발자 관리 하위 탭">
           {TABS.map(tab => {
             const on = activeTab === tab.key;
@@ -677,8 +798,8 @@ export default function AdminPage() {
                             <td><span className={`lf-p12-tag is-${st.tone}`}>{st.label}</span></td>
                             <td>
                               <span className="lf-p12-tag is-neutral">
-                                <AdminIcon name={u.created_from === 'web' ? 'globe' : 'phone'} size={12} />
-                                {u.created_from === 'web' ? '웹' : '앱'}
+                                <AdminIcon name={createdFromKind(u.created_from) === 'web' ? 'globe' : 'phone'} size={12} />
+                                {createdFromKind(u.created_from) === 'web' ? '웹' : '앱'}
                               </span>
                             </td>
                             <td className="lf-p12-small">{formatDate(u.created_at)}</td>
@@ -712,8 +833,8 @@ export default function AdminPage() {
                         <div className="lf-p12-mcard-tags">
                           <span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span>
                           <span className="lf-p12-tag is-neutral">
-                            <AdminIcon name={u.created_from === 'web' ? 'globe' : 'phone'} size={12} />
-                            {u.created_from === 'web' ? '웹' : '앱'}
+                            <AdminIcon name={createdFromKind(u.created_from) === 'web' ? 'globe' : 'phone'} size={12} />
+                            {createdFromKind(u.created_from) === 'web' ? '웹' : '앱'}
                           </span>
                         </div>
                         <div className="lf-p12-mcard-kv">
@@ -733,7 +854,7 @@ export default function AdminPage() {
         {/* ── 탭 2: 구독 관리 ── */}
         {activeTab === 'subscription' && (
           <div className="lf-p12-sec" style={{ gap: 10 }}>
-            <p className="lf-p12-count">플랜을 클릭해서 구독을 수정할 수 있어요.</p>
+            <p className="lf-p12-count">행 오른쪽 <b>수정</b> 버튼을 눌러 구독을 바꿀 수 있어요.</p>
             <div className="lf-p12-card lf-p12-listtable">
               <div className="lf-p12-tblwrap">
                 <table className="lf-p12-tbl">
@@ -813,7 +934,7 @@ export default function AdminPage() {
               <div className="lf-p12-card-h">
                 <span className="lf-p12-tile is-sm"><AdminIcon name="eye" size={15} /></span>
                 <h3>회사로 보기</h3>
-                <span className="lf-p12-sec-s">그 회사 관리자 화면을 그대로 열어서 문의를 확인해요 · 전체 {allCompanies.length}개 회사</span>
+                <span className="lf-p12-sec-s">그 회사 화면을 읽기 전용으로 열어 문의를 확인해요 · 60분 뒤 자동 종료 · 전체 {allCompanies.length}개 회사</span>
               </div>
               <div className="lf-p12-card-b tight">
                 {allCompanies.length === 0 ? (
@@ -896,29 +1017,29 @@ export default function AdminPage() {
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile is-info"><AdminIcon name="users" size={18} /></span>
                 <div className="lf-p12-kpi-b">
-                  <div className="lf-p12-kpi-l">전체 가입자</div>
-                  <div className="lf-p12-kpi-v">{stats.total}</div>
+                  <div className="lf-p12-kpi-l">전체 가입자 (SuperAdmin 제외)</div>
+                  <div className="lf-p12-kpi-v" data-testid="kpi-total">{stats.total}</div>
                 </div>
               </div>
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile"><AdminIcon name="clock" size={18} /></span>
                 <div className="lf-p12-kpi-b">
                   <div className="lf-p12-kpi-l">체험판</div>
-                  <div className="lf-p12-kpi-v">{stats.trial}</div>
+                  <div className="lf-p12-kpi-v" data-testid="kpi-trial">{stats.trial}</div>
                 </div>
               </div>
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile is-ok"><AdminIcon name="shield" size={18} /></span>
                 <div className="lf-p12-kpi-b">
                   <div className="lf-p12-kpi-l">Pro</div>
-                  <div className="lf-p12-kpi-v is-ok">{stats.pro}</div>
+                  <div className="lf-p12-kpi-v is-ok" data-testid="kpi-pro">{stats.pro}</div>
                 </div>
               </div>
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile is-pur"><AdminIcon name="building" size={18} /></span>
                 <div className="lf-p12-kpi-b">
-                  <div className="lf-p12-kpi-l">Company</div>
-                  <div className="lf-p12-kpi-v is-pur">{stats.company}</div>
+                  <div className="lf-p12-kpi-l">Company 구독 사용자</div>
+                  <div className="lf-p12-kpi-v is-pur" data-testid="kpi-company">{stats.company}</div>
                 </div>
               </div>
             </div>
@@ -934,12 +1055,12 @@ export default function AdminPage() {
                 </div>
               </div>
               <div className="lf-p12-card">
-                <div className="lf-p12-card-h"><h3>플랜 현황</h3></div>
+                <div className="lf-p12-card-h"><h3>플랜 현황</h3><span className="lf-p12-sec-s">SuperAdmin 계정 제외 · 합계 {stats.total}명</span></div>
                 <div className="lf-p12-card-b">
                   <div className="lf-p12-barlist">
                     {bar('체험판', stats.trial, 'is-warn')}
                     {bar('Pro', stats.pro, 'is-info')}
-                    {bar('Company', stats.company, 'is-pur')}
+                    {bar('Company 구독 사용자', stats.company, 'is-pur')}
                     {bar('만료', stats.expired, 'is-dng')}
                   </div>
                 </div>
@@ -951,21 +1072,51 @@ export default function AdminPage() {
                 <span className="lf-p12-tile is-dng"><AdminIcon name="alert" size={18} /></span>
                 <div className="lf-p12-kpi-b">
                   <div className="lf-p12-kpi-l">만료된 계정</div>
-                  <div className="lf-p12-kpi-v is-dng">{stats.expired}</div>
+                  <div className="lf-p12-kpi-v is-dng" data-testid="kpi-expired">{stats.expired}</div>
                 </div>
               </div>
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile is-warn"><AdminIcon name="crown" size={18} /></span>
                 <div className="lf-p12-kpi-b">
                   <div className="lf-p12-kpi-l">SuperAdmin</div>
-                  <div className="lf-p12-kpi-v is-warn">{stats.superAdmins}</div>
+                  <div className="lf-p12-kpi-v is-warn" data-testid="kpi-superadmin">{stats.superAdmins}</div>
                 </div>
               </div>
               <div className="lf-p12-kpi">
                 <span className="lf-p12-tile is-pur"><AdminIcon name="building" size={18} /></span>
                 <div className="lf-p12-kpi-b">
                   <div className="lf-p12-kpi-l">등록 회사</div>
-                  <div className="lf-p12-kpi-v is-pur">{companies.length}</div>
+                  <div className="lf-p12-kpi-v is-pur" data-testid="kpi-companies">{companies.length}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* 회사 단위 현황 — 사람(플랜) 이 아니라 회사(관리자 행 구독 상태) 기준 */}
+            <div data-testid="company-stats">
+              <p className="lf-p12-count" style={{ marginBottom: 8 }}>
+                회사 현황 — 회사 {companyStats.total}곳 기준 (관리자 계정의 구독 상태 · /admin/companies 와 같은 규칙)
+              </p>
+              <div className="lf-p12-tiles is-3">
+                <div className="lf-p12-kpi">
+                  <span className="lf-p12-tile is-info"><AdminIcon name="clock" size={18} /></span>
+                  <div className="lf-p12-kpi-b">
+                    <div className="lf-p12-kpi-l">회사 · 체험</div>
+                    <div className="lf-p12-kpi-v is-info" data-testid="cs-trial">{companyStats.trial}</div>
+                  </div>
+                </div>
+                <div className="lf-p12-kpi">
+                  <span className="lf-p12-tile is-ok"><AdminIcon name="check" size={18} /></span>
+                  <div className="lf-p12-kpi-b">
+                    <div className="lf-p12-kpi-l">회사 · 결제완료(Company)</div>
+                    <div className="lf-p12-kpi-v is-ok" data-testid="cs-paid">{companyStats.paid}</div>
+                  </div>
+                </div>
+                <div className="lf-p12-kpi">
+                  <span className="lf-p12-tile is-dng"><AdminIcon name="alert" size={18} /></span>
+                  <div className="lf-p12-kpi-b">
+                    <div className="lf-p12-kpi-l">회사 · 만료·정지</div>
+                    <div className="lf-p12-kpi-v is-dng" data-testid="cs-ended">{companyStats.ended + companyStats.noAdmin}</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1390,6 +1541,13 @@ export default function AdminPage() {
             </div>
           </div>
         )}
+        {/* ── 탭 10: 감사 로그 (운영자 조작 기록 · super_admin SELECT) ── */}
+        {activeTab === 'audit' && (
+          <div className="lf-p12-sec" style={{ gap: 10 }}>
+            <p className="lf-p12-count">운영자 조작(구독·계정·회사·공지·Q&amp;A·대리접속)이 사유와 함께 자동으로 기록돼요.</p>
+            <AdminAuditLogTab />
+          </div>
+        )}
       </main>
 
       {/* ── 구독 수정 모달 ── */}
@@ -1459,7 +1617,7 @@ export default function AdminPage() {
                 <div className="lf-p12-fld">
                   <span className="lf-p12-flabel">최대 인원</span>
                   <div className="lf-p12-optgrid c4">
-                    {[5, 10, 15, 20, 30, 50, 100].map(n => (
+                    {maxMemberOptions(editUser.max_members).map(n => (
                       <button
                         key={n}
                         type="button"
@@ -1548,6 +1706,9 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* ── 사유 입력 다이얼로그 (P1-1: 모든 파괴적 조작 앞에 공용) ── */}
+      {reasonDlg.node}
     </div>
 
     {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}

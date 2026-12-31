@@ -14,6 +14,7 @@ import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
 import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon, { ADMIN_BRANDS, ADMIN_TAG_TONE, BrandRing, adminBrandOf } from '@/components/ui/AdminIcon';
+import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
@@ -89,6 +90,7 @@ export default function QnaPage() {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
+  const reasonDlg = useAdminReason();
 
   const [userInfo, setUserInfo]     = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -376,7 +378,7 @@ export default function QnaPage() {
     }
   };
 
-  // ─── 삭제 ───
+  // ─── 삭제 (P1-1: 사유 필수 래퍼 RPC) ───
   const deleteQna = async (id: string) => {
     if (!isSuperAdmin) return;
     if (!(await confirm({
@@ -385,9 +387,18 @@ export default function QnaPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
+    const reason = await reasonDlg.ask({
+      title: '질문을 삭제할까요?',
+      targetLabel: `Q&A ${id.slice(0, 8)}…`,
+      description: '삭제한 질문은 되돌릴 수 없어요.',
+      confirmLabel: '삭제',
+      danger: true,
+      requireReason: true,
+    });
+    if (reason == null) return;
 
-    const { error } = await supabase.from('qna').delete().eq('id', id);
-    if (error) { toast.error(error.message); return; }
+    const { error } = await supabase.rpc('lf_admin_delete_qna', { p_qna_id: id, p_reason: reason });
+    if (error) { toast.error(adminRpcError(error)); return; }
 
     setQnaList(prev => prev.filter(q => q.id !== id));
     if (selected?.id === id) setSelected(null);
@@ -883,6 +894,9 @@ export default function QnaPage() {
           </div>
         </div>
       )}
+
+      {/* ── 사유 입력 다이얼로그 (P1-1) ── */}
+      {reasonDlg.node}
     </div>
 
     {/* 기존 앱 레이아웃(TabBar) — .lf-p12 스코프 밖에 둬 토큰·검수 범위 간섭 0 */}

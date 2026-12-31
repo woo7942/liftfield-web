@@ -1,5 +1,5 @@
 -- ============================================================
--- supabase/migration_impersonation_sessions.sql   (설계 초안 · 미적용)
+-- supabase/migration_impersonation_sessions.sql   (2026-12-31 실DB 적용 완료 · jeaxgivmcvfoungwcxau)
 -- 대리접속('이 회사로 보기') 세션 스코프 안전화 — P1-2 (B안)
 --
 --  · 신규 테이블 1개: impersonation_sessions (세션이 진실 원본)

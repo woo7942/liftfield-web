@@ -1,5 +1,5 @@
 -- ============================================================
--- supabase/migration_admin_audit_logs.sql   (설계 초안 · 미적용)
+-- supabase/migration_admin_audit_logs.sql   (2026-12-31 실DB 적용 완료 · jeaxgivmcvfoungwcxau)
 -- LiftField 운영자(super_admin) 행위 감사 로그 — P1-1
 --
 --  · 신규 테이블 1개: admin_audit_logs (append-only)

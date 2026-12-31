@@ -19,6 +19,8 @@ export type ApiAuthOk = {
   companyId: string;
   role: string;
   isSuperAdmin: boolean;
+  /** 활성 대리접속 세션(있을 때만) — read_only 면 비-GET 요청은 이 함수가 403 으로 막는다 */
+  impersonating: { sessionId: number; mode: string } | null;
   /** service_role 클라이언트 — 호출자 회사 소속 확인 등 서버 내부 조회용 */
   supabaseAdmin: SupabaseClient;
 };
@@ -104,6 +106,37 @@ export async function requireApiUser(req: NextRequest): Promise<ApiAuthResult> {
       return unauthorized('회사 소속이 확인되지 않는 계정입니다.');
     }
 
+    // 3) 대리접속(P1-2): 내 활성 세션이 있으면 함께 싣는다.
+    //    · 읽기 전용(read_only) 세션 중에는 GET·HEAD·OPTIONS 외의 요청을 403 impersonation_read_only 로 막는다.
+    //    · 테이블이 없거나 조회 실패 → 대리접속 아님으로 간주(기존 동작 유지).
+    let impersonating: { sessionId: number; mode: string } | null = null;
+    try {
+      const { data: imp, error: impErr } = await supabaseAdmin
+        .from('impersonation_sessions')
+        .select('id, mode')
+        .eq('actor_user_id', user.id)
+        .eq('status', 'active')
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!impErr && imp) {
+        impersonating = { sessionId: Number(imp.id), mode: String(imp.mode || 'read_only') };
+      }
+    } catch {
+      impersonating = null;
+    }
+
+    const method = (req.method || 'GET').toUpperCase();
+    if (impersonating && impersonating.mode === 'read_only' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: '읽기 전용 대리접속 중에는 수정할 수 없어요.', code: 'impersonation_read_only' },
+          { status: 403 },
+        ),
+      };
+    }
+
     return {
       ok: true,
       userId: user.id,
@@ -111,6 +144,7 @@ export async function requireApiUser(req: NextRequest): Promise<ApiAuthResult> {
       companyId,
       role: typeof row.role === 'string' ? row.role : 'member',
       isSuperAdmin: row.super_admin === true,
+      impersonating,
       supabaseAdmin,
     };
   } catch (e: any) {
