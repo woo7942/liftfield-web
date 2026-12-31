@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Panel } from './ui';
 import { holidayOf } from './holidays';
-import { NV, WEEK_KO, addDays, dowOf, fmtRange, fmtTime, hasTime, planForDay, timeLabel, todayStr } from './util';
+import { NV, WEEK_KO, addDays, daysBetween, dowOf, fmtRange, fmtTime, hasTime, planForDay, timeLabel, todayStr } from './util';
 import { useBackClose } from '@/lib/useBackClose';
 import InspectorChips from './InspectorChips';
 
@@ -32,6 +33,7 @@ const BAR_H = 22;
 
 export default function MonthGrid({
   y, m, weeks, occ, picked, onPick, onOpenEvent, onQuickAdd, teamColor, elevators,
+  exam = false, readOnly = false,
 }: {
   y: number; m: number; weeks: string[][]; occ: any[];
   picked: string[]; onPick: (ds: string) => void;
@@ -39,11 +41,35 @@ export default function MonthGrid({
   onQuickAdd: (ds: string) => void;
   teamColor: (t: string) => string;
   elevators?: any[];
+  /** 검사 일정 탭(/inspect › 검사 일정) — 막대 라벨은 검사명/호기명, 뱃지(오늘·D-n 임박·기한초과) 표시 */
+  exam?: boolean;
+  /** 읽기 전용 — 막대·행 클릭은 수정 시트 대신 그 날짜 선택, '+ 이 날 일정' 숨김 (검사 일정 = 동기화 데이터) */
+  readOnly?: boolean;
 }) {
   // 호기 id → 이름 (날짜별 호기 표시용)
   const elevName = (id: string) => {
     const e = (elevators || []).find((x: any) => x.id === id);
     return e ? `${e.dong ? e.dong + ' ' : ''}${e.hogi_no || '호기'}` : '';
+  };
+  // 검사 일정 — 같은 날 같은 검사명이 여러 건이면 막대에 호기명(라벨)을 대신 표시
+  const examTitleCount = useMemo(() => {
+    const cnt: Record<string, number> = {};
+    if (!exam) return cnt;
+    occ.forEach((o: any) => {
+      if (o.ev?.kind === 'exam' && o.start === o.end) {
+        const k = `${o.start}|${o.ev.title}`;
+        cnt[k] = (cnt[k] || 0) + 1;
+      }
+    });
+    return cnt;
+  }, [occ, exam]);
+  const examBadge = (start: string) => {
+    if (!exam) return null;
+    const diff = daysBetween(todayStr(), start);
+    if (diff < 0) return <span className="lf-xbadge late">기한초과</span>;
+    if (diff === 0) return <span className="lf-xbadge today">오늘</span>;
+    if (diff <= 7) return <span className="lf-xbadge soon">D-{diff} 임박</span>;
+    return null;
   };
   // SSR 안전: 처음엔 모바일 레이아웃으로 그리고, 마운트 후 폭을 측정
   const [wide, setWide] = useState(false);
@@ -56,6 +82,8 @@ export default function MonthGrid({
 
   const today = todayStr();
   const [selDay, setSelDay] = useState<string>(today);
+  // 읽기 전용(검사 일정)에서는 날짜 클릭이 기간 선택(picked)을 건드리지 않고 그 날짜만 고른다
+  const pickDay = (ds: string) => { if (readOnly) setSelDay(ds); else { onPick(ds); setSelDay(ds); } };
   useEffect(() => { setSelDay(today); }, [y, m, today]);
 
   // '+N' 주간 팝오버
@@ -134,8 +162,8 @@ export default function MonthGrid({
   return (
     <>
       <Panel>
-        {/* 구분 범례 — 점검(블루) · 검사(퍼플) · 공사(앰버) · 기타(그레이) */}
-        <div className="insp-legend" aria-label="일정 유형 색상 범례" style={{
+        {/* 구분 범례 — 점검(블루) · 검사(퍼플) · 공사(앰버) · 기타(그레이) — 검사 일정 탭에선 한 유형만 보이므로 숨김 */}
+        {!exam && <div className="insp-legend" aria-label="일정 유형 색상 범례" style={{
           display: 'flex', alignItems: 'center', gap: '4px 12px', flexWrap: 'wrap', padding: '9px 14px',
           borderBottom: `1px solid ${NV.border}`, background: NV.surface2, fontSize: 11.5, fontWeight: 700, color: NV.inkSoft,
         }}>
@@ -145,7 +173,7 @@ export default function MonthGrid({
               <i className="mg-sq" style={{ background: KIND[k].color }} />{KIND[k].label}
             </span>
           ))}
-        </div>
+        </div>}
         {/* 요일 헤더 */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0,1fr))', borderBottom: `1px solid ${NV.border}` }}>
           {WEEK_KO.map((w, i) => (
@@ -176,7 +204,7 @@ export default function MonthGrid({
                   <div
                     key={ds}
                     data-d={ds}
-                    onClick={() => { onPick(ds); setSelDay(ds); }}
+                    onClick={() => pickDay(ds)}
                     style={{
                       minHeight: wide ? 96 + rowLane * LANE_H : 60,
                       padding: wide ? '6px 6px 4px' : '6px 2px',
@@ -223,14 +251,25 @@ export default function MonthGrid({
                 {segs.map((s) => {
                   const k = kindStyle(s.ev.kind);
                   const tc = teamColor(s.ev.team);
-                  const tm = timeLabel(s.ev);
+                  const tmTip = timeLabel(s.ev);
+                  const tm = exam ? '' : tmTip;
                   // 1일 칸에는 시작 시각만 짧게('09:00'), 여러 날에 걸친 바에는 '09:00 ~ 12:00' 전체
-                  const tmShort = s.span === 1 ? (fmtTime(s.ev.start_time) || fmtTime(s.ev.end_time)) : tm;
+                  // 검사 일정 막대는 시간 대신 검사명(같은 날 같은 이름이 여러 대면 호기명) — 시간·종류는 날짜 상세에
+                  const tmShort = exam ? '' : (s.span === 1 ? (fmtTime(s.ev.start_time) || fmtTime(s.ev.end_time)) : tm);
+                  let barText = s.ev.title;
+                  if (exam) {
+                    const dup = (examTitleCount[`${s.start}|${s.ev.title}`] || 0) > 1;
+                    const plan = Array.isArray(s.ev.day_plans) && s.ev.day_plans[0] ? s.ev.day_plans[0] : null;
+                    const lbl = dup
+                      ? ((plan?.labels?.length ? plan.labels[0] : '') || (plan?.ids?.length ? elevName(plan.ids[0]) : '') || (s.ev.elevator_id ? elevName(s.ev.elevator_id) : ''))
+                      : '';
+                    barText = lbl || String(s.ev.title || '').replace(/\s*(정기|정밀|수시)?검사$/, '') || s.ev.title;
+                  }
                   return (
                     <button
                       key={s.key}
-                      onClick={(e) => { e.stopPropagation(); onOpenEvent(s.ev); }}
-                      title={`${s.ev.title}${tm ? ` ${tm}` : ''}${s.ev.site_name ? ` · ${s.ev.site_name}` : ''} (${fmtRange(s.start, s.end)})`}
+                      onClick={(e) => { e.stopPropagation(); if (readOnly) setSelDay(s.start); else onOpenEvent(s.ev); }}
+                      title={`${s.ev.title}${tmTip ? ` ${tmTip}` : ''}${s.ev.site_name ? ` · ${s.ev.site_name}` : ''} (${fmtRange(s.start, s.end)})`}
                       style={{
                         position: 'absolute', top: s.lane * LANE_H, height: BAR_H,
                         left: `calc(${((s.col - 1) / 7) * 100}% + 3px)`,
@@ -244,11 +283,11 @@ export default function MonthGrid({
                       }}
                     >
                       {s.contL && <span style={{ opacity: 0.45, marginLeft: -1 }}>‹</span>}
-                      {s.span === 1 && !s.contL && !s.contR && (
+                      {!exam && s.span === 1 && !s.contL && !s.contR && (
                         <span aria-hidden style={{ width: 6, height: 6, borderRadius: 2, background: k.color, flexShrink: 0 }} />
                       )}
                       {tmShort && !s.contL && <span style={{ opacity: 0.85, fontWeight: 700, flexShrink: 0 }}>{tmShort}</span>}
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.ev.title}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{barText}</span>
                       {s.ev.plans && s.ev.elevator_id && s.span > 1 && (
                         <span style={{ opacity: 0.75, fontWeight: 800, flexShrink: 0 }}>{s.ev.elevator_id}대</span>
                       )}
@@ -291,11 +330,13 @@ export default function MonthGrid({
               color: hol.kind === 'public' ? NV.danger : NV.inkSoft,
             }}>{hol.name}</span>
           )}
-          <button onClick={() => onQuickAdd(selDay)} style={{
-            marginLeft: 'auto', minHeight: 44, padding: '0 12px', borderRadius: 10,
-            border: `1px solid ${NV.border}`, background: NV.surface, color: NV.accent,
-            fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
-          }}>+ 이 날 일정</button>
+          {!readOnly && (
+            <button onClick={() => onQuickAdd(selDay)} style={{
+              marginLeft: 'auto', minHeight: 44, padding: '0 12px', borderRadius: 10,
+              border: `1px solid ${NV.border}`, background: NV.surface, color: NV.accent,
+              fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+            }}>+ 이 날 일정</button>
+          )}
         </div>
 
         {dayList.length === 0 ? (
@@ -306,18 +347,24 @@ export default function MonthGrid({
           const planNames = plan
             ? (plan.labels?.length ? plan.labels.join(', ') : plan.elevator_ids.map(elevName).filter(Boolean).join(', '))
             : '';
-          const meta = [
-            timeLabel(o.ev),
-            o.start !== o.end ? fmtRange(o.start, o.end) : '',
-            o.ev.site_name,
-            planNames || (o.ev.elevator_id && !o.ev.plans ? '호기 지정' : ''),
-            o.ev.team,
-          ].filter(Boolean).join(' · ');
-          return (
-            <button key={o.key} onClick={() => onOpenEvent(o.ev)} style={{
-              width: '100%', minHeight: 44, display: 'flex', alignItems: 'stretch', gap: 10, padding: '11px 16px',
-              border: 'none', borderTop: `1px solid ${NV.bg}`, background: 'none', textAlign: 'left', cursor: 'pointer',
-            }}>
+          const memoStr = String(o.ev.memo || '');
+          const support = (memoStr.match(/검사지원\s*([^\s/]+)/) || [])[1] || '';
+          const src = memoStr.includes('승강기정보센터') ? '승강기정보센터' : memoStr.includes('승강기민원24') ? '승강기민원24' : '';
+          const meta = exam
+            ? [timeLabel(o.ev), o.ev.site_name, planNames, o.ev.team, support ? `검사지원 ${support}` : '', src].filter(Boolean).join(' · ')
+            : [
+                timeLabel(o.ev),
+                o.start !== o.end ? fmtRange(o.start, o.end) : '',
+                o.ev.site_name,
+                planNames || (o.ev.elevator_id && !o.ev.plans ? '호기 지정' : ''),
+                o.ev.team,
+              ].filter(Boolean).join(' · ');
+          const rowStyle: CSSProperties = {
+            width: '100%', minHeight: 44, display: 'flex', alignItems: 'stretch', gap: 10, padding: '11px 16px',
+            border: 'none', borderTop: `1px solid ${NV.bg}`, background: 'none', textAlign: 'left', cursor: readOnly ? 'default' : 'pointer',
+          };
+          const rowBody = (
+            <>
               <span style={{ width: 3, borderRadius: 3, background: k.color, flexShrink: 0 }} />
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -326,6 +373,7 @@ export default function MonthGrid({
                   {hasTime(o.ev) && (
                     <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{timeLabel(o.ev)}</span>
                   )}
+                  {examBadge(o.start)}
                   {o.ev.repeat_rule && o.ev.repeat_rule !== 'none' && (
                     <span style={{ fontSize: 10.5, color: NV.faint, fontWeight: 600 }}>{o.ev.repeat_rule === 'weekly' ? '매주' : '매월'} 반복</span>
                   )}
@@ -335,6 +383,12 @@ export default function MonthGrid({
                 )}
                 <InspectorChips memo={o.ev.memo} marginTop={5} />
               </div>
+            </>
+          );
+          if (readOnly) return <div key={o.key} style={rowStyle}>{rowBody}</div>;
+          return (
+            <button key={o.key} onClick={() => onOpenEvent(o.ev)} style={rowStyle}>
+              {rowBody}
             </button>
           );
         })}
@@ -358,7 +412,7 @@ export default function MonthGrid({
                 const d0 = o.start < popWeek.wk[0] ? popWeek.wk[0] : o.start;
                 const d1 = o.end > popWeek.wk[6] ? popWeek.wk[6] : o.end;
                 return (
-                  <button key={o.key} type="button" onClick={() => { setWeekPop(null); onOpenEvent(o.ev); }} style={{
+                  <button key={o.key} type="button" onClick={() => { setWeekPop(null); if (readOnly) setSelDay(o.start); else onOpenEvent(o.ev); }} style={{
                     width: '100%', minHeight: 44, display: 'flex', alignItems: 'stretch', gap: 10, padding: '10px 8px',
                     border: 'none', borderTop: `1px solid ${NV.bg}`, background: 'none', textAlign: 'left', cursor: 'pointer',
                   }}>
@@ -368,6 +422,7 @@ export default function MonthGrid({
                         <b style={{ fontSize: 13.5, color: NV.ink }}>{o.ev.title}</b>
                         <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: k.soft, color: k.color }}>{k.label}</span>
                         {tm && <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{tm}</span>}
+                        {examBadge(o.start)}
                       </div>
                       <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {[fmtRange(d0, d1), o.ev.site_name].filter(Boolean).join(' · ')}

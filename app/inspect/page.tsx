@@ -15,6 +15,7 @@ import { loadPendingDefects } from '@/lib/pendingDefects';
 import { displaySiteName, rawSiteName } from '@/lib/site-name';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import { useBackClose } from '@/lib/useBackClose';
+import ScheduleTab from '@/components/inspection-calendar/ScheduleTab';
 
 // 사이트 현장 새로고침 — 최근 1시간 이내 갱신된 호기는 건너뛴다(정보센터 일일 API 한도 보호)
 const FORCE_SKIP_RECENT_MS = 60 * 60 * 1000;
@@ -125,6 +126,17 @@ function InspectPageInner() {
   const filterParam = searchParams.get('filter');
   const pendingDeepLink = filterParam === 'pending' || filterParam === 'open';
   const autoPendingRef = useRef(false);
+  // 상단 2탭 알약 [현황·조건부 | 검사 일정] — 기본 현황·조건부 · ?tab=schedule 딥링크(점검 일정 배너에서 이동)
+  const tabParam = searchParams.get('tab');
+  const [mainTab, setMainTab] = useState<'status' | 'schedule'>(tabParam === 'schedule' ? 'schedule' : 'status');
+  const initY = Number(searchParams.get('y') || 0);
+  const initM = Number(searchParams.get('m') || 0);
+  const schedInitYear = initY >= 2000 && initY <= 2100 ? initY : undefined;
+  const schedInitMonth = initM >= 1 && initM <= 12 ? initM : undefined;
+  // 검사 일정 탭용 지연 로드 데이터(팀 칩·호기 라벨) — 한 번만
+  const schedLoadedRef = useRef(false);
+  const [schedTeams, setSchedTeams] = useState<string[]>([]);
+  const [schedElevators, setSchedElevators] = useState<any[]>([]);
   const [userInfo, setUserInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -184,12 +196,26 @@ function InspectPageInner() {
   // 모바일/브라우저 뒤로가기: 호기 상세 → 현장 화면 → 검사 목록 순으로 1단계씩 닫힘
   useBackClose(!!selectedSite, resetSiteView);
   useBackClose(!!selectedElev, resetElevView);
-  // 같은 '검사' 탭 재클릭(TabBar 의 lf-tab-reset) → 현장 화면이면 검사 목록으로 복귀
+  // 상단 2탭 전환 — ?tab=schedule 쿼리를 함께 맞춤(딥링크·뒤로가기 모두 같은 화면)
+  const switchMainTab = (t: 'status' | 'schedule') => {
+    if (t === mainTab) return;
+    if (t === 'schedule') resetSiteView();
+    setMainTab(t);
+    // 주소창만 맞춘다(?tab=schedule) — Next 라우터 재진입 없이 바로 전환
+    try { window.history.replaceState(null, '', t === 'schedule' ? '/inspect?tab=schedule' : '/inspect'); } catch { /* noop */ }
+  };
+  // 같은 '검사·일정' 탭 재클릭(TabBar 의 lf-tab-reset) → 현장 화면이면 검사 목록으로 복귀 + 상단 탭은 기본(현황·조건부)으로
   useEffect(() => {
     const onTabReset = (e: Event) => {
       const p = (e as CustomEvent)?.detail?.path;
       if (p && p !== '/inspect') return;
       resetSiteView();
+      setMainTab((cur) => {
+        if (cur === 'schedule') {
+          try { window.history.replaceState(null, '', '/inspect'); } catch { /* noop */ }
+        }
+        return 'status';
+      });
     };
     window.addEventListener('lf-tab-reset', onTabReset);
     return () => window.removeEventListener('lf-tab-reset', onTabReset);
@@ -365,10 +391,32 @@ function InspectPageInner() {
   }, []);
 
   // 현장 화면에서 돌아올 때마다 다시 계산 (방금 조회/새로고침한 검사이력 반영)
+  // 검사 일정 탭에 있을 때는 현장 목록(호기·캐시·이력) 조회를 건너뛴다 — ScheduleTab 이 schedule_events 만 조회
   useEffect(() => {
-    if (!userInfo || sites.length === 0 || selectedSite) return;
+    if (!userInfo || sites.length === 0 || selectedSite || mainTab === 'schedule') return;
     loadOverview();
-  }, [userInfo, sites, selectedSite]);
+  }, [userInfo, sites, selectedSite, mainTab]);
+
+  // 검사 일정 탭 데이터(팀 목록·호기 라벨) — 탭을 처음 열 때 한 번만 조회
+  useEffect(() => {
+    if (mainTab !== 'schedule' || !userInfo || schedLoadedRef.current) return;
+    schedLoadedRef.current = true;
+    (async () => {
+      try {
+        const { data: teamData } = await supabase.from('teams').select('name').eq('company_id', userInfo.companyId).order('name');
+        setSchedTeams((teamData || []).map((t: any) => String(t.name || '')).filter(Boolean));
+      } catch { setSchedTeams([]); }
+      try {
+        const ids = sites.map((s: any) => s.id);
+        const rows: any[] = [];
+        for (let i = 0; i < ids.length; i += 150) {
+          const { data } = await supabase.from('elevators').select('id, hogi_no, dong, site_id').in('site_id', ids.slice(i, i + 150)).order('hogi_no');
+          rows.push(...(data || []));
+        }
+        setSchedElevators(rows);
+      } catch { setSchedElevators([]); }
+    })();
+  }, [mainTab, userInfo, sites]);
 
   // 호기별 최신 검사이력 (safety_inspections) — URL 길이/1000행 제한 때문에 나눠서 조회
   const fetchLatestInspections = async (elevIds: string[]) => {
@@ -1704,6 +1752,57 @@ function InspectPageInner() {
           {/* ── 현장 선택 전 ── */}
           {!selectedSite && (
             <div className="home-wrap">
+              {/* 상단 2탭 알약 [현황·조건부 | 검사 일정] — 점검 탭의 [점검 | 일정] 과 같은 .lf-subtabs 세그먼트 */}
+              <div className="lf-subtabs" role="tablist" aria-label="현황·조건부 · 검사 일정">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === 'status'}
+                  className={`lf-subtab${mainTab === 'status' ? ' on' : ''}`}
+                  onClick={() => switchMainTab('status')}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9 4.5H7.5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2H15" />
+                    <rect x="9" y="2.8" width="6" height="3.6" rx="1.2" />
+                    <path d="m8.8 13.2 2 2 4.2-4.2" />
+                  </svg>
+                  <span>현황·조건부</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === 'schedule'}
+                  className={`lf-subtab${mainTab === 'schedule' ? ' on' : ''}`}
+                  onClick={() => switchMainTab('schedule')}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+                    <path d="M3.5 9.8h17M8 3.2v3.6M16 3.2v3.6" />
+                    <circle cx="8.6" cy="14" r="1.05" fill="currentColor" stroke="none" />
+                    <circle cx="12.4" cy="14" r="1.05" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span>검사 일정</span>
+                </button>
+              </div>
+
+              {mainTab === 'schedule' ? (
+                <div data-inspect-tab="schedule">
+                  {userInfo ? (
+                    <ScheduleTab
+                      userInfo={userInfo}
+                      elevators={schedElevators}
+                      sites={sites}
+                      companyTeams={schedTeams}
+                      initYear={schedInitYear}
+                      initMonth={schedInitMonth}
+                      kindScope="exam"
+                    />
+                  ) : (
+                    <div style={{ ...card, padding: 48, textAlign: 'center', color: C.inkFaint, fontSize: 13 }}>검사 일정을 불러오는 중...</div>
+                  )}
+                </div>
+              ) : (
+              <div data-inspect-tab="status">
               <SearchBar
                 value={siteSearch}
                 onChange={setSiteSearch}
@@ -1823,6 +1922,8 @@ function InspectPageInner() {
                     );
                   })}
                 </div>
+              )}
+              </div>
               )}
             </div>
           )}

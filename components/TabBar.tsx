@@ -44,9 +44,9 @@ const TABS: Tab[] = [
   { key: "home",       path: "/work",       icon: Icon.home,      label: "홈" },
   { key: "sites",      path: "/team-sites", icon: Icon.building,  label: "팀별현장" },
   { key: "fault",      path: "/fault",      icon: Icon.wrench,    label: "고장접수" },
-  { key: "inspection", path: "/inspection", icon: Icon.tool,      label: "점검" },
-  { key: "inspect",    path: "/inspect",    icon: Icon.clipboard, label: "검사" },
-  { key: "material",   path: "/material",   icon: Icon.box,       label: "자재" },
+  { key: "inspection", path: "/inspection", icon: Icon.tool,      label: "점검·일정" },
+  { key: "inspect",    path: "/inspect",    icon: Icon.clipboard, label: "검사·일정" },
+  { key: "material",   path: "/material",   icon: Icon.box,       label: "자재신청" },
   { key: "errorsearch", path: "/error-search", icon: AIcon.search, label: "에러검색" },
   { key: "manual",     path: "/manual",     icon: Icon.zap,       label: "매뉴얼" },
   { key: "quote",      path: "/quote",      icon: Icon.fileText,  label: "견적서" },
@@ -501,7 +501,7 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
     home: byKey.get("home")?.label || "홈",
     sites: mode === "personal" ? (byKey.get("sites")?.label || "내 현장") : "현장",
     fault: byKey.get("fault")?.label || "고장접수",
-    inspection: byKey.get("inspection")?.label || "점검",
+    inspection: byKey.get("inspection")?.label || "점검·일정",
   };
 
   // 알약 바(핸들 포함)에서 위로 36px+ 스와이프 → 시트 열기

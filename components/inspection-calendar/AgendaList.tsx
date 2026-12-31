@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import type { CSSProperties } from 'react';
 import { Panel } from './ui';
 import { kindStyle } from './MonthGrid';
-import { NV, WEEK_KO, dowOf, fmtDate, fmtRange, hasTime, planForDay, timeLabel, todayStr } from './util';
+import { NV, WEEK_KO, daysBetween, dowOf, fmtDate, fmtRange, hasTime, planForDay, timeLabel, todayStr } from './util';
 import InspectorChips from './InspectorChips';
 
 // ─────────────────────────────────────────────
@@ -10,10 +11,14 @@ import InspectorChips from './InspectorChips';
 // ─────────────────────────────────────────────
 
 export default function AgendaList({
-  occ, onOpenEvent, teamColor, elevators, mEnd, nextLabel,
+  occ, onOpenEvent, teamColor, elevators, mEnd, nextLabel, exam = false, readOnly = false,
 }: {
   occ: any[]; onOpenEvent: (ev: any) => void; teamColor: (t: string) => string; elevators?: any[];
   mEnd: string; nextLabel?: string;
+  /** 검사 일정 탭 — 오늘·D-n 임박·기한초과 뱃지 + 빈 상태 안내 문구 변경 */
+  exam?: boolean;
+  /** 읽기 전용 — 행을 눌러도 수정 시트를 열지 않는다 (검사 일정 = 동기화 데이터) */
+  readOnly?: boolean;
 }) {
   const elevName = (id: string) => {
     const e = (elevators || []).find((x: any) => x.id === id);
@@ -31,8 +36,12 @@ export default function AgendaList({
     return (
       <Panel>
         <div style={{ padding: '52px 16px', textAlign: 'center', color: NV.faint, fontSize: 13 }}>
-          이 기간에 등록된 일정이 없어요.<br />
-          <span style={{ fontSize: 12 }}>오른쪽 위 <b>+ 일정</b>으로 추가할 수 있어요.</span>
+          {exam ? '이 기간에 예정된 검사가 없어요.' : (
+            <>
+              이 기간에 등록된 일정이 없어요.<br />
+              <span style={{ fontSize: 12 }}>오른쪽 위 <b>+ 일정</b>으로 추가할 수 있어요.</span>
+            </>
+          )}
         </div>
       </Panel>
     );
@@ -68,11 +77,16 @@ export default function AgendaList({
               const k = kindStyle(o.ev.kind);
               const multi = o.start !== o.end;
               const tm = timeLabel(o.ev);
-              return (
-                <button key={o.key} onClick={() => onOpenEvent(o.ev)} style={{
-                  width: '100%', minHeight: 44, display: 'flex', alignItems: 'stretch', gap: 10, padding: '11px 16px',
-                  border: 'none', borderTop: `1px solid ${NV.bg}`, background: 'none', textAlign: 'left', cursor: 'pointer',
-                }}>
+              const diff = exam ? daysBetween(today, o.start) : null;
+              const badge = diff == null ? null : diff < 0 ? <span className="lf-xbadge late">기한초과</span>
+                : diff === 0 ? <span className="lf-xbadge today">오늘</span>
+                : diff <= 7 ? <span className="lf-xbadge soon">D-{diff} 임박</span> : null;
+              const rowStyle: CSSProperties = {
+                width: '100%', minHeight: 44, display: 'flex', alignItems: 'stretch', gap: 10, padding: '11px 16px',
+                border: 'none', borderTop: `1px solid ${NV.bg}`, background: 'none', textAlign: 'left', cursor: readOnly ? 'default' : 'pointer',
+              };
+              const body = (
+                <>
                   <span style={{ width: 3, borderRadius: 3, background: k.color, flexShrink: 0 }} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -81,6 +95,7 @@ export default function AgendaList({
                       {hasTime(o.ev) && (
                         <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{tm}</span>
                       )}
+                      {badge}
                       {multi && <span style={{ fontSize: 11, color: NV.inkSoft, fontWeight: 600 }}>{fmtRange(o.start, o.end)}</span>}
                       {o.ev.repeat_rule && o.ev.repeat_rule !== 'none' && (
                         <span style={{ fontSize: 10.5, color: NV.faint, fontWeight: 600 }}>{o.ev.repeat_rule === 'weekly' ? '매주' : '매월'} 반복</span>
@@ -108,8 +123,11 @@ export default function AgendaList({
                     )}
                     <InspectorChips memo={o.ev.memo} marginTop={5} />
                   </div>
-                </button>
+                </>
               );
+              return readOnly
+                ? <div key={o.key} style={rowStyle}>{body}</div>
+                : <button key={o.key} onClick={() => onOpenEvent(o.ev)} style={rowStyle}>{body}</button>;
             })}
           </div>
         );

@@ -5,7 +5,7 @@ import MonthGrid, { KIND, kindStyle } from './MonthGrid';
 import AgendaList from './AgendaList';
 import EventSheet from './EventSheet';
 import { holidaysInMonth } from './holidays';
-import { NV, expandOccurrences, monthRange, monthWeeks, todayStr, toDate } from './util';
+import { NV, daysBetween, expandOccurrences, monthRange, monthWeeks, todayStr, toDate } from './util';
 import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 // ─────────────────────────────────────────────
@@ -132,8 +132,17 @@ export default function ScheduleTab(props: {
   userInfo: any; elevators: any[]; sites: any[]; companyTeams?: string[];
   initYear?: number; initMonth?: number;
   onCalChange?: (y: number, m: number) => void;
+  /** 'exam' = 검사 일정 탭(/inspect › 검사 일정) — kind='exam' 175건만 · 읽기 전용 · 요약 띠 표시 */
+  kindScope?: 'all' | 'exam';
+  /** /inspection/schedule A안 — 상단 유형 필터 칩 [점검] [검사] [공사] [기타] (검사 기본 OFF) */
+  showKindFilter?: boolean;
 }) {
   const { userInfo, elevators, sites, companyTeams, initYear, initMonth, onCalChange } = props;
+  const examOnly = props.kindScope === 'exam';
+  const showKindFilter = !!props.showKindFilter && !examOnly;
+  // 유형 필터 칩 상태 — 검사(exam) 칩은 기본 OFF(자체점검·공사·기타만 노출). 켜면 검사 107건 그대로 보인다.
+  const [kindOn, setKindOn] = useState<Record<string, boolean>>({ inspection: true, exam: false, work: true, etc: true });
+  const kindOf = (ev: any) => (KIND[ev?.kind] ? ev.kind : 'inspection');
   const { toast, node: toastNode } = useToast();
   const confirm = useConfirm();
   const isAdmin = userInfo?.role === 'admin' || userInfo?.superAdmin === true;
@@ -199,14 +208,16 @@ export default function ScheduleTab(props: {
       }
       setNeedSql(false);
       setLoadErr('');
-      setEvents(mergeGroups(data || []));
+      const merged = mergeGroups(data || []);
+      // 검사 일정 탭: kind='exam' 만 재사용(같은 schedule_events 행 — 알림·동기화 100% 호환, DB 변경 0)
+      setEvents(examOnly ? merged.filter((r: any) => r.kind === 'exam') : merged);
     } catch (e: any) {
       console.error('일정 조회 실패', e);
       toast('일정을 불러오지 못했어요: ' + (e?.message || e));
     } finally {
       setLoading(false);
     }
-  }, [userInfo?.companyId]);
+  }, [userInfo?.companyId, examOnly]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -218,12 +229,29 @@ export default function ScheduleTab(props: {
   const gridFrom = weeks[0][0];
   const gridTo = weeks[weeks.length - 1][6];
 
-  // 반복 일정 전개 (현재 팀 필터가 고른 일정만 — 달력·통계·오늘 일정·목록 모두 같은 결과를 쓴다)
+  // 유형 필터(점검 일정 A안) — 칩이 켜진 유형만 달력·통계·목록·오늘 일정에 반영
+  const kindFiltered = useMemo(
+    () => (showKindFilter ? scopedEvents.filter((ev: any) => !!kindOn[kindOf(ev)]) : scopedEvents),
+    [scopedEvents, showKindFilter, kindOn]
+  );
+  // 유형 칩 건수 — 이 달에 걸친 일정 수(팀 필터 적용 · 칩 필터와 무관한 전체)
+  const kindCounts = useMemo(() => {
+    const mk = `${cal.y}-${String(cal.m).padStart(2, '0')}`;
+    const cnt: Record<string, number> = { inspection: 0, exam: 0, work: 0, etc: 0 };
+    scopedEvents.forEach((ev: any) => {
+      const s = String(ev.start_date || '').slice(0, 7);
+      const e = String(ev.end_date || ev.start_date || '').slice(0, 7);
+      if (s <= mk && e >= mk) cnt[kindOf(ev)] = (cnt[kindOf(ev)] || 0) + 1;
+    });
+    return cnt;
+  }, [scopedEvents, cal.y, cal.m]);
+
+  // 반복 일정 전개 (현재 팀 필터·유형 필터가 고른 일정만 — 달력·통계·오늘 일정·목록 모두 같은 결과를 쓴다)
   const occurrences = useMemo(
-    () => scopedEvents
+    () => kindFiltered
       .flatMap((ev: any) => expandOccurrences(ev, gridFrom, gridTo))
       .sort((a: any, b: any) => (a.start === b.start ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start))),
-    [scopedEvents, gridFrom, gridTo]
+    [kindFiltered, gridFrom, gridTo]
   );
 
   const monthOcc = occurrences.filter((o) => o.end >= mStart && o.start <= mEnd);
@@ -232,12 +260,23 @@ export default function ScheduleTab(props: {
   // 목록 보기: 이번 달 + 다음 달 전체를 따로 펼쳐서 '다음 달' 구분선으로 나눈다
   // (occurrences 는 달력 그리드 범위 안에서만 펼쳐져 있어 다음 달 앞부분만 잡히므로 여기서 다시 펼침)
   const listOcc = useMemo(
-    () => scopedEvents
+    () => kindFiltered
       .flatMap((ev: any) => expandOccurrences(ev, mStart, nextRange.end))
       .filter((o: any) => o.end >= mStart && o.start <= nextRange.end)
       .sort((a: any, b: any) => (a.start === b.start ? a.end.localeCompare(b.end) : a.start.localeCompare(b.start))),
-    [scopedEvents, mStart, nextRange.end]
+    [kindFiltered, mStart, nextRange.end]
   );
+
+  // 검사 일정 요약 띠 — 이번 달 검사 수 · 정기/정밀 · 오늘 검사 · D-7 임박 · 기한초과
+  const examStats = useMemo(() => {
+    if (!examOnly) return null;
+    const jeonggi = monthOcc.filter((o: any) => /정기/.test(String(o.ev.title || ''))).length;
+    const jeongmil = monthOcc.filter((o: any) => /정밀/.test(String(o.ev.title || ''))).length;
+    const todayCnt = monthOcc.filter((o: any) => o.start === today).length;
+    const soon = monthOcc.filter((o: any) => { const d = daysBetween(today, o.start); return d >= 1 && d <= 7; }).length;
+    const late = scopedEvents.filter((ev: any) => String(ev.start_date || '') < today).length;
+    return { total: monthOcc.length, jeonggi, jeongmil, todayCnt, soon, late };
+  }, [examOnly, monthOcc, today, scopedEvents]);
 
   const openNew = (dates?: string[]) => {
     setEditing(dates ? { start_date: dates[0], end_date: dates[dates.length - 1] } : null);
@@ -416,8 +455,6 @@ export default function ScheduleTab(props: {
 
   return (
     <>
-      {/* 오늘 일정 알림 */}
-      {!loading && todayOcc.length > 0 && <TodayBar occ={todayOcc} onOpen={openEdit} />}
       {needSql && (
         <div style={{ padding: '12px 14px', marginBottom: 12, borderRadius: 12, background: NV.warnBg, border: `1px solid ${NV.warnBorder}`, fontSize: 12.5, color: NV.warnText, lineHeight: 1.65 }}>
           <b>일정 저장소 설정이 필요해요.</b>
@@ -425,6 +462,40 @@ export default function ScheduleTab(props: {
           <div style={{ marginTop: 6, color: NV.warnText }}>SQL Editor → supabase/schedule_events.sql 전체 붙여넣기 → RUN → 새로고침</div>
         </div>
       )}
+
+      {/* 유형 필터 칩 (점검 일정 A안) — [점검 N] [검사 N] [공사 N] [기타 N] · 검사 칩 기본 OFF.
+          칩을 켜면 검사 107건이 기존처럼 그대로 달력에 나타난다. */}
+      {showKindFilter && (
+        <div className="lf-kindrow" role="group" aria-label="일정 유형 표시">
+          <span className="klab">유형</span>
+          {([
+            ['inspection', '점검', 'var(--insp-k-insp)'],
+            ['exam', '검사', 'var(--insp-k-exam)'],
+            ['work', '공사', 'var(--insp-k-work)'],
+            ['etc', '기타', 'var(--insp-k-etc)'],
+          ] as const).map(([k, label, col]) => {
+            const on = !!kindOn[k];
+            return (
+              <button
+                key={k}
+                type="button"
+                className={`lf-kindchip ${on ? 'on' : 'off'}`}
+                aria-pressed={on}
+                onClick={() => setKindOn((prev) => ({ ...prev, [k]: !prev[k] }))}
+              >
+                <span className="bx" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                </span>
+                <span className="kd" style={{ background: col }} aria-hidden="true" />
+                {label} <span className="kn">{kindCounts[k] || 0}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 오늘 일정 알림 (검사 일정 탭은 요약 띠의 '오늘 검사'로 대신 보여 줌) */}
+      {!loading && !examOnly && todayOcc.length > 0 && <TodayBar occ={todayOcc} onOpen={openEdit} />}
 
       {/* 툴바 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap', rowGap: 10 }}>
@@ -448,20 +519,22 @@ export default function ScheduleTab(props: {
         )}
 
         <div style={{ flex: 1 }} />
-        {/* 보기 전환 + 등록 (좁은 화면에서 한 덩어리로 줄바꿈) */}
+        {/* 보기 전환 + 등록 (좁은 화면에서 한 덩어리로 줄바꿈) — 검사 일정 탭은 동기화 데이터라 등록 버튼 없음 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
           <Tabs items={[['month', '월간'], ['list', '목록']]} value={view} onChange={(v) => setView(v as any)} />
-          <button
-            type="button"
-            onClick={() => openNew(picked.length ? picked : undefined)}
-            style={{
-              minHeight: 44, height: 44, padding: '0 14px', borderRadius: 10, border: 'none',
-              background: NV.accentFill, color: NV.onAccent, fontSize: 13, fontWeight: 800, cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0,
-            }}
-          >
-            <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1, marginTop: -1 }}>+</span> 일정
-          </button>
+          {!examOnly && (
+            <button
+              type="button"
+              onClick={() => openNew(picked.length ? picked : undefined)}
+              style={{
+                minHeight: 44, height: 44, padding: '0 14px', borderRadius: 10, border: 'none',
+                background: NV.accentFill, color: NV.onAccent, fontSize: 13, fontWeight: 800, cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0,
+              }}
+            >
+              <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1, marginTop: -1 }}>+</span> 일정
+            </button>
+          )}
         </div>
       </div>
 
@@ -493,10 +566,28 @@ export default function ScheduleTab(props: {
 
       {loading ? (
         <Panel><div style={{ padding: 48, textAlign: 'center', color: NV.faint, fontSize: 13 }}>일정을 불러오는 중...</div></Panel>
-      ) : view === 'month' ? (
+      ) : (
+        <>
+          {/* 검사 일정 요약 띠 — 이번 달 검사 N · 정기/정밀 · 오늘 검사 · D-7 임박 · 기한초과 */}
+          {examOnly && examStats && (
+            <div className="lf-xsummary" role="group" aria-label="이번 달 검사 요약">
+              <div className="xs-main">
+                <span className="xs-n">{examStats.total}</span>
+                <span className="xs-l">
+                  {cal.m}월 {teamFilter === '전체' ? '전체' : teamFilter} 검사<br />정기 {examStats.jeonggi} · 정밀 {examStats.jeongmil}
+                </span>
+              </div>
+              <div className="xs-stats">
+                <div className="xs-stat today"><span className="xs-k">오늘 검사</span><span className="xs-v">{examStats.todayCnt}<small>건</small></span></div>
+                <div className="xs-stat soon"><span className="xs-k">D-7 임박</span><span className="xs-v">{examStats.soon}<small>건</small></span></div>
+                <div className="xs-stat late"><span className="xs-k">기한초과</span><span className="xs-v">{examStats.late}<small>건</small></span></div>
+              </div>
+            </div>
+          )}
+      {view === 'month' ? (
         <div style={{
           display: 'grid', gap: 14, alignItems: 'start',
-          gridTemplateColumns: wide ? 'minmax(0, 1fr) 296px' : 'minmax(0, 1fr)',
+          gridTemplateColumns: wide && !examOnly ? 'minmax(0, 1fr) 296px' : 'minmax(0, 1fr)',
         }}>
           <div style={{ minWidth: 0 }}>
             <MonthGrid
@@ -506,9 +597,11 @@ export default function ScheduleTab(props: {
               onOpenEvent={openEdit}
               onQuickAdd={(ds) => openNew([ds])}
               teamColor={teamColor}
+              exam={examOnly}
+              readOnly={examOnly}
             />
           </div>
-          {wide && (
+          {wide && !examOnly && (
             <div>
               <MonthSide y={cal.y} m={cal.m} occ={monthOcc} onOpenEvent={openEdit} />
             </div>
@@ -516,10 +609,12 @@ export default function ScheduleTab(props: {
         </div>
       ) : (
         <AgendaList occ={listOcc} onOpenEvent={openEdit} teamColor={teamColor} elevators={elevators}
-          mEnd={mEnd} nextLabel={`${nextY}년 ${nextM}월`} />
+          mEnd={mEnd} nextLabel={`${nextY}년 ${nextM}월`} exam={examOnly} readOnly={examOnly} />
+      )}
+        </>
       )}
 
-      {sheetOpen && (
+      {sheetOpen && !examOnly && (
         <EventSheet
           init={editing}
           sites={sites}

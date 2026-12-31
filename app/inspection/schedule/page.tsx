@@ -127,7 +127,7 @@ export default function InspectionSchedulePage() {
       <PageHeader
         maxWidth={960}
         backHref={`/inspection?y=${curYM.y}&m=${curYM.m}`}
-        backLabel="점검"
+        backLabel="점검·일정"
         eyebrow={userInfo?.companyDisplayName || '점검 일정'}
         title="점검 일정"
       />
@@ -141,17 +141,37 @@ export default function InspectionSchedulePage() {
         {loading ? (
           <div style={{ padding: 60, textAlign: 'center', color: LF.faint, fontSize: 13 }}>로딩 중...</div>
         ) : (
-          <ScheduleTab
-            userInfo={userInfo}
-            elevators={elevators}
-            sites={sites}
-            companyTeams={companyTeams}
-            initYear={initYear}
-            initMonth={initMonth}
-            onCalChange={(y, m) => {
-              setCurYM((p) => (p.y === y && p.m === m ? p : { y, m }));
-            }}
-          />
+          <>
+            {/* A안 바로가기 배너 — 검사 일정은 「검사·일정」 탭(/inspect?tab=schedule)으로 이동 (배너 어디를 눌러도 이동) */}
+            <button
+              type="button"
+              className="lf-xbanner"
+              data-exam-link="/inspect?tab=schedule"
+              aria-label="검사 일정은 검사·일정 탭에서 보세요 — 검사 일정 보기"
+              onClick={() => router.push('/inspect?tab=schedule')}
+            >
+              <span className="bic" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 9.8h17M8 3.2v3.6M16 3.2v3.6" /></svg>
+              </span>
+              <span className="btx">
+                검사 일정은 「검사·일정」 탭에서 보세요
+                <small>점검 일정에는 자체점검·공사·기타만 표시됩니다. 검사 일정은 「검사·일정 › 검사 일정」에서 봅니다.</small>
+              </span>
+              <span className="blink">검사 일정 보기 →</span>
+            </button>
+            <ScheduleTab
+              userInfo={userInfo}
+              elevators={elevators}
+              sites={sites}
+              companyTeams={companyTeams}
+              initYear={initYear}
+              initMonth={initMonth}
+              showKindFilter
+              onCalChange={(y, m) => {
+                setCurYM((p) => (p.y === y && p.m === m ? p : { y, m }));
+              }}
+            />
+          </>
         )}
       </div>
 

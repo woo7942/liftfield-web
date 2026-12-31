@@ -2278,6 +2278,17 @@ select.lf-tsm-inp {
 .lf-insp .lf-subtab:focus-visible { outline: 2px solid #2B4257; outline-offset: 2px; }
 @media (min-width: 420px) { .lf-insp .lf-subtabs { width: 336px; } }
 
+/* 검사 탭(/inspect) 상단 2탭 알약 [현황·조건부 | 검사 일정] — 점검 탭 .lf-subtabs 와 같은 모양
+   (.lf-inspt 루트에서는 .lf-insp 규칙이 안 걸려 같은 규칙을 .lf-inspt 로 한 벌 더 둔다) */
+.lf-inspt .lf-subtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 100%; max-width: 336px; padding: 3px; margin: 0 0 14px; background: #EEF2F6; border-radius: 14px; box-shadow: inset 0 0 0 1px #D3DCE5; box-sizing: border-box; }
+.lf-inspt .lf-subtab { position: relative; min-width: 44px; height: 44px; padding: 0 10px; margin: 0; border: none; border-radius: 11px; background: transparent; color: #475569; font-family: inherit; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; line-height: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; cursor: pointer; box-sizing: border-box; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease; -webkit-tap-highlight-color: transparent; }
+.lf-inspt .lf-subtab svg { width: 17px; height: 17px; flex: 0 0 auto; display: block; }
+.lf-inspt .lf-subtab:hover:not(.on) { background: rgba(43, 66, 87, .07); color: #2B4257; }
+.lf-inspt .lf-subtab:active:not(.on) { background: rgba(43, 66, 87, .12); }
+.lf-inspt .lf-subtab.on { background: #2B4257; color: #FFFFFF; font-weight: 800; box-shadow: 0 2px 6px rgba(43, 66, 87, .28), inset 0 1px 0 rgba(255, 255, 255, .10); cursor: default; }
+.lf-inspt .lf-subtab:focus-visible { outline: 2px solid #2B4257; outline-offset: 2px; }
+@media (min-width: 420px) { .lf-inspt .lf-subtabs { width: 336px; } }
+
 /* ── 오버레이 · 시트(모달) 공통 ── */
 .lf-insp-ov {
   position: fixed; inset: 0; background: rgba(16,19,25,.48);
@@ -4663,15 +4674,16 @@ tr.lf-sel td{background:#F1F5F9 !important}
 }
 
 .lf-adpill {
-  position: relative; display: flex; align-items: stretch; height: 62px; padding: 0 4px; border-radius: 31px;
+  /* 2026-12-31: 5칸 균등 그리드 — 라벨 길이(홈·현장·고장접수·점검·일정·전체)와 무관하게 같은 너비·간격 */
+  position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 2px; align-items: stretch; height: 62px; padding: 0 4px; border-radius: 31px;
   background: rgba(255,255,255,.84);
   -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
   border: 1px solid rgba(255,255,255,.9);
   box-shadow: 0 0 0 1px rgba(196,207,220,.6), 0 14px 30px -10px rgba(15,23,42,.28), 0 3px 8px rgba(15,23,42,.07);
 }
 
-/* 일반 슬롯 (홈 · 현장 · 점검 · 전체) */
-.lf-aditem { flex: 1 1 0; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #64748B; border-radius: 30px; }
+/* 일반 슬롯 (홈 · 현장 · 점검·일정 · 전체) */
+.lf-aditem { width: 100%; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #64748B; border-radius: 30px; }
 .lf-adic { display: flex; align-items: center; justify-content: center; width: 40px; height: 26px; border-radius: 13px; }
 .lf-aditem .lf-adlab { font-size: 11px; font-weight: 700; letter-spacing: -.2px; }
 .lf-aditem.lf-on, .lf-aditem.lf-moreon { color: #2B4257; }
@@ -4679,7 +4691,7 @@ tr.lf-sel td{background:#F1F5F9 !important}
 .lf-aditem.lf-on .lf-adlab, .lf-aditem.lf-moreon .lf-adlab { font-weight: 800; }
 
 /* 가운데 🔴고장접수 — 알약 위로 솟은 원형 (52px · 16px 솟음) */
-.lf-adfault { flex: 1 1 0; min-width: 0; height: 60px; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 7px; border-radius: 30px; }
+.lf-adfault { width: 100%; min-width: 0; height: 60px; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 7px; border-radius: 30px; }
 .lf-adfault .lf-adlab { font-size: 11px; font-weight: 800; color: #DC2626; letter-spacing: -.3px; }
 .lf-adcircle {
   position: absolute; top: -16px; left: 50%; transform: translateX(-50%); width: 52px; height: 52px; border-radius: 50%;
@@ -5883,6 +5895,68 @@ body:has(.lf-mo) .aw { display: none !important; }
 .insp-teambadge i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 @media (max-width: 359px) { .insp-tchip { height: 36px; padding: 0 10px; font-size: 12px; } .insp-teambadge { height: 36px; padding: 0 10px; font-size: 12px; } }
 
+/* ─────────────────────────────────────────────
+   검사 일정 이동 A안 (2026-12-31) — NV 토큰(var(--insp-*))만 사용 → 라이트/다크 자동
+   · .lf-xsummary   /inspect › 검사 일정 요약 띠 (이번 달 검사 수 · 정기/정밀 · 오늘/D-7 임박/기한초과)
+   · .lf-kindrow    /inspection/schedule 유형 필터 칩 [점검] [검사] [공사] [기타] (검사 기본 OFF)
+   · .lf-xbanner    /inspection/schedule 상단 바로가기 배너 → /inspect?tab=schedule
+   · .lf-xbadge     날짜 상세 · 목록의 오늘 / D-n 임박 / 기한초과 뱃지
+   ───────────────────────────────────────────── */
+.lf-xsummary { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; background: var(--insp-surface); border: 1px solid var(--insp-border); border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; min-width: 0; }
+.lf-xsummary .xs-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.lf-xsummary .xs-n { font-size: 26px; font-weight: 800; letter-spacing: -.04em; color: var(--insp-k-exam); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lf-xsummary .xs-l { font-size: 12px; font-weight: 600; color: var(--insp-muted); line-height: 1.45; }
+.lf-xsummary .xs-stats { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.lf-xsummary .xs-stat { display: flex; flex-direction: column; gap: 1px; padding: 4px 10px 5px; border-radius: 10px; background: var(--insp-surface-2); border: 1px solid var(--insp-border); min-width: 76px; }
+.lf-xsummary .xs-k { font-size: 10.5px; font-weight: 700; color: var(--insp-muted); white-space: nowrap; }
+.lf-xsummary .xs-v { font-size: 15px; font-weight: 800; line-height: 1.25; color: var(--insp-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lf-xsummary .xs-v small { font-size: 11px; font-weight: 700; color: var(--insp-muted); margin-left: 1px; }
+.lf-xsummary .xs-stat.today .xs-v { color: var(--insp-accent); }
+.lf-xsummary .xs-stat.soon .xs-v { color: var(--insp-warn-text); }
+.lf-xsummary .xs-stat.late .xs-v { color: var(--insp-danger); }
+@media (max-width: 420px) {
+  .lf-xsummary { padding: 9px 12px; gap: 8px 10px; }
+  .lf-xsummary .xs-stats { margin-left: 0; width: 100%; }
+  .lf-xsummary .xs-stat { flex: 1 1 0; min-width: 0; padding: 4px 8px 5px; }
+}
+
+.lf-kindrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.lf-kindrow .klab { font-size: 11px; font-weight: 800; color: var(--insp-faint); letter-spacing: .02em; margin-right: 2px; }
+.lf-kindchip { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--insp-border); background: var(--insp-surface); color: var(--insp-faint); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; font-family: inherit; }
+.lf-kindchip .bx { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--insp-faint); display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; }
+.lf-kindchip .bx svg { width: 11px; height: 11px; display: none; }
+.lf-kindchip .kd { width: 9px; height: 9px; border-radius: 2.5px; flex: none; }
+.lf-kindchip .kn { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--insp-faint); }
+.lf-kindchip.on { color: var(--insp-ink); font-weight: 800; }
+.lf-kindchip.on .bx { background: var(--insp-accent-fill); border-color: var(--insp-accent-fill); color: #fff; }
+.lf-kindchip.on .bx svg { display: block; }
+.lf-kindchip.on .kn { color: var(--insp-ink-soft); }
+.lf-kindchip.off .kd { opacity: .35; }
+@media (max-width: 420px) {
+  .lf-kindrow { gap: 4px; }
+  .lf-kindrow .klab { display: none; }
+  .lf-kindchip { height: 34px; padding: 0 8px; font-size: 12px; gap: 4px; }
+  .lf-kindchip .bx { width: 14px; height: 14px; }
+  .lf-kindchip .kd { width: 8px; height: 8px; }
+}
+
+.lf-xbanner { display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 14px; margin: 0 0 12px; border-radius: 14px; background: var(--insp-k-exam-soft); border: 1px solid var(--insp-k-exam); border-color: color-mix(in srgb, var(--insp-k-exam) 45%, transparent); flex-wrap: wrap; width: 100%; text-align: left; cursor: pointer; font-family: inherit; box-sizing: border-box; }
+.lf-xbanner .bic { width: 30px; height: 30px; border-radius: 9px; background: var(--insp-k-exam); color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.lf-xbanner .bic svg { width: 16px; height: 16px; }
+.lf-xbanner .btx { min-width: 0; flex: 1 1 180px; font-size: 13px; font-weight: 800; color: var(--insp-ink); line-height: 1.45; word-break: keep-all; }
+.lf-xbanner .btx small { display: block; font-size: 11.5px; font-weight: 600; color: var(--insp-ink-soft); margin-top: 1px; }
+.lf-xbanner .blink { flex: none; min-height: 44px; padding: 0 14px; border-radius: 11px; border: none; background: var(--insp-k-exam); color: #fff; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+:root[data-theme="dark"] .lf-xbanner .blink, :root[data-theme="dark"] .lf-xbanner .bic { color: #1E1B2E; }
+@media (max-width: 420px) {
+  .lf-xbanner { gap: 8px; padding: 10px; }
+  .lf-xbanner .blink { width: 100%; justify-content: center; }
+}
+
+.lf-xbadge { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 5px; line-height: 1.5; white-space: nowrap; border: 1px solid transparent; }
+.lf-xbadge.today { background: var(--insp-accent-fill); color: var(--insp-on-accent); }
+.lf-xbadge.soon { background: var(--insp-warn-bg); color: var(--insp-warn-text); border-color: var(--insp-warn-border); }
+.lf-xbadge.late { background: var(--insp-holiday-bg); color: var(--insp-danger); border-color: color-mix(in srgb, var(--insp-danger) 35%, transparent); }
+
 /* ============================================================
    검사일정 알림 (B안) — 플로팅 알림 벨 + 알림 시트 + 홈 배너
    시안: work/ui-audit/exam-alerts/mockup.png (퍼플 #7C3AED · 앰버/레드 D-chip)
@@ -6362,6 +6436,11 @@ body:has(.lf-mo) .aw { display: none !important; }
 :root[data-theme="dark"] .lf-insp .lf-subtab:hover:not(.on){color:#CBD5E1}
 :root[data-theme="dark"] .lf-insp .lf-subtab.on{background:#22364C;color:#F1F5F9}
 :root[data-theme="dark"] .lf-insp .lf-subtab:focus-visible{outline:2px solid #475569}
+:root[data-theme="dark"] .lf-inspt .lf-subtabs{background:#2A394E;box-shadow:inset 0 0 0 1px #3A4A5E}
+:root[data-theme="dark"] .lf-inspt .lf-subtab{color:#CBD5E1}
+:root[data-theme="dark"] .lf-inspt .lf-subtab:hover:not(.on){background:rgba(148,163,184,.12);color:#E2E8F0}
+:root[data-theme="dark"] .lf-inspt .lf-subtab.on{background:#22364C;color:#F1F5F9}
+:root[data-theme="dark"] .lf-inspt .lf-subtab:focus-visible{outline:2px solid #475569}
 :root[data-theme="dark"] .lf-insp-sheet{background:#1E293B}
 :root[data-theme="dark"] .lf-insp-head{border-bottom:1px solid #334155;background:#1E293B}
 :root[data-theme="dark"] .lf-insp-x{color:#94A3B8}
