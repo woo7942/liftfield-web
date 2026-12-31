@@ -25,6 +25,17 @@ comment on column public.companies.feature_flags is
   '회사별 전용 메뉴·기능 스위치 — { hiddenMenus?: string[], customAddonEnabled?: boolean, customMenus?: {id,label}[] }. ''{}'' = 기본 메뉴 10종 전부 ON · 애드온 OFF. 쓰기는 lf_admin_update_company_feature_flags RPC 만';
 
 -- ─────────────────────────────────────────────
+-- 1-2) super_admin SELECT 정책 — 운영자 콘솔이 회사별 스위치 값을 읽을 수 있게
+--      실DB companies RLS: companies_auth [ALL] ((id = my_company_id()) OR (owner_uid = auth.uid()::text))
+--      → super_admin(company_id='__system__')은 companies 행을 못 읽어 값이 기본값으로만 보임
+--      → PERMISSIVE SELECT 정책 1개 추가(기존 정책은 그대로 — OR 로 합쳐짐 · super_admin 에게만 SELECT)
+-- ─────────────────────────────────────────────
+drop policy if exists companies_select_super_admin on public.companies;
+create policy companies_select_super_admin
+  on public.companies for select to authenticated
+  using (public.lf_is_super_admin());
+
+-- ─────────────────────────────────────────────
 -- 2) 래퍼 RPC — super_admin 확인 · 사유 필수 · 값 검증 · 감사 로그(before/after)
 -- ─────────────────────────────────────────────
 create or replace function public.lf_admin_update_company_feature_flags(
@@ -152,3 +163,7 @@ select proname, prosecdef, prorettype::regtype as returns
 select count(*) as companies_rows,
        count(*) filter (where feature_flags = '{}'::jsonb) as default_flags_rows
   from public.companies;
+select policyname, cmd, roles::text, qual
+  from pg_policies
+ where schemaname = 'public' and tablename = 'companies'
+ order by policyname;

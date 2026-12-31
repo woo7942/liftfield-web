@@ -16,6 +16,9 @@ select id, coalesce(company_name, name) as company, feature_flags
 -- 1) 래퍼 RPC 제거
 drop function if exists public.lf_admin_update_company_feature_flags(text, jsonb, text);
 
+-- 1-2) super_admin SELECT 정책 제거 (migration 1-2 에서 추가한 것만)
+drop policy if exists companies_select_super_admin on public.companies;
+
 -- 2) 컬럼 제거
 alter table public.companies drop column if exists feature_flags;
 
