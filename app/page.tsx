@@ -109,8 +109,8 @@ const FAQS = [
     a: <>데이터는 <b>회사별로 완전히 분리</b>되어 있습니다(행 수준 보안, RLS). 다른 회사의 현장·금액·이름은 조회되지 않으며, AI 연동 키도 발급한 회사의 범위 안에서만 동작합니다.</>,
   },
   {
-    q: '애드온은 꼭 다 켜야 하나요?',
-    a: <>아니요. 출퇴근·현장 경비·TBM 일지·근무표는 <b>회사별 스위치</b>로 필요한 것만 켭니다. 기본 메뉴 10종은 모든 회사에 기본으로 켜져 있습니다.</>,
+    q: '애드온(선택 옵션)은 꼭 켜야 하나요?',
+    a: <>아니요. 출퇴근·현장 경비·TBM 일지·근무표는 <b>필요한 회사만 추가 요금으로 열어 드리는 유료 선택 옵션</b>입니다. 신청한 회사의 관리자·팀원 메뉴에 함께 나타나며, 기본 메뉴 10종은 모든 회사에 기본 포함됩니다. 요금은 회사 규모에 맞춰 별도로 안내해 드립니다. 원하는 전용 메뉴가 따로 있으면 맞춤 제작도 가능합니다(별도 협의).</>,
   },
   {
     q: 'AI 비서 연동 키는 무엇인가요?',
@@ -361,7 +361,7 @@ export default function HomePage() {
         </div>
         <div className={`a-mnav${menuOpen ? ' is-open' : ''}`} id="aMnav">
           <a className="ml" href="#features" onClick={closeMenu}>주요 기능</a>
-          <a className="ml" href="#addons" onClick={closeMenu}>애드온 ON/OFF</a>
+          <a className="ml" href="#addons" onClick={closeMenu}>애드온(선택 옵션)</a>
           <a className="ml" href="#plans" onClick={closeMenu}>개인 · 회사</a>
           <a className="ml" href="#trust" onClick={closeMenu}>보안 · AI 연동</a>
           <a className="ml" href="#join" onClick={closeMenu}>초대코드 합류</a>
@@ -489,7 +489,7 @@ export default function HomePage() {
             <div className="a-stat"><b>20년<small>+</small></b><span>승강기 현장 경력</span></div>
             <div className="a-stat"><b>124<small>개 기종</small></b><span>9개 제조사 매뉴얼·에러코드 수록</span></div>
             <div className="a-stat"><b>2시간</b><span>넘긴 고장은 미처리콜로 자동 표시</span></div>
-            <div className="a-stat"><b>10<small>종 + 애드온 4종</small></b><span>기본 메뉴에 필요한 애드온만 ON</span></div>
+            <div className="a-stat"><b>10<small>종 + 선택 옵션 4종</small></b><span>기본 포함 10종 · 선택 옵션은 추가 요금(별도 안내)</span></div>
             <div className="a-stat"><b>14일</b><span>회사 무료 체험 · 카드 등록 없음</span></div>
           </div>
         </section>
@@ -499,8 +499,8 @@ export default function HomePage() {
           <div className="wrap">
             <div className="sec-head">
               <div className="kicker">주요 기능 10</div>
-              <h2>현장에서 자주 쓰는 <em>핵심 6가지</em>와,<br />필요할 때 켜는 <em>애드온 4가지</em>.</h2>
-              <p>탭을 누르면 실제 화면이 바로 바뀝니다. 모든 화면은 가상 예시이며, 실제 서비스 화면은 현장명·금액·이름을 블러 처리했습니다.</p>
+              <h2>현장에서 자주 쓰는 <em>핵심 6가지</em>와,<br />필요한 회사만 추가하는 <em>선택 옵션 4가지</em>.</h2>
+              <p>탭을 누르면 실제 화면이 바로 바뀝니다. 애드온 4종은 신청한 회사에만 추가 요금으로 열어 드리는 유료 선택 옵션입니다. 모든 화면은 가상 예시이며, 실제 서비스 화면은 현장명·금액·이름을 블러 처리했습니다.</p>
             </div>
 
             <div className="a-tabs">
@@ -525,8 +525,8 @@ export default function HomePage() {
                 </div>
               </div>
               <div className="a-tg">
-                <div className="a-tgl">애드온 <b>4</b> <em>회사별 ON/OFF</em></div>
-                <div className="a-tgbtns" role="tablist" aria-label="애드온 4종">
+                <div className="a-tgl">선택 옵션 <b>4</b> <em>추가 요금 · 별도 안내</em></div>
+                <div className="a-tgbtns" role="tablist" aria-label="선택 옵션(애드온) 4종">
                   {ADDON_TABS.map((t) => (
                     <button
                       key={t.key}
@@ -693,7 +693,7 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="a-pinfo">
-                  <span className="a-pbadge a-pbadge--addon">애드온 A1 · 출퇴근 관리 · 회사별 ON/OFF</span>
+                  <span className="a-pbadge a-pbadge--addon">애드온 A1 · 출퇴근 관리 · 선택 옵션(추가 요금)</span>
                   <h3>현장 반경 200m 안에서 찍힌 출퇴근만 인정합니다.</h3>
                   <p className="a-pdesc">출근 버튼 한 번이면 GPS로 위치를 확인해 기록합니다. 현장 밖에서 출발하면 ‘직출’, 일을 마치고 다른 곳에서 마치면 ‘직퇴’로 한 번에 남습니다. 기준 시각 08:30을 넘기면 지각으로 자동 판정합니다.</p>
                   <ul className="a-pbul">
@@ -714,7 +714,7 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="a-pinfo">
-                  <span className="a-pbadge a-pbadge--addon">애드온 A2 · 현장 경비·영수증 · 회사별 ON/OFF</span>
+                  <span className="a-pbadge a-pbadge--addon">애드온 A2 · 현장 경비·영수증 · 선택 옵션(추가 요금)</span>
                   <h3>영수증 사진 한 장, 무료 OCR이 날짜·항목·금액을 읽습니다.</h3>
                   <p className="a-pdesc">현장에서 쓴 주차비·소모품·식대를 영수증 사진으로 청구합니다. 글자는 기기 안에서만 읽습니다 — 서버로 보내지 않습니다. 승인·반려와 월별 정산까지 관리자가 한 화면에서 처리합니다.</p>
                   <ul className="a-pbul">
@@ -735,7 +735,7 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="a-pinfo">
-                  <span className="a-pbadge a-pbadge--addon">애드온 A3 · TBM 안전일지 · 회사별 ON/OFF</span>
+                  <span className="a-pbadge a-pbadge--addon">애드온 A3 · TBM 안전일지 · 선택 옵션(추가 요금)</span>
                   <h3>TBM 일지와 손글씨 서명, 점검용 PDF까지 한 번에.</h3>
                   <p className="a-pdesc">작업 전 안전 체크리스트 5항목을 확인하고, 현장 사진과 참석자 손글씨 서명을 받아 TBM 일지를 남깁니다. 미서명·사진 누락 건은 따로 표시됩니다.</p>
                   <ul className="a-pbul">
@@ -756,7 +756,7 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="a-pinfo">
-                  <span className="a-pbadge a-pbadge--addon">애드온 A4 · 근무표·숙직표 · 회사별 ON/OFF</span>
+                  <span className="a-pbadge a-pbadge--addon">애드온 A4 · 근무표·숙직표 · 선택 옵션(추가 요금)</span>
                   <h3>맞교대·대타를 챙기고, 야간·주말 고장은 당직자에게 자동 배정.</h3>
                   <p className="a-pdesc">주간 근무표를 캘린더로 짜고 맞교대·대타 요청을 관리자 승인으로 처리합니다. 평일 근무시간(08:30~17:30) 밖과 주말·공휴일에 들어온 고장은 당직·숙직자에게 자동으로 배정됩니다.</p>
                   <ul className="a-pbul">
@@ -772,7 +772,7 @@ export default function HomePage() {
             </div>
 
             <div className="a-pfoot">
-              <span className="a-pfoot-hint">탭을 눌러 다른 기능도 확인해 보세요 — 핵심 6종 + 애드온 4종.</span>
+              <span className="a-pfoot-hint">탭을 눌러 다른 기능도 확인해 보세요 — 핵심 6종 + 선택 옵션 4종.</span>
               <span className="mocknote"><Lock />모든 화면은 가상 예시입니다 · 실제 화면은 개인정보 블러 처리</span>
             </div>
           </div>
@@ -784,22 +784,23 @@ export default function HomePage() {
             <div className="a-adm-grid">
               <div>
                 <div className="sec-head">
-                  <div className="kicker">회사별 스위치</div>
-                  <h2>쓰는 회사만 켭니다.<br />기본 메뉴 10종 위에 <em>필요한 애드온만</em>.</h2>
-                  <p>출퇴근·현장 경비·TBM 일지·근무표는 운영자가 회사별로 켜고 끕니다. 켠 회사의 관리자·팀원 메뉴에만 나타나고, 기본 메뉴 10종은 모든 회사에 기본으로 켜져 있습니다.</p>
+                  <div className="kicker">선택 옵션 · 추가 요금</div>
+                  <h2>쓰는 회사만 추가합니다.<br />기본 메뉴 10종 위에 <em>필요한 옵션만</em>.</h2>
+                  <p>출퇴근·현장 경비·TBM 일지·근무표는 신청하신 회사에만 추가 요금으로 열어 드립니다. 열면 해당 회사의 관리자·팀원 메뉴에 함께 나타나며, 기본 메뉴 10종은 모든 회사에 기본 포함됩니다.</p>
                 </div>
                 <ul className="a-adm-notes">
-                  <li><Check /><span><b>스위치 4개는 서로 독립</b> — 하나를 켜도 다른 애드온 상태는 그대로입니다.</span></li>
+                  <li><Check /><span><b>스위치 4개는 서로 독립</b> — 하나를 켜도 다른 옵션 상태는 그대로입니다.</span></li>
                   <li><Check /><span><b>1인 기사부터 수십 명 업체까지</b> 같은 구조 — 직원 이름 기준으로 배정·기록합니다.</span></li>
-                  <li><Check /><span>관리자 화면과 팀원 화면에 <b>함께 반영</b>됩니다.</span></li>
+                  <li><Check /><span>옵션을 열면 <b>관리자·팀원 메뉴에 함께 반영</b>됩니다.</span></li>
+                  <li><Check /><span><b>회사별 전용 메뉴 맞춤 제작</b> — 우리 회사만의 업무 흐름이 있으면 별도 협의로 제작해 해당 회사에만 열어 드립니다.</span></li>
                 </ul>
-                <span className="a-try"><i aria-hidden="true" />오른쪽 스위치를 눌러 직접 켜고 꺼 보세요</span>
+                <span className="a-try"><i aria-hidden="true" />오른쪽 스위치로 미리 체험해 보세요</span>
               </div>
 
               <div className="a-demo" id="aDemo">
                 <div className="a-demo-top">
                   <span className="a-demo-co"><i aria-hidden="true" />㈜한결엘리베이터 <em>· 가상 회사</em></span>
-                  <span className="a-demo-cnt">관리자 메뉴 <b id="aCount">{menuCount}</b>개</span>
+                  <span className="a-demo-cnt">전체 메뉴 <b id="aCount">{menuCount}</b>개</span>
                 </div>
                 <div className="a-demo-body">
                   <div className="a-sws">
@@ -819,8 +820,8 @@ export default function HomePage() {
                       </div>
                     ))}
                   </div>
-                  <div className="a-side" aria-label="관리자 메뉴 미리보기">
-                    <div className="a-side-t">관리자 홈 메뉴</div>
+                  <div className="a-side" aria-label="회사 사용 메뉴 미리보기">
+                    <div className="a-side-t">전체 메뉴 (기본 10 + 옵션)</div>
                     <ul className="a-side-list" id="aMenu">
                       {MENU_BASE.map((m) => (
                         <li className="a-si" key={m.label}><i aria-hidden="true">{m.icon}</i>{m.label}</li>
@@ -831,16 +832,17 @@ export default function HomePage() {
                           key={a.key}
                           data-addon-row={a.key}
                           hidden={!addonOn[a.key]}
-                        ><i aria-hidden="true">{a.icon}</i>{a.name}<em>ADD-ON</em></li>
+                        ><i aria-hidden="true">{a.icon}</i>{a.name}<em>유료 옵션</em></li>
                       ))}
                     </ul>
                   </div>
                 </div>
                 <div className="a-demo-foot" id="aDemoStatus" role="status" aria-live="polite">
                   {onAddons.length
-                    ? (<>애드온 <b>{onAddons.length}개</b> 켜짐 — {onAddons.map((a) => a.name).join(', ')} 메뉴가 추가되었습니다.</>)
-                    : '애드온 0개 켜짐 — 기본 메뉴 10종만 표시됩니다.'}
+                    ? (<>선택 옵션 <b>{onAddons.length}개</b> 켜짐 — {onAddons.map((a) => a.name).join(', ')} 메뉴가 추가되었습니다.</>)
+                    : '선택 옵션 0개 켜짐 — 기본 메뉴 10종만 표시됩니다.'}
                 </div>
+                <p className="a-demo-note">미리 체험해 보세요 — 신청 시 선택하신 옵션만 추가 요금으로 열어 드립니다.</p>
               </div>
             </div>
           </div>
@@ -881,10 +883,10 @@ export default function HomePage() {
                   <li><Check /><span><b>운영 대시보드</b> — 전체 현장·팀·기사 현황 통합</span></li>
                   <li><Check /><span><b>초대코드</b>로 팀원 합류 · 팀별 현장 배분</span></li>
                   <li><Check /><span>자재 신청 <b>접수·수령·교체완료 승인</b> 워크플로</span></li>
-                  <li><Check /><span><b>애드온 4종</b> 회사별 ON/OFF · 팀원·휴가·월간 일정 관리</span></li>
+                  <li><Check /><span><b>선택 옵션 4종</b> — 필요한 회사만 추가 요금으로 열기(별도 안내) · 팀원·휴가·월간 일정 관리</span></li>
                 </ul>
                 <div className="a-pprice">
-                  <div className="a-pbox"><div><b>비용 · 체험</b><span>14일 무료 체험(카드 등록 없음) → 유료 구독. 기간·요금은 회사 규모에 맞춰 안내합니다.</span></div></div>
+                  <div className="a-pbox"><div><b>비용 · 체험</b><span>14일 무료 체험(카드 등록 없음) → 유료 구독. 기간·요금은 회사 규모에 맞춰 안내하며, 선택 옵션은 필요한 회사만 추가 요금으로 열어 드립니다(별도 안내).</span></div></div>
                   <Link className="a-pcta" href="/signup?type=company">🏢 회사로 시작</Link>
                   <p className="a-pfoot-note">체험 기간에는 결제 정보를 입력하지 않습니다</p>
                 </div>
@@ -915,7 +917,7 @@ export default function HomePage() {
               <div className="a-cmp-row" role="row">
                 <div role="rowheader">메뉴</div>
                 <div role="cell">기본 메뉴 10종 (회사·팀 관리 숨김)</div>
-                <div role="cell">기본 10종 + 애드온 4종 ON/OFF</div>
+                <div role="cell">기본 10종 + 선택 옵션 4종(필요한 회사만 추가 요금 · 별도 안내)</div>
               </div>
               <div className="a-cmp-row" role="row">
                 <div role="rowheader">데이터</div>
@@ -1066,7 +1068,7 @@ export default function HomePage() {
               <div className="foot-col">
                 <h5>서비스</h5>
                 <a href="#features">주요 기능</a>
-                <a href="#addons">애드온 ON/OFF</a>
+                <a href="#addons">애드온(선택 옵션)</a>
                 <a href="#plans">개인 vs 회사</a>
                 <a href="#trust">보안 · AI 연동</a>
                 <a href="#faq">자주 묻는 질문</a>
