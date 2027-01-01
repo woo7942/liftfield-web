@@ -30,6 +30,7 @@ const PATHS: Record<string, React.ReactNode> = {
   image: <><rect x="3.5" y="4.5" width="13" height="11" rx="2" /><circle cx="7.3" cy="8.2" r="1.3" /><path d="m4 14 3.6-3.3 2.6 2.3 2.3-2 3.5 3" /></>,
   alert: <path d="M10 3.5 17 16H3zM10 8v3.6M10 13.6v.4" />,
   info: <><circle cx="10" cy="10" r="6.6" /><path d="M10 9v4.2M10 6.6v.3" /></>,
+  trash: <path d="M4.5 6.5h11M8 6.5V4.8h4v1.7M6 6.5l.7 9.2h6.6l.7-9.2M8.6 9v4M11.4 9v4" />,
 };
 
 export type ExpIconName = keyof typeof PATHS;

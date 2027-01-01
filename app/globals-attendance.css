@@ -871,3 +871,10 @@
   .lf-att .att-adm-top { gap: 8px; }
   .lf-att .att-adm-topr { gap: 0; }
 }
+
+/* ---------- 관리자 전용 삭제(65단계) — 출퇴근 기록 행 · 모바일 카드 ---------- */
+.lf-att .att-tbl th.th-act, .lf-att .att-tbl td.td-act { text-align: right; white-space: nowrap; width: 92px; }
+.lf-att .att-tbl td.td-act .lf-delbtn { height: 30px; padding: 0 8px; font-size: 12px; }
+.lf-att .m-card-foot { align-items: center; }
+.lf-att .m-card-foot b { margin-right: auto; }
+.lf-att .m-card-foot .lf-delbtn { flex: none; }

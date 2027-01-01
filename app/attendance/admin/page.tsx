@@ -16,7 +16,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
-import { useToast } from '@/components/ui/UiFeedbackProvider';
+import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import { holidayOf } from '@/lib/korean-holidays';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import { useUniformChips } from '@/lib/useUniformChips';
@@ -28,7 +28,7 @@ import {
 import { normalizeSiteRow, pinFromRecord, type SiteCoordMap, type SiteLite } from '@/lib/attendanceGeo';
 import AttendanceMapModal, { type AttMapGroup } from '@/components/attendance/AttendanceMapModal';
 import {
-  AttAlert, AttArrowIn, AttArrowOut, AttCalendar, AttChevL, AttChevR, AttClock, AttDownload, AttSearch, AttSwap,
+  AttAlert, AttArrowIn, AttArrowOut, AttCalendar, AttChevL, AttChevR, AttClock, AttDownload, AttSearch, AttSwap, AttTrash,
   Badges, LocLine,
 } from '@/components/attendance/parts';
 
@@ -89,6 +89,7 @@ function KpiCard({ k }: { k: Kpi }) {
 export default function AttendanceAdminPage() {
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -209,6 +210,42 @@ export default function AttendanceAdminPage() {
     if (!inPin && !outPin) return;
     setModal({ group: { dateLabel, in: inPin, out: outPin }, pin });
   }, [siteCoords]);
+
+  // ─── 관리자 전용 삭제(65단계) — 확인 모달 → attendance_records DELETE(RLS: 같은 회사 admin) ───
+  const askDeleteRecord = useCallback(async (m: Member, rec: AttendanceRecord) => {
+    if (!me) return;
+    const nm = m.name || '이름 없음';
+    const inTxt = rec.clock_in_at ? `${kstHM(rec.clock_in_at)}${rec.in_site_name ? ` · ${rec.in_site_name}` : ''}` : '기록 없음';
+    const outTxt = rec.clock_out_at ? `${kstHM(rec.clock_out_at)}${rec.out_site_name ? ` · ${rec.out_site_name}` : ''}` : '기록 없음';
+    const ok = await confirm({
+      title: '출퇴근 기록을 삭제할까요?',
+      body: '삭제하면 되돌릴 수 없어요. 출근·퇴근 시각과 위치·메모가 함께 지워집니다.',
+      confirmLabel: '삭제',
+      cancelLabel: '취소',
+      danger: true,
+      details: [
+        { label: '날짜', value: labelFull(date) },
+        { label: '팀원', value: `${nm}${m.team ? ` · ${m.team}` : ''}` },
+        { label: '출근', value: inTxt },
+        { label: '퇴근', value: outTxt },
+      ],
+    });
+    if (!ok) return;
+    try {
+      const { data, error } = await supabase.from('attendance_records').delete()
+        .eq('id', rec.id).eq('company_id', me.companyId).select('id');
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        toast.error('삭제하지 못했어요 — 이미 삭제됐거나 권한이 없어요.');
+        return;
+      }
+      setDailyRecords((prev) => prev.filter((r) => r.id !== rec.id));
+      setMonthRecords((prev) => prev.filter((r) => r.id !== rec.id));
+      toast.success(`${nm} · ${labelFull(date)} 출퇴근 기록을 삭제했어요`);
+    } catch (e: any) {
+      toast.error('출퇴근 기록을 삭제하지 못했어요: ' + (e?.message || '알 수 없는 오류'));
+    }
+  }, [confirm, date, me, toast]);
 
   // ─── 일별 계산 ───
   //   · 주말·공휴일에도 근무가 있는 회사라(보스: "근무가 있기 때문에 주말·공휴일 다 상관없어 우린") 휴무일 빈 화면으로 숨기지 않는다
@@ -530,7 +567,7 @@ export default function AttendanceAdminPage() {
                 <div className="tbl-wrap att-card" data-testid="att-daily-table">
                   <table className="att-tbl">
                     <thead>
-                      <tr><th>팀원</th><th>출근</th><th>퇴근</th><th>근무시간</th><th>상태</th></tr>
+                      <tr><th>팀원</th><th>출근</th><th>퇴근</th><th>근무시간</th><th>상태</th><th className="th-act">관리</th></tr>
                     </thead>
                     <tbody>
                       {dailyData.filtered.map((r) => {
@@ -567,6 +604,17 @@ export default function AttendanceAdminPage() {
                             </td>
                             <td><span className="dur">{dur}</span></td>
                             <td><div className="badges"><Badges list={r.badges} /></div></td>
+                            <td className="td-act">
+                              {rec ? (
+                                <button
+                                  type="button" className="lf-delbtn" data-testid={`att-del-${rec.id}`}
+                                  aria-label={`${r.member.name} ${labelFull(date)} 출퇴근 기록 삭제`}
+                                  onClick={() => askDeleteRecord(r.member, rec)}
+                                >
+                                  {AttTrash(14)}<span>삭제</span>
+                                </button>
+                              ) : <span className="cell-dash">—</span>}
+                            </td>
                           </tr>
                         );
                       })}
@@ -610,7 +658,18 @@ export default function AttendanceAdminPage() {
                             ) : <span className="m-line-t dim">기록 없음</span>}
                           </div>
                         </div>
-                        <div className="m-card-foot"><span>근무시간</span><b>{dur}</b></div>
+                        <div className="m-card-foot">
+                          <span>근무시간</span><b>{dur}</b>
+                          {rec && (
+                            <button
+                              type="button" className="lf-delbtn" data-testid={`att-del-m-${rec.id}`}
+                              aria-label={`${r.member.name} ${labelFull(date)} 출퇴근 기록 삭제`}
+                              onClick={() => askDeleteRecord(r.member, rec)}
+                            >
+                              {AttTrash(14)}<span>삭제</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

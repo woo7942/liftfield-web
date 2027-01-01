@@ -1074,3 +1074,17 @@
 :root[data-theme="dark"] .lf-duty .lf-adtile.lf-tileaddon.lf-on { background: #1E3A5F; border-color: #2563EB; color: #F1F5F9; }
 :root[data-theme="dark"] .lf-duty .lf-adtile.lf-tileaddon.lf-on .lf-adbic { background: rgba(30,41,59,0.18); color: #F1F5F9; }
 :root[data-theme="dark"] .lf-duty .lf-adtile.lf-tileaddon.lf-on .lf-adbl { color: #F1F5F9; }
+
+/* ---------- 관리자 전용 삭제(65단계) — 배정 칸 · 교대/대타 요청 카드 ---------- */
+.lf-duty .cal-nm { flex: 1; min-width: 0; }
+.lf-duty .cal-del {
+  flex: none; width: 22px; height: 22px; padding: 0; border-radius: 6px;
+  border: 1px solid var(--danger-line, #FCA5A5); background: var(--danger-bg, #FEE2E2); color: var(--danger, #991B1B);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.lf-duty .cal-del:hover:not(:disabled) { border-color: var(--danger, #991B1B); }
+.lf-duty .cal-del:focus-visible { outline: 2px solid var(--danger, #991B1B); outline-offset: 2px; }
+.lf-duty .cal-del:disabled { opacity: .55; cursor: default; }
+.lf-duty .cal-del .ic { font-size: 12px; }
+.lf-duty .rc-del-row { display: flex; justify-content: flex-end; }

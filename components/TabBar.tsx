@@ -149,11 +149,21 @@ const DESKTOP_MIN = 768; // 이 폭 이상 + 관리자일 때만 사이드바
 // ─────────────────────────────────────────────
 // ※ 캐시는 "로그인한 사용자 id" 와 함께 저장 → 같은 브라우저에서 계정을 바꿔도
 //    이전 판정이 남지 않음. account_type 컬럼이 아직 DB에 없어도 fetchUserProfile 이 재시도한다.
-const CACHE_KEY = "lf_account_mode_v1";
+// 2027-01-01(65단계): 구버전 캐시(v1)에 cid 없이 저장된 회사 계정이 남아 있으면
+//   useCompanyFlags 가 companyId=null 로 건너뛰어 애드온 메뉴가 사라지던 버그 → 키를 v2 로 올리고
+//   회사 계정은 cid 가 실제로 있을 때만 캐시를 신뢰한다(없으면 자동 재조회).
+const CACHE_KEY = "lf_account_mode_v2";
+const LEGACY_CACHE_KEYS = ["lf_account_mode_v1", "lf_is_admin", "lf_admin_v2"];
+type AccountCache = { uid: string; mode: AccountMode; cid?: string | null };
 type AccountInfo = { mode: AccountMode; companyId: string | null };
-let modeCache: { uid: string; mode: AccountMode; cid?: string | null } | null = null;
+let modeCache: AccountCache | null = null;
 
-function readCache(): { uid: string; mode: AccountMode; cid?: string | null } | null {
+function cacheValid(c: AccountCache | null, uid: string): c is AccountCache {
+  if (!c || c.uid !== uid) return false;
+  return c.mode === "personal" || !!c.cid;
+}
+
+function readCache(): AccountCache | null {
   if (modeCache) return modeCache;
   if (typeof window === "undefined") return null;
   try {
@@ -161,7 +171,7 @@ function readCache(): { uid: string; mode: AccountMode; cid?: string | null } | 
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 }
-function writeCache(v: { uid: string; mode: AccountMode; cid?: string | null } | null) {
+function writeCache(v: AccountCache | null) {
   modeCache = v;
   if (typeof window === "undefined") return;
   if (v) sessionStorage.setItem(CACHE_KEY, JSON.stringify(v));
@@ -174,8 +184,7 @@ function useAccountInfo(): AccountInfo | null {
 
   useEffect(() => {
     let alive = true;
-    sessionStorage.removeItem("lf_is_admin"); // 이전 버전 캐시 정리
-    sessionStorage.removeItem("lf_admin_v2");
+    for (const k of LEGACY_CACHE_KEYS) sessionStorage.removeItem(k); // 이전 버전 캐시 정리
 
     const resolve = async () => {
       const { data: { session } } = await supabase.auth.getSession();
@@ -183,7 +192,7 @@ function useAccountInfo(): AccountInfo | null {
       const uid = session.user.id;
 
       const c = readCache();
-      if (c && c.uid === uid) { if (alive) setInfo({ mode: c.mode, companyId: c.cid ?? null }); return; }
+      if (cacheValid(c, uid)) { if (alive) setInfo({ mode: c.mode, companyId: c.cid ?? null }); return; }
 
       const { data, accountType } = await fetchUserProfile(uid, "role, super_admin, company_id");
       const m: AccountMode =
@@ -202,7 +211,7 @@ function useAccountInfo(): AccountInfo | null {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") { writeCache(null); if (alive) setInfo({ mode: "company_member", companyId: null }); return; }
       const c = readCache();
-      if (session && (!c || c.uid !== session.user.id)) { writeCache(null); resolve(); }
+      if (session && !cacheValid(c, session.user.id)) { writeCache(null); resolve(); }
     });
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);

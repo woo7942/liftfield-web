@@ -16,7 +16,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
-import { useToast } from '@/components/ui/UiFeedbackProvider';
+import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
@@ -46,6 +46,7 @@ const wdOf = (ds: string) => DUTY_WEEKDAYS[dowOf(ds)];
 export default function DutyAdminPage() {
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
 
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
@@ -310,6 +311,83 @@ export default function DutyAdminPage() {
     }
   };
 
+  // ─── 관리자 전용 삭제(65단계) — 근무 배정(배정 칸) · 교대·대타 요청 ───
+  const askDeleteEntry = async (ds: string, slot: DutySlot, e: DutyEntry) => {
+    if (!me || busy) return;
+    const nm = e.user_name || memberById.get(e.user_id)?.name || '이름 없음';
+    const team = e.team || memberById.get(e.user_id)?.team || '';
+    const ok = await confirm({
+      title: `${slotLabel(slot)} 배정을 삭제할까요?`,
+      body: '삭제하면 되돌릴 수 없어요. 그 날짜 칸은 ‘미배정’이 되어 자동 순번 채우기 대상이 돼요.',
+      confirmLabel: '삭제',
+      cancelLabel: '취소',
+      danger: true,
+      details: [
+        { label: '날짜', value: `${dLabel(ds)} (${dLong(ds)})` },
+        { label: '구분', value: slotLabel(slot) },
+        { label: '담당자', value: `${nm}${team ? ` · ${team}` : ''}` },
+      ],
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.from('duty_roster_entries').delete()
+        .eq('id', e.id).eq('company_id', me.companyId).select('id');
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        toast.error('삭제하지 못했어요 — 이미 삭제됐거나 권한이 없어요.');
+        return;
+      }
+      setEntries((prev) => prev.filter((x) => x.id !== e.id));
+      await addLog('delete', `${slotLabel(slot)} 배정 삭제 · ${dLabel(ds)} · ${nm}`);
+      toast.success(`${dLabel(ds)} ${slotLabel(slot)} 배정을 삭제했어요`);
+    } catch (err: any) {
+      toast.error(dutyDbError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const askDeleteRequest = async (r: DutySwapRequest) => {
+    if (!me || busy) return;
+    const fromName = r.requester_name || memberById.get(r.requester_id)?.name || '요청자';
+    const toName = r.target_name || memberById.get(r.target_id)?.name || '상대';
+    const kindTxt = r.kind === 'swap' ? '맞교대' : '대타';
+    const ok = await confirm({
+      title: `${kindTxt} 요청을 삭제할까요?`,
+      body: r.status === 'approved'
+        ? '삭제하면 되돌릴 수 없어요. 이미 근무표에 반영된 배정은 그대로 남으니, 바꾸려면 근무표 배정을 따로 삭제해 주세요.'
+        : '삭제하면 되돌릴 수 없어요. 요청 기록이 목록과 변경 이력에서 빠집니다.',
+      confirmLabel: '삭제',
+      cancelLabel: '취소',
+      danger: true,
+      details: [
+        { label: '구분', value: kindTxt },
+        { label: '요청', value: `${fromName} → ${toName}` },
+        { label: '근무', value: `${dLabel(r.work_date)} · ${slotLabel(r.shift)}${r.kind === 'swap' && r.swap_date ? ` ↔ ${dLabel(r.swap_date)} · ${slotLabel(r.swap_shift || 'duty')}` : ''}` },
+        { label: '상태', value: requestStatusMeta(r).label },
+      ],
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.from('duty_swap_requests').delete()
+        .eq('id', r.id).eq('company_id', me.companyId).select('id');
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        toast.error('삭제하지 못했어요 — 이미 삭제됐거나 권한이 없어요.');
+        return;
+      }
+      setRequests((prev) => prev.filter((x) => x.id !== r.id));
+      await addLog('delete', `${kindTxt} 요청 삭제 · ${fromName} → ${toName} · ${dLabel(r.work_date)}`);
+      toast.success(`${kindTxt} 요청을 삭제했어요`);
+    } catch (err: any) {
+      toast.error(dutyDbError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // ─── 인쇄 · PDF 안내 ───
   const printRows = useMemo(() => dates.map((ds) => ({
     date: ds,
@@ -516,7 +594,17 @@ export default function DutyAdminPage() {
                             return (
                               <div className="cal-duty" key={slot} data-slot={slot} data-user={e?.user_id || ''}>
                                 <ShBadge shift={slot} />
-                                {e ? <><span className="cal-nm">{e.user_name || memberById.get(e.user_id)?.name || '이름 없음'}</span></> : <span className="cal-none">미배정</span>}
+                                {e ? <>
+                                  <span className="cal-nm">{e.user_name || memberById.get(e.user_id)?.name || '이름 없음'}</span>
+                                  <button
+                                    type="button" className="cal-del" data-testid={`duty-del-entry-${e.id}`}
+                                    aria-label={`${dLabel(ds)} ${slotLabel(slot)} ${e.user_name || memberById.get(e.user_id)?.name || ''} 배정 삭제`}
+                                    title="배정 삭제" disabled={busy}
+                                    onClick={() => askDeleteEntry(ds, slot, e)}
+                                  >
+                                    <DutyIcon name="close" size={12} />
+                                  </button>
+                                </> : <span className="cal-none">미배정</span>}
                               </div>
                             );
                           })}
@@ -627,7 +715,7 @@ export default function DutyAdminPage() {
                       <div className="req-list">
                         {pendingAdmin.map((r) => (
                           <AdminRequestCard key={r.id} r={r} ctx="admin" st={st} memberName={(id) => memberById.get(id)?.name || ''} teamName={(id) => memberById.get(id)?.team || ''}
-                            busy={busy} onApprove={() => resolveRequest(r, 'approve')} onDeny={() => resolveRequest(r, 'deny')} />
+                            busy={busy} onApprove={() => resolveRequest(r, 'approve')} onDeny={() => resolveRequest(r, 'deny')} onDelete={() => askDeleteRequest(r)} />
                         ))}
                       </div>
                     ) : (
@@ -640,7 +728,8 @@ export default function DutyAdminPage() {
                         <div className="sec-h" style={{ marginTop: 14 }}><h3>상대 수락 대기</h3><span className="cnt">{pendingPeer.length}건</span></div>
                         <div className="req-list">
                           {pendingPeer.map((r) => (
-                            <AdminRequestCard key={r.id} r={r} ctx="admin" st={st} memberName={(id) => memberById.get(id)?.name || ''} teamName={(id) => memberById.get(id)?.team || ''} />
+                            <AdminRequestCard key={r.id} r={r} ctx="admin" st={st} memberName={(id) => memberById.get(id)?.name || ''} teamName={(id) => memberById.get(id)?.team || ''}
+                              busy={busy} onDelete={() => askDeleteRequest(r)} />
                           ))}
                         </div>
                       </>
@@ -650,7 +739,8 @@ export default function DutyAdminPage() {
                         <div className="sec-h" style={{ marginTop: 14 }}><h3>최근 처리</h3><span className="cnt">{doneReqs.length}건</span></div>
                         <div className="req-list">
                           {doneReqs.map((r) => (
-                            <AdminRequestCard key={r.id} r={r} ctx="admin" st={st} memberName={(id) => memberById.get(id)?.name || ''} teamName={(id) => memberById.get(id)?.team || ''} />
+                            <AdminRequestCard key={r.id} r={r} ctx="admin" st={st} memberName={(id) => memberById.get(id)?.name || ''} teamName={(id) => memberById.get(id)?.team || ''}
+                              busy={busy} onDelete={() => askDeleteRequest(r)} />
                           ))}
                         </div>
                       </>
@@ -821,7 +911,7 @@ export default function DutyAdminPage() {
 }
 
 // ─── 관리자용 교대 요청 카드 ───
-function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, onDeny }: {
+function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, onDeny, onDelete }: {
   r: DutySwapRequest;
   ctx: 'admin';
   st: DutySettings;
@@ -830,6 +920,7 @@ function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, o
   busy?: boolean;
   onApprove?: () => void;
   onDeny?: () => void;
+  onDelete?: () => void;
 }) {
   const meta = requestStatusMeta(r);
   const fromName = r.requester_name || memberName(r.requester_id) || '요청자';
@@ -892,6 +983,16 @@ function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, o
       {r.status === 'pending_peer' && (
         <div className="rc-actions">
           <span className="rc-note"><DutyIcon name="clock" size={13} /> 상대 팀원({toName})의 수락을 기다리는 중이에요</span>
+        </div>
+      )}
+      {onDelete && (
+        <div className="rc-del-row">
+          <button
+            type="button" className="lf-delbtn" data-testid={`adm-req-del-${r.id}`} disabled={busy} onClick={onDelete}
+            aria-label={`${fromName} → ${toName} ${r.kind === 'swap' ? '맞교대' : '대타'} 요청 삭제`}
+          >
+            <DutyIcon name="trash" size={14} />요청 삭제
+          </button>
         </div>
       )}
     </article>

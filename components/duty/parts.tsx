@@ -42,6 +42,7 @@ const PATHS: Record<string, React.ReactNode> = {
   download: <path d="M10 3.8v8.2M6.5 8.7 10 12.2l3.5-3.5M4.5 15.8h11" />,
   copy: <><rect x="7" y="7" width="9" height="9.5" rx="1.6" /><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v8a1.5 1.5 0 0 0 1.5 1.5H7" /></>,
   lock: <><rect x="4.5" y="9" width="11" height="8" rx="2" /><path d="M7 9V6.6a3 3 0 0 1 6 0V9" /></>,
+  trash: <path d="M4.5 6.5h11M8 6.5V4.8h4v1.7M6 6.5l.7 9.2h6.6l.7-9.2M8.6 9v4M11.4 9v4" />,
 };
 
 export type DutyIconName = keyof typeof PATHS;

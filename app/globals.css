@@ -9954,3 +9954,22 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
   .lf-impb { padding: 0 10px; gap: 6px; font-size: 12px; }
   .lf-impb-btn { padding: 5px 10px; font-size: 12px; }
 }
+
+/* ============================================================================
+   애드온 관리자 전용 — 행·모달 삭제 버튼 (65단계 · 2027-01-01)
+   · 관리자 화면(출퇴근·경비·TBM·근무표)에서만 렌더된다 — 일반 팀원 화면에는 붙지 않음
+   · 색은 전역 --lf-danger-* 토큰(라이트/다크 자동) — 대비 ≥ 4.5:1
+   ============================================================================ */
+.lf-delbtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 32px; padding: 0 10px; border-radius: 9px;
+  border: 1px solid var(--lf-danger-line); background: var(--lf-danger-soft); color: var(--lf-danger-text);
+  font-family: var(--lf-font); font-size: 12.5px; font-weight: 800; line-height: 1; white-space: nowrap;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; box-sizing: border-box;
+}
+.lf-delbtn:hover:not(:disabled) { border-color: var(--lf-danger); }
+.lf-delbtn:focus-visible { outline: 2px solid var(--lf-danger); outline-offset: 2px; }
+.lf-delbtn:disabled { opacity: .55; cursor: default; }
+.lf-delbtn .ic { font-size: 14px; }
+.lf-delbtn.is-lg { height: 40px; padding: 0 14px; border-radius: 11px; font-size: 13.5px; }
+.lf-delbtn.is-icon { width: 32px; padding: 0; }

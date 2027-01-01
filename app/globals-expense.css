@@ -1061,3 +1061,9 @@
   .lf-exp .ocr-txt b { font-size: 12px; }
   .lf-exp .ocr-txt i { font-size: 11px; }
 }
+
+/* ---------- 관리자 전용 삭제(65단계) — 경비 청구 행 · 상세 모달 ---------- */
+.lf-exp .td-chev.td-act { width: auto; }
+.lf-exp .td-act-in { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.lf-exp .td-act .lf-delbtn { height: 30px; padding: 0 8px; font-size: 12px; }
+.lf-exp .m-foot .exp-modal-del { margin-right: auto; }

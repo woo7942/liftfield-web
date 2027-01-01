@@ -39,6 +39,9 @@ export const AttSearch = (s = 30) => (
 export const AttClock = (s = 28) => (
   <svg width={s} height={s} viewBox="0 0 20 20" {...S} aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M10 6.3V10l2.4 1.6" /></svg>
 );
+export const AttTrash = (s = 14) => (
+  <svg width={s} height={s} viewBox="0 0 20 20" {...S} aria-hidden="true"><path d="M4.5 6.5h11M8 6.5V4.8h4v1.7M6 6.5l.7 9.2h6.6l.7-9.2M8.6 9v4M11.4 9v4" /></svg>
+);
 
 /** 배지 목록 */
 export function Badges({ list }: { list: string[] }) {

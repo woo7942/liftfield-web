@@ -17,7 +17,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
-import { useToast } from '@/components/ui/UiFeedbackProvider';
+import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import { useUniformChips } from '@/lib/useUniformChips';
 import {
@@ -62,6 +62,7 @@ function monthRange(ym: string): { from: string; to: string } {
 export default function TbmAdminPage() {
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
 
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
@@ -318,6 +319,61 @@ export default function TbmAdminPage() {
 
   const openRow = (id: string) => { setOpenId(id); };
 
+  // ─── 관리자 전용 삭제(65단계) — 확인 모달 → Storage 사진·서명 정리(실패해도 DB 삭제 진행) → tbm_logs DELETE(서명 CASCADE) ───
+  const askDeleteLog = async (l: TbmLog) => {
+    if (!me) return;
+    const sigs = sigsByLog[l.id] || [];
+    const w = writerOf(l);
+    const ph = photoPathsOf(l);
+    const ok = await confirm({
+      title: 'TBM 일지를 삭제할까요?',
+      body: '삭제하면 되돌릴 수 없어요. 일지와 참석자 서명 기록, 현장 사진·서명 이미지가 함께 지워집니다.',
+      confirmLabel: '삭제',
+      cancelLabel: '취소',
+      danger: true,
+      details: [
+        { label: '날짜', value: dateLabel(l.work_date) },
+        { label: '팀·작성자', value: `${l.team || TEAM_NONE} · ${w.name}` },
+        { label: '현장', value: l.site_name || '현장 미지정' },
+        { label: '작업 내용', value: l.content },
+        { label: '참석·서명', value: `${sigs.length}명 · ${signedCountOf(sigs)}/${sigs.length} 서명` },
+        { label: '사진', value: `${ph.length}장` },
+      ],
+    });
+    if (!ok) return;
+    let storageNote = '';
+    try {
+      // 1) 현장 사진 · 서명 이미지 정리 — 실패해도 DB 삭제는 막지 않고 안내만 한다
+      const paths: string[] = [
+        ...ph,
+        ...sigs.filter((s) => s.signed && s.signature_path).map((s) => s.signature_path as string),
+      ];
+      if (paths.length) {
+        try {
+          const { error: sErr } = await supabase.storage.from(TBM_BUCKET).remove(paths);
+          if (sErr) storageNote = '사진·서명 파일은 정리하지 못했어요(권한 또는 이미 삭제됨).';
+        } catch {
+          storageNote = '사진·서명 파일은 정리하지 못했어요.';
+        }
+      }
+      // 2) 일지 삭제 — tbm_signatures 는 FK ON DELETE CASCADE 로 함께 지워진다 (RLS: 같은 회사 admin)
+      const { data, error } = await supabase.from('tbm_logs').delete()
+        .eq('id', l.id).eq('company_id', me.companyId).select('id');
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        toast.error('삭제하지 못했어요 — 이미 삭제됐거나 권한이 없어요.');
+        return;
+      }
+      setLogs((prev) => prev.filter((x) => x.id !== l.id));
+      setSigsByLog((prev) => { const next = { ...prev }; delete next[l.id]; return next; });
+      setOpenId((cur) => (cur === l.id ? null : cur));
+      if (storageNote) toast.info(`TBM 일지를 삭제했어요 — ${dateLabel(l.work_date)} · ${l.content}. ${storageNote}`);
+      else toast.success(`TBM 일지를 삭제했어요 — ${dateLabel(l.work_date)} · ${l.content}`);
+    } catch (e: any) {
+      toast.error('TBM 일지를 삭제하지 못했어요: ' + (e?.message || '알 수 없는 오류'));
+    }
+  };
+
   // ─── 점검용 PDF (인쇄/PDF 저장) ───
   const printedAt = () => kstDateTime(new Date().toISOString());
 
@@ -548,11 +604,11 @@ export default function TbmAdminPage() {
                 <div className="tbl-wrap card" data-testid="tbm-table-wrap">
                   <table className="adm-tbl">
                     <thead>
-                      <tr><th>일자</th><th>팀</th><th>현장 · 작업 내용</th><th>인원</th><th>서명</th><th>사진</th><th>상태</th><th>상세</th></tr>
+                      <tr><th>일자</th><th>팀</th><th>현장 · 작업 내용</th><th>인원</th><th>서명</th><th>사진</th><th>상태</th><th>상세</th><th>관리</th></tr>
                     </thead>
                     <tbody data-testid="tbm-tbody">
                       {loading && logs.length === 0 ? (
-                        <tr><td colSpan={8}><div className="empty-state" role="status">불러오는 중…</div></td></tr>
+                        <tr><td colSpan={9}><div className="empty-state" role="status">불러오는 중…</div></td></tr>
                       ) : viewRows.map((l) => {
                         const sigs = sigsByLog[l.id] || [];
                         const s = signedCountOf(sigs);
@@ -586,6 +642,15 @@ export default function TbmAdminPage() {
                             <td><TbmStatusBadge status={st} /></td>
                             <td>
                               <button type="button" className="btn-detail" data-testid={`tbm-detail-${l.id}`} onClick={() => openRow(l.id)}>상세</button>
+                            </td>
+                            <td>
+                              <button
+                                type="button" className="lf-delbtn" data-testid={`tbm-del-${l.id}`}
+                                aria-label={`${dateLabel(l.work_date)} ${l.content} TBM 일지 삭제`}
+                                onClick={() => askDeleteLog(l)}
+                              >
+                                <TbmIcon name="trash" size={14} />삭제
+                              </button>
                             </td>
                           </tr>
                         );
@@ -625,6 +690,13 @@ export default function TbmAdminPage() {
                           <span>{ph ? `사진 ${ph}장` : '사진 없음'}</span>
                         </div>
                         <div className="m-card-foot">
+                          <button
+                            type="button" className="lf-delbtn" data-testid={`tbm-del-m-${l.id}`}
+                            aria-label={`${dateLabel(l.work_date)} ${l.content} TBM 일지 삭제`}
+                            onClick={() => askDeleteLog(l)}
+                          >
+                            <TbmIcon name="trash" size={14} />삭제
+                          </button>
                           <button type="button" className="btn-detail" data-testid={`tbm-detail-m-${l.id}`} onClick={() => openRow(l.id)}>상세 보기</button>
                         </div>
                       </article>
@@ -748,6 +820,9 @@ export default function TbmAdminPage() {
           <div className="mm-foot">
             <span className="mm-tip">공단·노동부 점검 대응 — 체크리스트·사진·서명을 1건 PDF로 묶어 보관</span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="lf-delbtn is-lg" data-testid="tbm-btn-delete" onClick={() => askDeleteLog(modalLog)}>
+                <TbmIcon name="trash" size={16} />일지 삭제
+              </button>
               <button type="button" className="btn" data-testid="tbm-modal-close" onClick={() => setOpenId(null)}>닫기</button>
               <button type="button" className="btn-pdf-pri" data-testid="tbm-pdf-detail" disabled={printing} onClick={onPrintDetail}>
                 <TbmIcon name="pdf" size={17} />점검용 PDF 저장

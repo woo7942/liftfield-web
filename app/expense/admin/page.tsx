@@ -17,7 +17,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
-import { useToast } from '@/components/ui/UiFeedbackProvider';
+import { useConfirm, useToast } from '@/components/ui/UiFeedbackProvider';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import { useUniformChips } from '@/lib/useUniformChips';
 import {
@@ -49,6 +49,7 @@ function roleLabel(role: string): string {
 export default function ExpenseAdminPage() {
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
 
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
@@ -293,6 +294,58 @@ export default function ExpenseAdminPage() {
     }
   };
 
+  // ─── 관리자 전용 삭제(65단계) — 확인 모달 → Storage 영수증 정리(실패해도 DB 삭제 진행) → expense_claims DELETE ───
+  const askDeleteClaim = async (c: ExpenseClaim) => {
+    if (!me || busy) return;
+    const mm = memberOf(c);
+    const cc = catOf(c.category);
+    const ok = await confirm({
+      title: '경비 청구를 삭제할까요?',
+      body: '삭제하면 되돌릴 수 없어요. 영수증 사진과 청구 기록이 함께 지워지고, 합계에서도 빠집니다.',
+      confirmLabel: '삭제',
+      cancelLabel: '취소',
+      danger: true,
+      details: [
+        { label: '날짜', value: `${c.spent_on} (${dateKo(c.spent_on)})` },
+        { label: '신청자', value: `${mm.name}${mm.team ? ` · ${mm.team}` : ''}` },
+        { label: '항목', value: cc.label },
+        { label: '금액', value: won(c.amount) },
+        { label: '상태', value: statusOf(c.status).label },
+        { label: '현장', value: c.site_name || '연결 없음' },
+      ],
+    });
+    if (!ok) return;
+    setBusy(true);
+    let storageNote = '';
+    try {
+      // 1) 영수증 첨부 정리 — 실패해도 DB 삭제는 막지 않고 안내만 한다
+      if (c.receipt_path) {
+        try {
+          const { error: sErr } = await supabase.storage.from(EXPENSE_RECEIPT_BUCKET).remove([c.receipt_path]);
+          if (sErr) storageNote = '영수증 사진은 정리하지 못했어요(권한 또는 이미 삭제됨).';
+        } catch {
+          storageNote = '영수증 사진은 정리하지 못했어요.';
+        }
+      }
+      // 2) 청구 기록 삭제 — RLS: 같은 회사 admin 만
+      const { data, error } = await supabase.from('expense_claims').delete()
+        .eq('id', c.id).eq('company_id', me.companyId).select('id');
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        toast.error('삭제하지 못했어요 — 이미 삭제됐거나 권한이 없어요.');
+        return;
+      }
+      setClaims((prev) => prev.filter((x) => x.id !== c.id));
+      setOpenId((cur) => (cur === c.id ? null : cur));
+      if (storageNote) toast.info(`경비 청구를 삭제했어요 — ${mm.name} · ${won(c.amount)}. ${storageNote}`);
+      else toast.success(`경비 청구를 삭제했어요 — ${mm.name} · ${won(c.amount)}`);
+    } catch (e: any) {
+      toast.error('경비 청구를 삭제하지 못했어요: ' + (e?.message || '알 수 없는 오류'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // ─── CSV 다운로드 (실제 파일 · 화면 필터 반영) ───
   const onCsv = () => {
     if (!me) return;
@@ -372,6 +425,14 @@ export default function ExpenseAdminPage() {
 
   const mCat = modalClaim ? catOf(modalClaim.category) : null;
   const mWho = modalClaim ? memberOf(modalClaim) : null;
+  const modalDeleteBtn = modalClaim ? (
+    <button
+      type="button" className="lf-delbtn is-lg exp-modal-del" data-testid="exp-btn-delete" disabled={busy}
+      onClick={() => askDeleteClaim(modalClaim)}
+    >
+      <ExpIcon name="trash" size={16} />기록 삭제
+    </button>
+  ) : null;
 
   return (
     <div className="lf-exp exp-adm" data-exp="admin">
@@ -549,7 +610,19 @@ export default function ExpenseAdminPage() {
                     </td>
                     <td className="td-amt">{won(c.amount)}</td>
                     <td><StatusBadge status={c.status} /></td>
-                    <td className="td-chev"><ExpIcon name="chevR" size={15} /></td>
+                    <td className="td-chev td-act">
+                      <span className="td-act-in">
+                        <button
+                          type="button" className="lf-delbtn" data-testid={`exp-del-${c.id}`}
+                          aria-label={`${mm.name} ${cc.label} ${won(c.amount)} 청구 삭제`}
+                          onClick={(e) => { e.stopPropagation(); askDeleteClaim(c); }}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
+                        >
+                          <ExpIcon name="trash" size={14} />삭제
+                        </button>
+                        <ExpIcon name="chevR" size={15} />
+                      </span>
+                    </td>
                   </tr>
                 );
               })}
@@ -663,6 +736,7 @@ export default function ExpenseAdminPage() {
                     </div>
                   </div>
                   <div className="m-foot">
+                    {modalDeleteBtn}
                     <button type="button" className="btn-soft" id="modalFootClose" data-testid="exp-modal-close" disabled={busy} onClick={() => setOpenId(null)}>닫기</button>
                   </div>
                 </>
@@ -673,6 +747,7 @@ export default function ExpenseAdminPage() {
                     <span><b>승인 완료</b>{modalClaim.decided_at ? ` · ${kstDateTime(modalClaim.decided_at)}` : ''}</span>
                   </div>
                   <div className="m-foot">
+                    {modalDeleteBtn}
                     <button type="button" className="btn-soft" id="modalFootClose" data-testid="exp-modal-close" onClick={() => setOpenId(null)}>닫기</button>
                   </div>
                 </>
@@ -686,6 +761,7 @@ export default function ExpenseAdminPage() {
                     </span>
                   </div>
                   <div className="m-foot">
+                    {modalDeleteBtn}
                     <button type="button" className="btn-soft" id="modalFootClose" data-testid="exp-modal-close" onClick={() => setOpenId(null)}>닫기</button>
                   </div>
                 </>

@@ -1166,3 +1166,8 @@
 /* 참석자 카드 머리 — 이름·소속/역할 묶음(att-who)이 남는 폭을 차지하고 안에서 줄바꿈 → 서명 배지·삭제 X 는 오른쪽 정렬 유지 */
 .lf-tbm .att-who { display: flex; align-items: center; gap: 4px 7px; flex-wrap: wrap; flex: 1 1 120px; min-width: 0; }
 .lf-tbm .att-who .att-role { white-space: nowrap; }
+
+/* ---------- 관리자 전용 삭제(65단계) — TBM 일지 행 · 카드 · 상세 모달 ---------- */
+.lf-tbm .m-card-foot { gap: 8px; align-items: center; }
+.lf-tbm .m-card-foot .lf-delbtn { margin-right: auto; }
+.lf-tbm .adm-tbl td .lf-delbtn { height: 30px; padding: 0 8px; font-size: 12px; }
