@@ -105,14 +105,24 @@ export default function InspectionSchedulePage() {
       // 호기 목록 (현장 선택 후 호기까지 지정할 때)
       const ids = mappedSites.map((s) => s.id);
       if (ids.length) {
+        // ・150현장 chunk + .order('id') + .range(0~999) 1,000행 페이징 — Supabase Data API Max rows=1000 대응
+        //   (1,000대 이후 호기가 일정 등록 호기 선택 목록에서 빠지지 않게 — 2027-01-01)
         const elevRows: any[] = [];
+        const PAGE = 1000;
         for (let i = 0; i < ids.length; i += 150) {
-          const { data } = await supabase
-            .from('elevators')
-            .select('id, hogi_no, elevator_no, dong, site_id')
-            .in('site_id', ids.slice(i, i + 150))
-            .order('hogi_no');
-          elevRows.push(...(data || []));
+          const chunk = ids.slice(i, i + 150);
+          for (let from = 0; ; from += PAGE) {
+            const { data, error } = await supabase
+              .from('elevators')
+              .select('id, hogi_no, elevator_no, dong, site_id')
+              .in('site_id', chunk)
+              .order('hogi_no')
+              .order('id')
+              .range(from, from + PAGE - 1);
+            if (error) break;
+            elevRows.push(...(data || []));
+            if (!data || data.length < PAGE) break;
+          }
         }
         setElevators(elevRows);
       }

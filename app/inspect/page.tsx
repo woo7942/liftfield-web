@@ -398,8 +398,10 @@ function InspectPageInner() {
   }, [userInfo, sites, selectedSite, mainTab]);
 
   // 검사 일정 탭 데이터(팀 목록·호기 라벨) — 탭을 처음 열 때 한 번만 조회
+  //  · userInfo 가 sites 보다 먼저 설정돼(sites 가 아직 빈 배열일 때) 이 effect 가 먼저 돌면
+  //    호기 목록을 빈 현장으로 조회하고 끝나버린다 → sites 가 채워진 뒤에 한 번만 실행되도록 대기
   useEffect(() => {
-    if (mainTab !== 'schedule' || !userInfo || schedLoadedRef.current) return;
+    if (mainTab !== 'schedule' || !userInfo || sites.length === 0 || schedLoadedRef.current) return;
     schedLoadedRef.current = true;
     (async () => {
       try {
@@ -407,11 +409,26 @@ function InspectPageInner() {
         setSchedTeams((teamData || []).map((t: any) => String(t.name || '')).filter(Boolean));
       } catch { setSchedTeams([]); }
       try {
+        // ・현장 id 를 한 번에 .in() 에 넣지 않고 150곳씩 나눠 조회
+        // ・Supabase(Data API)는 1회 최대 1,000행만 돌려준다(Max rows=1000) → .order('id') + .range() 로 끝까지 받는다
+        //   (이 처리가 없으면 1,000대 이후 호기가 검사·일정 탭 호기 라벨에서 사라진다 — 2027-01-01)
         const ids = sites.map((s: any) => s.id);
         const rows: any[] = [];
+        const PAGE = 1000;
         for (let i = 0; i < ids.length; i += 150) {
-          const { data } = await supabase.from('elevators').select('id, hogi_no, dong, site_id').in('site_id', ids.slice(i, i + 150)).order('hogi_no');
-          rows.push(...(data || []));
+          const chunk = ids.slice(i, i + 150);
+          for (let from = 0; ; from += PAGE) {
+            const { data, error } = await supabase
+              .from('elevators')
+              .select('id, hogi_no, dong, site_id')
+              .in('site_id', chunk)
+              .order('hogi_no')
+              .order('id')
+              .range(from, from + PAGE - 1);
+            if (error) { console.error('[inspect] schedElevators 조회 실패', error); break; }
+            rows.push(...(data || []));
+            if (!data || data.length < PAGE) break;
+          }
         }
         setSchedElevators(rows);
       } catch { setSchedElevators([]); }
@@ -443,14 +460,26 @@ function InspectPageInner() {
     if (!userInfo) return;
     setOverviewLoading(true);
     try {
+      // ・150현장 chunk + .order('id') + .range(0~999) 1,000행 페이징 — Supabase Data API Max rows=1000 대응
+      //   (1,000대 이후 호기가 임박 검사 알림 계산에서 빠지지 않게)
       const siteIds = sites.map((s: any) => s.id);
-      const { data: allElevs, error } = await supabase
-        .from('elevators')
-        .select('id, hogi_no, elevator_no, dong, installation_place, site_id')
-        .in('site_id', siteIds)
-        .eq('company_id', userInfo.companyId);
-
-      if (error) throw error;
+      const allElevs: any[] = [];
+      const PAGE = 1000;
+      for (let i = 0; i < siteIds.length; i += 150) {
+        const chunk = siteIds.slice(i, i + 150);
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await supabase
+            .from('elevators')
+            .select('id, hogi_no, elevator_no, dong, installation_place, site_id')
+            .in('site_id', chunk)
+            .eq('company_id', userInfo.companyId)
+            .order('id')
+            .range(from, from + PAGE - 1);
+          if (error) throw error;
+          allElevs.push(...(data || []));
+          if (!data || data.length < PAGE) break;
+        }
+      }
 
       const elevNos = (allElevs || []).map((e: any) => e.elevator_no).filter(Boolean) as string[];
 
