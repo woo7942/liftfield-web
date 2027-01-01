@@ -11,6 +11,9 @@
 //     → 청구는 expense_claims 에 status=pending 으로 INSERT (RLS: 본인 · 애드온 ON 회사만)
 //   · 내 청구 내역(월 이동) — 상태 배지(승인대기/승인완료/반려+사유) · 누르면 영수증 확대 모달(서명 URL)
 //   · 승인대기 청구는 모달에서 수정(폼으로 불러오기 · 같은 행 UPDATE) / 청구 취소(DELETE · 대기 상태만)
+//   · 영수증 무료 OCR(Tesseract.js · 브라우저 안에서만): 사진을 고르면 '영수증 읽는 중…' → 날짜·금액·가게명·항목 초안 자동 채움
+//     — 엔진은 처음 스캔할 때만 동적 로드(초기 번들 영향 0) · 사진은 외부로 전송되지 않음 · 실패해도 직접 입력으로 제출 가능
+//     — 사용자가 직접 고친 칸은 덮어쓰지 않음 · '다시 스캔' 버튼 1개
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -27,10 +30,20 @@ import {
 } from '@/lib/expense';
 import ExpModal from '@/components/expense/ExpModal';
 import { CatChip, ExpIcon, KvGrid, PayPill, StatusBadge } from '@/components/expense/parts';
+import {
+  hasDraftValue, ocrStageLabel, parseReceipt, runReceiptOcr, terminateReceiptOcr,
+} from '@/lib/expenseOcr';
 
 interface Me { uid: string; name: string; team: string; role: string; companyId: string }
 interface SiteOpt { id: string; name: string }
 type ErrField = 'date' | 'amount' | 'receipt' | null;
+interface OcrFilled { date: boolean; amount: boolean; memo: boolean; cat: boolean }
+type OcrState =
+  | { phase: 'idle' }
+  | { phase: 'loading'; pct: number; label: string }
+  | { phase: 'done'; filled: OcrFilled; kept: boolean }
+  | { phase: 'fail'; reason: 'empty' | 'error' };
+const NO_TOUCH = { date: false, amount: false, memo: false, cat: false };
 
 export default function ExpensePage() {
   const router = useRouter();
@@ -65,6 +78,13 @@ export default function ExpensePage() {
   const amountRef = useRef<HTMLInputElement | null>(null);
   const dateRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+
+  // ─── 영수증 OCR 초안 (브라우저 안에서만 · 실패해도 제출을 막지 않음) ───
+  const [ocr, setOcr] = useState<OcrState>({ phase: 'idle' });
+  const ocrRunRef = useRef(0);
+  const ocrBusyRef = useRef(false);
+  /** 사용자가 직접 고친 칸 — OCR 이 덮어쓰지 않는다 */
+  const touchedRef = useRef({ ...NO_TOUCH });
 
   // ─── 영수증 모달 ───
   const [modal, setModal] = useState<ExpenseClaim | null>(null);
@@ -173,6 +193,79 @@ export default function ExpensePage() {
 
   const openPicker = () => { fileRef.current?.click(); };
 
+  // ─── 영수증 OCR (Tesseract.js · 동적 로드 · 사진은 브라우저 밖으로 나가지 않음) ───
+  const dropOcr = () => {
+    ocrRunRef.current += 1;
+    const busy = ocrBusyRef.current;
+    ocrBusyRef.current = false;
+    setOcr({ phase: 'idle' });
+    if (busy) { terminateReceiptOcr().catch(() => { /* noop */ }); }
+  };
+
+  const cancelOcr = () => {
+    ocrRunRef.current += 1;
+    ocrBusyRef.current = false;
+    setOcr({ phase: 'idle' });
+    terminateReceiptOcr().catch(() => { /* noop */ });
+  };
+
+  const startOcr = async (f: File | null) => {
+    if (!f) return;
+    const run = ocrRunRef.current + 1;
+    ocrRunRef.current = run;
+    if (ocrBusyRef.current) {
+      ocrBusyRef.current = false;
+      try { await terminateReceiptOcr(); } catch { /* noop */ }
+    }
+    ocrBusyRef.current = true;
+    setOcr({ phase: 'loading', pct: 0, label: '영수증 준비 중' });
+    try {
+      const res = await runReceiptOcr(f, {
+        onProgress: (p) => {
+          if (ocrRunRef.current !== run) return;
+          const pct = Math.max(0, Math.min(100, Math.round((Number(p.progress) || 0) * 100)));
+          setOcr({ phase: 'loading', pct, label: ocrStageLabel(p.status) });
+        },
+      });
+      if (ocrRunRef.current !== run) return;
+      const draft = parseReceipt(res.text, { today });
+      const t = touchedRef.current;
+      const filled: OcrFilled = { date: false, amount: false, memo: false, cat: false };
+      if (draft.date && !t.date) { setDate(draft.date); filled.date = true; }
+      if (draft.amount && !t.amount) { setAmountStr(num(draft.amount)); filled.amount = true; }
+      if (draft.memo && !t.memo) { setMemo(draft.memo.slice(0, EXPENSE_MEMO_MAX)); filled.memo = true; }
+      if (draft.category && !t.cat) { setCat(draft.category); filled.cat = true; }
+      if (filled.date || filled.amount || filled.memo || filled.cat) {
+        clearErr();
+        setOcr({ phase: 'done', filled, kept: false });
+      } else if (hasDraftValue(draft)) {
+        setOcr({ phase: 'done', filled, kept: true });
+      } else {
+        setOcr({ phase: 'fail', reason: 'empty' });
+      }
+    } catch {
+      if (ocrRunRef.current !== run) return;
+      setOcr({ phase: 'fail', reason: 'error' });
+    } finally {
+      if (ocrRunRef.current === run) ocrBusyRef.current = false;
+    }
+  };
+
+  // 사용자가 직접 고친 칸은 '자동' 표시만 조용히 뗀다 (값은 그대로)
+  const markTouched = (k: keyof OcrFilled) => {
+    touchedRef.current[k] = true;
+    setOcr((prev) => (prev.phase === 'done' && prev.filled[k]
+      ? { ...prev, filled: { ...prev.filled, [k]: false }, kept: false }
+      : prev));
+  };
+
+  // OCR 엔진 정리(페이지 이탈)
+  useEffect(() => () => {
+    ocrRunRef.current += 1;
+    ocrBusyRef.current = false;
+    terminateReceiptOcr().catch(() => { /* noop */ });
+  }, []);
+
   const onPickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files && e.target.files[0] ? e.target.files[0] : null;
     e.target.value = ''; // 같은 파일을 다시 골라도 change 가 오게
@@ -184,11 +277,13 @@ export default function ExpensePage() {
     setFile(f);
     setPreviewUrl(URL.createObjectURL(f));
     setReceiptCleared(false);
+    startOcr(f); // 사진을 고르면 바로 영수증 읽기 시작 (취소·직접 입력 가능)
   };
 
   const removeReceipt = () => {
     revokePreview();
     setFile(null);
+    dropOcr();
     if (editing) setReceiptCleared(true);
     clearErr();
   };
@@ -200,6 +295,8 @@ export default function ExpensePage() {
     setAmountStr('');
     setMemo('');
     setSiteId('');
+    touchedRef.current = { ...NO_TOUCH };
+    dropOcr();
     if (!keepDate) setDate(today);
     clearErr();
   };
@@ -223,6 +320,8 @@ export default function ExpensePage() {
     setFile(null);
     setReceiptCleared(false);
     setModal(null);
+    touchedRef.current = { date: true, amount: true, memo: true, cat: true };
+    dropOcr();
     clearErr();
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* noop */ }
     toast.info('승인대기 청구를 수정 모드로 불러왔어요. 고친 뒤 [수정 저장]을 눌러 주세요.');
@@ -379,6 +478,11 @@ export default function ExpensePage() {
     { cls: 's-rej', k: 'rejected', ic: 'alert' as const, lbl: '반려', val: won(sums.rejAmt), sub: `${sums.rej.length}건` },
   ];
 
+  const ocrFilled = ocr.phase === 'done' ? ocr.filled : null;
+  const ocrTag = (k: keyof OcrFilled, label = '자동') => (ocrFilled && ocrFilled[k]
+    ? <span className="ocr-tag" data-testid={`exp-ocr-tag-${k}`}>{label}</span>
+    : null);
+
   const mCat = modal ? catOf(modal.category) : null;
   const mResult = !modal ? null : modal.status === 'approved' ? (
     <div className="m-result res-ok" data-testid="exp-modal-result">
@@ -464,24 +568,27 @@ export default function ExpensePage() {
 
             <form id="claimForm" noValidate onSubmit={onSubmit}>
               <div className="field">
-                <label className="field-lbl" htmlFor="fDate">날짜</label>
+                <label className="field-lbl" htmlFor="fDate">
+                  <span>날짜</span>
+                  {ocrTag('date')}
+                </label>
                 <input
-                  className={`input${errField === 'date' ? ' err' : ''}`}
+                  className={`input${errField === 'date' ? ' err' : ''}${ocrFilled && ocrFilled.date ? ' is-ocr' : ''}`}
                   type="date" id="fDate" ref={dateRef}
                   min={dateRange.min} max={dateRange.max} value={date}
                   data-testid="exp-date"
-                  onChange={(e) => { setDate(e.target.value); clearErr(); }}
+                  onChange={(e) => { setDate(e.target.value); markTouched('date'); clearErr(); }}
                 />
               </div>
 
               <div className="field">
-                <div className="field-lbl" id="lblCat"><span>항목</span></div>
+                <div className="field-lbl" id="lblCat"><span>항목</span>{ocrTag('cat', '자동 추천')}</div>
                 <div className="opt-row" role="radiogroup" aria-labelledby="lblCat" data-testid="exp-cat-row">
                   {EXPENSE_CATEGORIES.map((c) => (
                     <button
                       key={c.key} type="button" className="opt-btn" role="radio"
                       aria-checked={cat === c.key} data-cat={c.key} data-testid={`exp-cat-${c.key}`}
-                      onClick={() => { setCat(c.key); clearErr(); }}
+                      onClick={() => { setCat(c.key); markTouched('cat'); clearErr(); }}
                     >
                       <ExpIcon name={c.icon} size={15} /><span>{c.label}</span>
                     </button>
@@ -505,16 +612,20 @@ export default function ExpensePage() {
               </div>
 
               <div className="field">
-                <label className="field-lbl" htmlFor="fAmount">금액</label>
+                <label className="field-lbl" htmlFor="fAmount">
+                  <span>금액</span>
+                  {ocrTag('amount')}
+                </label>
                 <div className="amt-wrap">
                   <input
-                    className={`input${errField === 'amount' ? ' err' : ''}`}
+                    className={`input${errField === 'amount' ? ' err' : ''}${ocrFilled && ocrFilled.amount ? ' is-ocr' : ''}`}
                     type="text" inputMode="numeric" id="fAmount" ref={amountRef}
                     placeholder="0" autoComplete="off" value={amountStr}
                     data-testid="exp-amount"
                     onChange={(e) => {
                       const d = digitsOf(e.target.value);
                       setAmountStr(d ? num(Number(d)) : '');
+                      markTouched('amount');
                       clearErr();
                     }}
                   />
@@ -536,13 +647,16 @@ export default function ExpensePage() {
               <div className="field">
                 <label className="field-lbl" htmlFor="fMemo">
                   <span>한 줄 메모</span>
-                  <span className="cnt" data-testid="exp-memo-cnt">{memo.length}/{EXPENSE_MEMO_MAX}</span>
+                  <span className="fl-r">
+                    {ocrTag('memo')}
+                    <span className="cnt" data-testid="exp-memo-cnt">{memo.length}/{EXPENSE_MEMO_MAX}</span>
+                  </span>
                 </label>
                 <input
-                  className="input" type="text" id="fMemo" maxLength={EXPENSE_MEMO_MAX}
+                  className={`input${ocrFilled && ocrFilled.memo ? ' is-ocr' : ''}`} type="text" id="fMemo" maxLength={EXPENSE_MEMO_MAX}
                   placeholder="예: 아울렛 현장 방문 주차" autoComplete="off" value={memo}
                   data-testid="exp-memo"
-                  onChange={(e) => setMemo(e.target.value.slice(0, EXPENSE_MEMO_MAX))}
+                  onChange={(e) => { setMemo(e.target.value.slice(0, EXPENSE_MEMO_MAX)); markTouched('memo'); }}
                 />
               </div>
 
@@ -577,6 +691,11 @@ export default function ExpensePage() {
                           <button type="button" className="rc-mini" onClick={removeReceipt} data-testid="exp-receipt-remove">
                             <ExpIcon name="close" size={13} />빼기
                           </button>
+                          {file && ocr.phase === 'idle' && (
+                            <button type="button" className="rc-mini rc-mini-ocr" onClick={() => { startOcr(file); }} data-testid="exp-ocr-start">
+                              <ExpIcon name="receipt" size={13} />영수증 자동 스캔
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -589,7 +708,57 @@ export default function ExpensePage() {
                       </span>
                     </button>
                   )}
+
+                  {file && ocr.phase !== 'idle' && (
+                    <div className={`ocr-box is-${ocr.phase}`} data-testid="exp-ocr-panel" data-ocr-phase={ocr.phase} aria-live="polite">
+                      {ocr.phase === 'loading' && (
+                        <>
+                          <div className="ocr-row" role="status" data-testid="exp-ocr-status">
+                            <span className="ocr-spin" aria-hidden="true" />
+                            <span className="ocr-txt">
+                              <b>영수증 읽는 중… {ocr.pct}%</b>
+                              <i>{ocr.label} · 취소하고 직접 입력해도 돼요</i>
+                            </span>
+                            <button type="button" className="rc-mini" onClick={cancelOcr} data-testid="exp-ocr-cancel">취소</button>
+                          </div>
+                          <div className="ocr-bar" aria-hidden="true"><span style={{ width: `${Math.max(6, ocr.pct)}%` }} /></div>
+                        </>
+                      )}
+                      {ocr.phase === 'done' && (
+                        <div className="ocr-row" role="status" data-testid="exp-ocr-done">
+                          <span className="ocr-ic ok" aria-hidden="true"><ExpIcon name="check" size={13} /></span>
+                          <span className="ocr-txt">
+                            <b data-testid="exp-ocr-hint">
+                              {ocr.kept
+                                ? '영수증에서 글자를 읽었어요 — 이미 입력한 칸은 그대로 두었어요'
+                                : '자동 인식 초안이에요 — 금액·날짜를 한 번 확인해 주세요'}
+                            </b>
+                            <i>사진은 서버로 보내지 않고 이 기기에서만 읽었어요</i>
+                          </span>
+                          {file && (
+                            <button type="button" className="rc-mini" onClick={() => { startOcr(file); }} data-testid="exp-ocr-rescan">다시 스캔</button>
+                          )}
+                        </div>
+                      )}
+                      {ocr.phase === 'fail' && (
+                        <div className="ocr-row" role="status" data-testid="exp-ocr-fail">
+                          <span className="ocr-ic warn" aria-hidden="true"><ExpIcon name="alert" size={13} /></span>
+                          <span className="ocr-txt">
+                            <b>{ocr.reason === 'empty' ? '영수증 글자를 읽지 못했어요' : '영수증을 자동으로 읽지 못했어요'}</b>
+                            <i>그대로 직접 입력해 주세요 — 사진 첨부는 그대로라 제출에 문제없어요</i>
+                          </span>
+                          {file && (
+                            <button type="button" className="rc-mini" onClick={() => { startOcr(file); }} data-testid="exp-ocr-rescan">다시 스캔</button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
+                <p className="ocr-privacy" data-testid="exp-ocr-privacy">
+                  <ExpIcon name="info" size={12} />
+                  <span>영수증 글자는 이 기기 브라우저에서만 읽어요 · 사진은 서버로 보내지 않아요 (무료 · 횟수 제한 없음)</span>
+                </p>
               </div>
 
               {err && (
