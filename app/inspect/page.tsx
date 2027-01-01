@@ -485,13 +485,27 @@ function InspectPageInner() {
 
       let cacheMap: Record<string, any> = {};
       if (elevNos.length > 0) {
-        const { data: cacheRows } = await supabase
-          .from('elevator_national_cache')
-          .select('elevator_no, exam_date, install_date, status')
-          .in('elevator_no', elevNos);
-        (cacheRows || []).forEach((c: any) => {
-          cacheMap[c.elevator_no] = c;
-        });
+        // ・호기번호를 한 번에 .in() 에 넣지 않고 200개씩 나눠 조회(URL 길이·1,000행 상한 대응)
+        // ・Supabase(Data API)는 1회 최대 1,000행만 돌려준다(Max rows=1000) → .order('elevator_no') + .range() 로 끝까지 받는다
+        //   (이 처리가 없으면 캐시 행이 1,000개를 넘을 때 뒤쪽 호기의 검사기한이 임박 알림 계산에서 빠진다 — 2027-01-01)
+        const CACHE_CHUNK = 200;
+        const PAGE = 1000;
+        for (let i = 0; i < elevNos.length; i += CACHE_CHUNK) {
+          const chunk = elevNos.slice(i, i + CACHE_CHUNK);
+          for (let from = 0; ; from += PAGE) {
+            const { data: cacheRows, error: cacheError } = await supabase
+              .from('elevator_national_cache')
+              .select('elevator_no, exam_date, install_date, status')
+              .in('elevator_no', chunk)
+              .order('elevator_no')
+              .range(from, from + PAGE - 1);
+            if (cacheError) { console.error('[inspect] elevator_national_cache 조회 실패', cacheError); break; }
+            (cacheRows || []).forEach((c: any) => {
+              cacheMap[c.elevator_no] = c;
+            });
+            if (!cacheRows || cacheRows.length < PAGE) break;
+          }
+        }
       }
 
       const siteMap: Record<string, any> = {};

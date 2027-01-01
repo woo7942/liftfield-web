@@ -255,16 +255,27 @@ export default function MaterialPage() {
       setSites(siteData || []);
 
       // 2. 승강기(호기) 목록 - 등록 모달의 호기 검색용
-      const { data: elevData, error: elevError } = await supabase
-        .from('elevators')
-        .select('id, site_id, dong, hogi_no, installation_place')
-        .eq('company_id', targetCid);
-
-      if (elevError) {
-        console.error('엘리베이터 로딩 실패:', elevError);
-      } else {
-        setElevatorsAll(elevData || []);
+      // ・Supabase(Data API)는 1회 최대 1,000행만 돌려준다(Max rows=1000) → .order('id') + .range() 로 끝까지 받는다
+      //   (이 처리가 없으면 1,000대 이후 호기가 호기 검색에서 사라진다 — 2027-01-01)
+      const elevData: Elevator[] = [];
+      let elevFailed = false;
+      const PAGE = 1000;
+      for (let from = 0; ; from += PAGE) {
+        const { data, error: elevError } = await supabase
+          .from('elevators')
+          .select('id, site_id, dong, hogi_no, installation_place')
+          .eq('company_id', targetCid)
+          .order('id')
+          .range(from, from + PAGE - 1);
+        if (elevError) {
+          console.error('엘리베이터 로딩 실패:', elevError);
+          elevFailed = true;
+          break;
+        }
+        elevData.push(...((data || []) as Elevator[]));
+        if (!data || data.length < PAGE) break;
       }
+      if (!elevFailed) setElevatorsAll(elevData);
 
       // 3. company_id 기준으로 자재신청 조회 (site_id 매칭 실패로 누락되는 문제 방지)
       const { data: reqData, error: reqError } = await supabase
