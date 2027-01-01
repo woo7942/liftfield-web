@@ -7,6 +7,7 @@ import "./globals-tbm.css"; // 안전교육 · TBM 일지 + 서명 애드온(기
 import "./globals-duty.css"; // 근무표 · 숙직표 애드온(기본 OFF) — 전 규칙 .lf-duty 스코프
 import "./globals-auth.css"; // 로그인 · 회원가입 A안(2단 스플릿) — 전 규칙 .lf-auth 스코프
 import "./globals-legal.css"; // 이용약관·개인정보처리방침·환불정책 정적 페이지 — 전 규칙 .lf-legal 스코프
+import "./globals-landing.css"; // 랜딩 A안(2027-01-01) — 전 규칙 .lf-lp 스코프
 import RecoveryRedirect from '@/components/RecoveryRedirect'; // lf-auth-reset-v1
 import PrefsSync from '@/components/PrefsSync'; // lf-user-prefs-v1
 import UiFeedbackProvider from '@/components/ui/UiFeedbackProvider'; // lf-feedback-p1-1
