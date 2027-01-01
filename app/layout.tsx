@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./globals-attendance.css"; // 출퇴근 관리 애드온(기본 OFF) — 전 규칙 .lf-att 스코프
 import "./globals-expense.css"; // 현장 경비·영수증 청구 애드온(기본 OFF) — 전 규칙 .lf-exp 스코프
+import "./globals-tbm.css"; // 안전교육 · TBM 일지 + 서명 애드온(기본 OFF) — 전 규칙 .lf-tbm 스코프
 import RecoveryRedirect from '@/components/RecoveryRedirect'; // lf-auth-reset-v1
 import PrefsSync from '@/components/PrefsSync'; // lf-user-prefs-v1
 import UiFeedbackProvider from '@/components/ui/UiFeedbackProvider'; // lf-feedback-p1-1

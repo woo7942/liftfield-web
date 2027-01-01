@@ -262,6 +262,51 @@ export default function CompanyFeatureFlagsPanel({
           </div>
         </div>
 
+        {/* 전용 메뉴 애드온 · 안전교육 TBM 일지 + 서명 (기본 OFF · companies.feature_flags.addons.tbm) */}
+        <div className={`ops-attaddon${draft.addons.tbm ? ' is-on' : ''}`} data-testid="addon-tbm-card" style={{ marginTop: 10 }}>
+          <div className="ops-attaddon-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="ops-attaddon-kicker">전용 메뉴 애드온 · 기본 OFF</div>
+              <h4 className="ops-attaddon-title">
+                <span className="ops-swic"><AdminIcon name="shield" size={17} /></span>
+                안전교육 · TBM 일지 + 서명
+              </h4>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.addons.tbm}
+              aria-label={`${company.name} 안전교육 TBM 일지+서명 애드온 ${draft.addons.tbm ? '끄기' : '켜기'}`}
+              className="ops-sw ops-sw-lg"
+              data-testid="flag-addon-tbm"
+              onClick={() => setDraft((d) => ({ ...d, addons: { ...d.addons, tbm: !d.addons.tbm } }))}
+            >
+              <span />
+            </button>
+          </div>
+          <p className="ops-attaddon-desc">
+            작업 전 5가지 안전 항목을 확인하고 현장 사진과 참석자 전원의 손글씨 서명을 받아 TBM 일지를 남기면, 관리자는 월별 작성 현황·서명 완료율·누락을 점검하고 PDF로 인쇄합니다.
+          </p>
+          <ul className="ops-attaddon-feats">
+            <li><AdminIcon name="check" size={13} /><span>팀원: 날짜·팀·현장·작업 내용 · 안전 체크리스트 5항목 원탭 · 현장 사진 1~2장</span></li>
+            <li><AdminIcon name="check" size={13} /><span>참석자 손글씨 서명 패드(마우스·터치) · 지우기 · 참석자 추가 · 미서명/미체크 제출 차단</span></li>
+            <li><AdminIcon name="check" size={13} /><span>관리자: 이번 달 작성 건수·서명 완료율·미작성 팀·점검 경고 · 월/팀/상태 필터 · 상세 모달 · 점검용 PDF</span></li>
+          </ul>
+          <div className="ops-attaddon-state">
+            <span className={`ops-attaddon-pill${draft.addons.tbm ? ' is-on' : ''}`} data-testid="flag-addon-tbm-state">
+              {draft.addons.tbm ? 'ON' : 'OFF'}
+            </span>
+            <span className="ops-attaddon-state-txt">
+              {draft.addons.tbm
+                ? `${company.name}에 적용 예정 — [저장]을 누르면 이 회사 관리자 사이드바·팀원 전체메뉴에 TBM 일지 메뉴가 붙어요`
+                : `${company.name}에는 꺼져 있음 (기본값 OFF) — 켠 회사만 사이드바·전체메뉴에 TBM 일지 메뉴가 붙어요`}
+            </span>
+          </div>
+          <div className="ops-attaddon-meta">
+            저장 위치 <code>companies.feature_flags.addons.tbm</code> · 기본값 OFF · 출퇴근·경비 스위치와 서로 덮어쓰지 않고 함께 보존됩니다
+          </div>
+        </div>
+
         <div className="ops-flag-cols">
           <div className="ops-flag-col">
             <div className="ops-flag-colh">
