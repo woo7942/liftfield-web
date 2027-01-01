@@ -101,8 +101,8 @@ const FAQS = [
     a: <>네. <b>‘개인으로 시작’</b>을 고르면 회사명·초대코드 없이 바로 쓸 수 있습니다. 내 현장과 호기만 보이는 작업 홈이라 화면이 단순합니다.</>,
   },
   {
-    q: '회사 요금은 얼마인가요?',
-    a: <>회사 계정은 <b>14일 동안 무료로 체험</b>하고, 체험 기간에는 카드 등록이 없습니다. 유료 구독의 기간과 요금은 회사 규모(인원·현장 수)에 맞춰 안내해 드립니다.</>,
+    q: '무료 체험 기간과 요금은 어떻게 되나요?',
+    a: <><b>개인 계정은 14일</b>, <b>회사 계정은 1개월(30일)</b> 동안 무료로 체험하고, 체험 기간에는 카드 등록이 없습니다. 체험 후 유료 구독으로 전환되며, 요금과 기간은 이용 유형·회사 규모에 맞춰 별도로 안내해 드립니다.</>,
   },
   {
     q: '우리 회사 현장 정보가 다른 회사에 보이지 않나요?',
@@ -239,8 +239,8 @@ export default function HomePage() {
   // ── 1) 히어로 개인/회사 토글 ──
   const [acct, setAcct] = useState<AcctKind>('company');
   const startNote = acct === 'company'
-    ? (<>회사 계정 — <b>14일 무료 체험</b> · 카드 등록 없음 · 관리자 가입 후 팀원 초대</>)
-    : (<>개인 계정 — 회사명·초대코드 없이 <b>바로 시작</b> · 카드 등록 없음</>);
+    ? (<>회사 계정 — <b>1개월(30일) 무료 체험</b> · 카드 등록 없음 → 유료 구독 · 관리자 가입 후 팀원 초대</>)
+    : (<>개인 계정 — <b>14일 무료 체험</b> · 카드 등록 없음 → 유료 구독 · 회사명·초대코드 없이 바로 시작</>);
 
   // ── 2) 히어로 프리뷰 — 4개 화면 자동 순환 + 점 클릭 (hover 정지) ──
   const [slide, setSlide] = useState(0);
@@ -490,7 +490,7 @@ export default function HomePage() {
             <div className="a-stat"><b>124<small>개 기종</small></b><span>9개 제조사 매뉴얼·에러코드 수록</span></div>
             <div className="a-stat"><b>2시간</b><span>넘긴 고장은 미처리콜로 자동 표시</span></div>
             <div className="a-stat"><b>10<small>종 + 선택 옵션 4종</small></b><span>기본 포함 10종 · 선택 옵션은 추가 요금(별도 안내)</span></div>
-            <div className="a-stat"><b>14일</b><span>회사 무료 체험 · 카드 등록 없음</span></div>
+            <div className="a-stat"><b>14일 · 1개월</b><span>개인 14일 · 회사 1개월 무료 체험(카드 등록 없음)</span></div>
           </div>
         </section>
 
@@ -861,7 +861,7 @@ export default function HomePage() {
               <article className="a-pcard a-pcard--p">
                 <span className="a-ptag">👤 개인</span>
                 <h3>혼자 쓰는 1인 작업 공간</h3>
-                <p className="a-psub">회사명·초대코드 없이 간편 로그인으로 바로 시작</p>
+                <p className="a-psub">14일 무료 체험 · 카드 등록 없음 — 회사명·초대코드 없이 간편 로그인</p>
                 <ul className="a-plist">
                   <li><Check /><span><b>기본 메뉴 10종 전부</b> — 고장·점검·검사·자재·견적서·각종서류·에러검색·매뉴얼</span></li>
                   <li><Check /><span><b>내 현장·호기</b>만 보이는 단순한 작업 홈</span></li>
@@ -869,7 +869,7 @@ export default function HomePage() {
                   <li><Check /><span>자재 신청은 승인 없이 바로 접수, 견적서는 바로 저장</span></li>
                 </ul>
                 <div className="a-pprice">
-                  <div className="a-pbox"><div><b>비용 · 체험</b><span>카드 등록 없이 바로 시작 — 간편 로그인 3종(카카오·Google·이메일)</span></div></div>
+                  <div className="a-pbox"><div><b>비용 · 체험</b><span>14일 무료 체험(카드 등록 없음) → 유료 구독. 요금은 이용 유형에 맞춰 별도로 안내해 드립니다 — 간편 로그인 3종(카카오·Google·이메일)</span></div></div>
                   <Link className="a-pcta" href="/signup?type=personal">👤 개인으로 시작</Link>
                   <p className="a-pfoot-note">나중에 초대코드로 회사에 합류할 수 있어요</p>
                 </div>
@@ -878,7 +878,7 @@ export default function HomePage() {
               <article className="a-pcard a-pcard--c">
                 <span className="a-ptag">🏢 회사</span>
                 <h3>관리자와 팀원이 함께 쓰는 통합 관리</h3>
-                <p className="a-psub">14일 무료 체험 · 카드 등록 없음 — 관리자 가입 후 팀원 초대</p>
+                <p className="a-psub">1개월(30일) 무료 체험 · 카드 등록 없음 — 관리자 가입 후 팀원 초대</p>
                 <ul className="a-plist">
                   <li><Check /><span><b>운영 대시보드</b> — 전체 현장·팀·기사 현황 통합</span></li>
                   <li><Check /><span><b>초대코드</b>로 팀원 합류 · 팀별 현장 배분</span></li>
@@ -886,7 +886,7 @@ export default function HomePage() {
                   <li><Check /><span><b>선택 옵션 4종</b> — 필요한 회사만 추가 요금으로 열기(별도 안내) · 팀원·휴가·월간 일정 관리</span></li>
                 </ul>
                 <div className="a-pprice">
-                  <div className="a-pbox"><div><b>비용 · 체험</b><span>14일 무료 체험(카드 등록 없음) → 유료 구독. 기간·요금은 회사 규모에 맞춰 안내하며, 선택 옵션은 필요한 회사만 추가 요금으로 열어 드립니다(별도 안내).</span></div></div>
+                  <div className="a-pbox"><div><b>비용 · 체험</b><span>1개월(30일) 무료 체험(카드 등록 없음) → 유료 구독. 기간·요금은 회사 규모에 맞춰 안내하며, 선택 옵션은 필요한 회사만 추가 요금으로 열어 드립니다(별도 안내).</span></div></div>
                   <Link className="a-pcta" href="/signup?type=company">🏢 회사로 시작</Link>
                   <p className="a-pfoot-note">체험 기간에는 결제 정보를 입력하지 않습니다</p>
                 </div>
@@ -911,8 +911,8 @@ export default function HomePage() {
               </div>
               <div className="a-cmp-row" role="row">
                 <div role="rowheader">비용 · 체험</div>
-                <div role="cell">카드 등록 없이 바로 시작</div>
-                <div role="cell"><span className="a-strong">14일 무료 체험</span> · 카드 등록 없음 → 체험 후 유료 구독(기간·요금은 회사 규모에 맞춰 안내)</div>
+                <div role="cell"><span className="a-strong">14일 무료 체험</span> · 카드 등록 없음 → 체험 후 유료 구독(요금은 이용 유형에 맞춰 별도 안내)</div>
+                <div role="cell"><span className="a-strong">1개월(30일) 무료 체험</span> · 카드 등록 없음 → 체험 후 유료 구독(기간·요금은 회사 규모에 맞춰 안내)</div>
               </div>
               <div className="a-cmp-row" role="row">
                 <div role="rowheader">메뉴</div>
@@ -1044,7 +1044,7 @@ export default function HomePage() {
               </div>
               <ul className="a-cta-trust">
                 <li><Check w={3} />설치 없이 웹에서 바로</li>
-                <li><Check w={3} />회사는 14일 무료 체험 · 카드 등록 없음</li>
+                <li><Check w={3} />개인 14일 · 회사 1개월 무료 체험 · 카드 등록 없음</li>
                 <li><Check w={3} />데이터는 회사별로 분리</li>
               </ul>
             </div>

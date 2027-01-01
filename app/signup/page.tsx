@@ -325,13 +325,14 @@ function SignupContent() {
   // 간편 로그인 온보딩: 세션 확인이 끝난 뒤에만 폼을 보여 준다
   const showForm = isOAuth ? oauthPhase === 'ready' : true;
 
-  const kicker = isOAuth ? '간편 로그인 가입' : isInvite ? '초대 코드 합류' : '14일 무료 체험';
+  const trialKicker = isPersonal ? '개인 14일 무료 체험' : isCompany ? '회사 1개월 무료 체험' : '개인 14일 · 회사 1개월 무료 체험';
+  const kicker = isOAuth ? '간편 로그인 가입' : isInvite ? '초대 코드 합류' : trialKicker;
   const heading = isOAuth ? '거의 다 됐어요' : '회원가입';
   const sub = isOAuth
     ? '카카오·Google 인증을 마쳤어요. 이름과 회사 정보만 입력하면 시작할 수 있어요.'
     : isInvite
       ? '초대받은 팀에 합류해요. 정보를 입력하면 팀에 바로 합류합니다.'
-      : '개인 또는 회사 계정을 골라 시작하세요. 카드 등록은 없어요.';
+      : '개인 또는 회사 계정을 골라 시작하세요. 개인 14일 · 회사 1개월 무료 체험(카드 등록 없음), 체험 후 유료 구독이에요.';
 
   return (
     <AuthShell toast={toast}>
@@ -451,7 +452,7 @@ function SignupContent() {
                     onClick={() => { setAccountChoice('personal'); clearField('accountType'); clearField('company'); }}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
-                    <span className="ao-tx"><b>개인으로 시작</b><span>혼자 쓰는 1인 작업공간</span></span>
+                    <span className="ao-tx"><b>개인으로 시작</b><span>14일 무료 체험 · 1인 작업공간</span></span>
                   </button>
                   <button
                     type="button"
@@ -461,7 +462,7 @@ function SignupContent() {
                     onClick={() => { setAccountChoice('company'); clearField('accountType'); }}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2M10 21v-3h4v3" /></svg>
-                    <span className="ao-tx"><b>회사로 시작</b><span>관리자 · 팀원 초대</span></span>
+                    <span className="ao-tx"><b>회사로 시작</b><span>1개월 무료 체험 · 팀원 초대</span></span>
                   </button>
                 </div>
                 <p className="field-err" data-err-for="accountType" hidden={!fieldErr.accountType}>{fieldErr.accountType || ''}</p>

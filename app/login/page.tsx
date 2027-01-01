@@ -382,7 +382,7 @@ function LoginContent() {
 
         <button type="button" className="trial-btn" onClick={() => router.push('/signup')}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></svg>
-          <span>처음이신가요? <em>14일 무료 체험 시작</em></span>
+          <span>처음이신가요? <em>개인 14일 · 회사 1개월 무료 체험 시작</em></span>
         </button>
 
         <p className="trust-line">
