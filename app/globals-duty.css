@@ -357,6 +357,12 @@
 }
 .lf-duty .ad-d span { font-size: 11px; color: var(--muted); font-weight: 800;
 }
+/* 토요일 파랑 · 일요일·공휴일 빨강 + 공휴일명 칩 */
+.lf-duty .allday.is-sat .ad-d b, .lf-duty .allday.is-sat .ad-d span { color: var(--sat-fg); }
+.lf-duty .allday.is-sun .ad-d b, .lf-duty .allday.is-sun .ad-d span,
+.lf-duty .allday.is-hol .ad-d b, .lf-duty .allday.is-hol .ad-d span { color: var(--sun-fg); }
+.lf-duty .hchip { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 10.5px; font-weight: 800; white-space: nowrap; background: var(--sun-bg); color: var(--sun-fg); border: 1px solid var(--sun-line);
+}
 .lf-duty .ad-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; justify-content: center;
 }
 .lf-duty .ad-row { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0;
@@ -618,6 +624,11 @@
 }
 .lf-duty .cal-legend .lg-warn { color: var(--warn);
 }
+.lf-duty .cal-legend .lg-day .lg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.lf-duty .cal-legend .lg-sat { color: var(--sat-fg); }
+.lf-duty .cal-legend .lg-sat .lg-dot { background: var(--sat-fg); }
+.lf-duty .cal-legend .lg-sun { color: var(--sun-fg); }
+.lf-duty .cal-legend .lg-sun .lg-dot { background: var(--sun-fg); }
 .lf-duty .cal-legend .lg-warn .ic { font-size: 13px;
 }
 .lf-duty .cal-wd-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; margin-bottom: 6px; text-align: center; font-size: 12px; font-weight: 800; color: var(--muted);
@@ -640,6 +651,16 @@
 }
 .lf-duty .cal-cell.is-we { background: var(--surface3);
 }
+/* 주말·법정공휴일 색 구분(보스 #39866) — 토요일 파랑 · 일요일·공휴일 빨강(+공휴일명) */
+.lf-duty { --sat-fg: #1D4ED8; --sat-bg: #EFF6FF; --sat-line: #93C5FD; --sun-fg: #B91C1C; --sun-bg: #FEF2F2; --sun-line: #FCA5A5; }
+:root[data-theme="dark"] .lf-duty { --sat-fg: #93C5FD; --sat-bg: #172A45; --sat-line: #2F5B92; --sun-fg: #FCA5A5; --sun-bg: #3B1D1D; --sun-line: #7F3B3B; }
+.lf-duty .cal-cell.is-sat { background: var(--sat-bg); border-color: var(--sat-line); }
+.lf-duty .cal-cell.is-sun, .lf-duty .cal-cell.is-hol { background: var(--sun-bg); border-color: var(--sun-line); }
+.lf-duty .cal-hol {
+  display: inline-flex; align-items: center; max-width: 100%; height: 18px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 800; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--sun-bg); color: var(--sun-fg); border: 1px solid var(--sun-line);
+}
 .lf-duty .cal-cell.is-today { border-color: var(--accent-solid); box-shadow: inset 0 0 0 1px var(--accent-solid); background: var(--accent-soft);
 }
 .lf-duty .cal-cell.has-warn { border-color: var(--conf-ring); box-shadow: inset 0 0 0 1px var(--conf-ring);
@@ -650,8 +671,9 @@
 }
 .lf-duty .cal-wd1 { font-size: 11px; font-weight: 800; color: var(--muted);
 }
-.lf-duty .cal-cell.is-we .cal-dnum { color: var(--soft);
-}
+.lf-duty .cal-cell.is-sat .cal-dnum, .lf-duty .cal-cell.is-sat .cal-wd1 { color: var(--sat-fg); }
+.lf-duty .cal-cell.is-sun .cal-dnum, .lf-duty .cal-cell.is-sun .cal-wd1,
+.lf-duty .cal-cell.is-hol .cal-dnum, .lf-duty .cal-cell.is-hol .cal-wd1 { color: var(--sun-fg); }
 .lf-duty .cal-today { margin-left: auto; font-size: 10px; font-weight: 800; background: var(--accent-solid); color: #FFFFFF; padding: 1px 6px; border-radius: 5px; white-space: nowrap;
 }
 .lf-duty .cal-duty { display: flex; align-items: center; gap: 5px; font-size: 12.5px; min-width: 0; line-height: 1.2;
@@ -687,8 +709,10 @@
 }
 .lf-duty .mx-dh .mx-wd { display: block; font-size: 10px; color: var(--muted); font-weight: 800; line-height: 1.2;
 }
-.lf-duty .mx-dh.is-we .mx-dn { color: var(--muted);
-}
+.lf-duty .mx-dh .mx-wd { max-width: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-duty .mx-dh.is-sat .mx-dn, .lf-duty .mx-dh.is-sat .mx-wd { color: var(--sat-fg); }
+.lf-duty .mx-dh.is-sun .mx-dn, .lf-duty .mx-dh.is-sun .mx-wd,
+.lf-duty .mx-dh.is-hol .mx-dn, .lf-duty .mx-dh.is-hol .mx-wd { color: var(--sun-fg); }
 .lf-duty .mx-dh.is-today .mx-dn { color: #FFFFFF; background: var(--accent-solid); border-radius: 5px;
 }
 .lf-duty .mx-wh { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; padding: 5px 10px 5px 2px !important; border-top: 1px solid var(--border); white-space: nowrap;
@@ -705,6 +729,8 @@
 }
 .lf-duty .mx-td.is-we { background: var(--surface2);
 }
+.lf-duty .mx-td.is-sat { background: var(--sat-bg); }
+.lf-duty .mx-td.is-sun, .lf-duty .mx-td.is-hol { background: var(--sun-bg); }
 .lf-duty .mx-cell {
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
   border-radius: 8px; font-size: 12px; font-weight: 800; line-height: 1; border: 1px solid transparent;

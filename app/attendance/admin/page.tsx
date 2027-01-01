@@ -450,7 +450,9 @@ export default function AttendanceAdminPage() {
                 <button type="button" className="sq-btn" aria-label="이전 날짜" onClick={() => shiftDate(-1)}>{AttChevL(16)}</button>
                 <label className="date-wrap" title="날짜 선택">
                   <span className="date-txt">{labelFull(date)}</span>
-                  {dailyData.offLabel && <span className="date-aux" data-testid="att-off-tag">{dailyData.offLabel}</span>}
+                  {dailyData.offLabel && (
+                    <span className={`date-aux${dowOf(date) === 6 ? ' is-sat' : ' is-sun'}`} data-testid="att-off-tag" data-day-kind={dowOf(date) === 6 ? 'sat' : (dailyData.hol ? 'holiday' : 'sun')}>{dailyData.offLabel}</span>
+                  )}
                   {AttCalendar(15)}
                   <input type="date" className="date-in" value={date} aria-label="조회 날짜"
                     onChange={(e) => { const v = e.target.value; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) goDate(v); }} />

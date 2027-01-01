@@ -28,6 +28,7 @@ import {
   unfilledOf, ymLabel, ymOf, type DutyComposer, type DutyDayMap, type DutyEntry, type DutyLeaveLite,
   type DutyMember, type DutyRequestKind, type DutySettings, type DutySlot, type DutySwapRequest,
 } from '@/lib/dutyRoster';
+import { holidayOf, holidayShortName } from '@/lib/korean-holidays';
 
 interface Me { uid: string; name: string; team: string; role: string; companyId: string; companyName: string }
 type TabKey = 'mine' | 'all' | 'req';
@@ -423,9 +424,13 @@ export default function DutyPage() {
               const a = dayMap[ds] || {};
               const isToday = ds === today;
               const isUnfilled = !a.night || !a.duty;
+              const dw = new Date(`${ds}T00:00:00Z`).getUTCDay();
+              // 주말·법정공휴일 색 구분(보스 #39866): 토요일 파랑 · 일요일·공휴일 빨강(+공휴일명)
+              const holShort = holidayShortName(ds);
+              const holFull = holidayOf(ds)?.name || '';
               return (
-                <div key={ds} className={`allday${isToday ? ' is-today' : ''}${isUnfilled ? ' is-unfilled' : ''}`} data-dk={ds} data-testid={`all-day-${ds}`}>
-                  <div className="ad-d"><b>{Number(ds.slice(8, 10))}</b><span>{['일', '월', '화', '수', '목', '금', '토'][new Date(`${ds}T00:00:00Z`).getUTCDay()]}</span></div>
+                <div key={ds} className={`allday${isToday ? ' is-today' : ''}${isUnfilled ? ' is-unfilled' : ''}${dw === 6 ? ' is-sat' : ''}${dw === 0 ? ' is-sun' : ''}${holFull ? ' is-hol' : ''}`} data-dk={ds} data-dow={dw} data-holiday={holFull || undefined} data-testid={`all-day-${ds}`}>
+                  <div className="ad-d"><b>{Number(ds.slice(8, 10))}</b><span>{['일', '월', '화', '수', '목', '금', '토'][dw]}</span></div>
                   <div className="ad-body">
                     {(['night', 'duty'] as DutySlot[]).map((slot) => {
                       const e = a[slot];
@@ -442,7 +447,10 @@ export default function DutyPage() {
                       );
                     })}
                   </div>
-                  <div className="ad-tags">{isToday && <span className="tchip">오늘</span>}</div>
+                  <div className="ad-tags">
+                    {holShort && <span className="hchip" title={holFull} data-testid={`all-hol-${ds}`}>{holShort}</span>}
+                    {isToday && <span className="tchip">오늘</span>}
+                  </div>
                 </div>
               );
             })}

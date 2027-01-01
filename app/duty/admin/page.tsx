@@ -30,6 +30,7 @@ import {
   type DutyDayMap, type DutyEntry, type DutyLeaveLite, type DutyLog, type DutyMember, type DutySettings,
   type DutySlot, type DutySwapRequest,
 } from '@/lib/dutyRoster';
+import { holidayOf } from '@/lib/korean-holidays';
 
 interface Me { uid: string; name: string; role: string; companyId: string; companyName: string }
 
@@ -474,6 +475,8 @@ export default function DutyAdminPage() {
                       <span><i className="sh sh-work">주</i>주간</span>
                       <span><i className="sh sh-off">휴</i>휴무</span>
                       <span><i className="sh sh-leave">연</i>연차</span>
+                      <span className="lg-day lg-sat" data-testid="legend-sat"><i className="lg-dot" aria-hidden="true" />토요일</span>
+                      <span className="lg-day lg-sun" data-testid="legend-sun"><i className="lg-dot" aria-hidden="true" />일요일·공휴일</span>
                       <span className="lg-warn"><DutyIcon name="alert" size={13} />연차 충돌</span>
                     </div>
                   </div>
@@ -487,20 +490,25 @@ export default function DutyAdminPage() {
                     {dates.map((ds) => {
                       const a = dayMap[ds] || {};
                       const dnum = Number(ds.slice(8, 10));
-                      const we = dowOf(ds) === 0 || dowOf(ds) === 6;
+                      const dw = dowOf(ds);
+                      const sat = dw === 6;
+                      const sun = dw === 0;
+                      const we = sun || sat;
                       const isToday = ds === today;
                       const conf = conflictByDate[ds] || [];
                       const isUnfilled = !a.night || !a.duty;
                       const hol = holidayLabel(ds);
+                      const holFull = holidayOf(ds)?.name || hol;
                       const dayLeaves = leaves.filter((l) => l.start_date && l.start_date <= ds && (l.end_date || l.start_date) >= ds && l.user_id && memberById.has(l.user_id));
-                      const cls = `cal-cell${isToday ? ' is-today' : ''}${we ? ' is-we' : ''}${conf.length ? ' has-warn' : ''}${isUnfilled ? ' is-unfilled' : ''}${dnum === 1 ? ' is-m1' : ''}`;
+                      // 주말·법정공휴일 색 구분(보스 #39866): 토요일 파랑 · 일요일·공휴일 빨강(+공휴일명)
+                      const cls = `cal-cell${isToday ? ' is-today' : ''}${we ? ' is-we' : ''}${sat ? ' is-sat' : ''}${sun ? ' is-sun' : ''}${hol ? ' is-hol' : ''}${conf.length ? ' has-warn' : ''}${isUnfilled ? ' is-unfilled' : ''}${dnum === 1 ? ' is-m1' : ''}`;
                       const ctitle = `${dLabel(ds)} ${conf.map((c) => `${c.name} ${slotLabel(c.shift)}`).join(', ')} — 연차와 겹침`;
                       return (
-                        <div className={cls} data-dk={ds} data-testid={`cal-cell-${ds}`} key={ds}>
+                        <div className={cls} data-dk={ds} data-dow={dw} data-holiday={holFull || undefined} data-testid={`cal-cell-${ds}`} key={ds}>
                           <div className="cal-dtop">
                             <span className="cal-dnum">{dnum}</span>
                             <span className="cal-wd1">{wdOf(ds)}</span>
-                            {hol && <span className="cal-wd1" style={{ color: 'var(--danger)', fontWeight: 800 }}>{hol}</span>}
+                            {hol && <span className="cal-hol" title={holFull} data-testid={`cal-hol-${ds}`}>{hol}</span>}
                             {isToday && <span className="cal-today">오늘</span>}
                           </div>
                           {(['night', 'duty'] as DutySlot[]).map((slot) => {
@@ -540,6 +548,8 @@ export default function DutyAdminPage() {
                       <span><i className="sh sh-work">주</i>주간</span>
                       <span><i className="sh sh-off">휴</i>휴무</span>
                       <span><i className="sh sh-leave">연</i>연차</span>
+                      <span className="lg-day lg-sat"><i className="lg-dot" aria-hidden="true" />토요일</span>
+                      <span className="lg-day lg-sun"><i className="lg-dot" aria-hidden="true" />일요일·공휴일</span>
                     </div>
                   </div>
                 </div>
@@ -549,12 +559,18 @@ export default function DutyAdminPage() {
                     <thead>
                       <tr>
                         <th className="mx-nameh" scope="col">팀원</th>
-                        {dates.map((ds) => (
-                          <th key={ds} scope="col" className={`mx-dh${dowOf(ds) === 0 || dowOf(ds) === 6 ? ' is-we' : ''}${ds === today ? ' is-today' : ''}`}>
-                            <span className="mx-dn">{Number(ds.slice(8, 10))}</span>
-                            <span className="mx-wd">{wdOf(ds)}</span>
-                          </th>
-                        ))}
+                        {dates.map((ds) => {
+                          const dw = dowOf(ds);
+                          const hol = holidayLabel(ds);
+                          const holFull = holidayOf(ds)?.name || hol;
+                          return (
+                            <th key={ds} scope="col" data-holiday={holFull || undefined}
+                              className={`mx-dh${dw === 0 || dw === 6 ? ' is-we' : ''}${dw === 6 ? ' is-sat' : ''}${dw === 0 ? ' is-sun' : ''}${hol ? ' is-hol' : ''}${ds === today ? ' is-today' : ''}`}>
+                              <span className="mx-dn">{Number(ds.slice(8, 10))}</span>
+                              <span className="mx-wd" title={holFull || undefined}>{hol || wdOf(ds)}</span>
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody>
@@ -567,7 +583,9 @@ export default function DutyAdminPage() {
                           {dates.map((ds) => {
                             const slot = slotOfOn(dayMap, m.id, ds);
                             const lv = leaveOn(leaves, m.id, ds);
-                            const we = dowOf(ds) === 0 || dowOf(ds) === 6;
+                            const dw = dowOf(ds);
+                            const we = dw === 0 || dw === 6;
+                            const hol = holidayLabel(ds);
                             let code = '주', cls = 'work', type = '주간', conf = false;
                             if (slot === 'night') { code = '숙'; cls = 'night'; type = '숙직'; conf = !!lv; }
                             else if (slot === 'duty') { code = '당'; cls = 'day'; type = '당직'; conf = !!lv; }
@@ -575,7 +593,7 @@ export default function DutyAdminPage() {
                             else if (we) { code = '휴'; cls = 'off'; type = '휴무'; }
                             const title = `${dLabel(ds)} · ${m.name} · ${type}${conf ? ' (연차 충돌)' : ''}`;
                             return (
-                              <td key={ds} className={`mx-td${we ? ' is-we' : ''}`}>
+                              <td key={ds} className={`mx-td${we ? ' is-we' : ''}${dw === 6 ? ' is-sat' : ''}${dw === 0 ? ' is-sun' : ''}${hol ? ' is-hol' : ''}`}>
                                 <span className={`mx-cell sh-${cls}${conf ? ' is-conf' : ''}`} title={title} aria-label={title}>{code}</span>
                               </td>
                             );
