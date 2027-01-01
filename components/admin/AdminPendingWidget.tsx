@@ -3,15 +3,21 @@
 /**
  * components/admin/AdminPendingWidget.tsx — 「미처리 업무」 상시 플로팅 위젯 (관리자 전용)
  *
- * 관리자 본인이 승인·처리해야 하는 5가지를 보여준다 (고장 접수·초과/임박 검사는 제외):
+ * 관리자 본인이 승인·처리해야 하는 9가지를 보여준다 (고장 접수·초과/임박 검사는 제외):
  *   1) 견적서 승인 대기  quotes.status = '승인대기'      → /quote?status=승인대기
  *   2) 자재 접수·분출 대기 material_requests.status = '신청중' → /material
  *   3) 연차/휴가 승인 대기 leave_requests.status = 'pending'  → /leave
  *   4) 미답변 QnA        qna.answer_count = 0            → /qna
  *   5) 검사 지적사항     safety_inspections.status = '미대응' (호기별 최신 검사 기준 · lib/pendingDefects.ts) → /inspect?filter=pending
+ *   ── 2027-01-01(73단계) 애드온 4종 — 회사 스위치(companies.feature_flags.addons)가 ON 인 애드온만 조회한다 ──
+ *   6) 경비 승인 대기    expense_claims.status = 'pending'              → /expense/admin?status=pending
+ *   7) 근무표 승인 대기  duty_swap_requests.status = 'pending_admin'    → /duty/admin?tab=requests
+ *   8) TBM 미서명        tbm_logs.status in ('unsig','nophoto') 최근 30일 → /tbm/admin?status=unsig
+ *   9) 출퇴근 지각       attendance_records 오늘(KST) + isLateClockIn(clock_in_at) → /attendance/admin?date={오늘}
+ *   · OFF 인 애드온은 조회 자체를 건너뛴다 — 기본 OFF 회사는 기존 5종과 100% 동일하다.
  *
  * · 닫기(×) 없음 — 접기/펼치기만. 접힘 상태는 localStorage 에 기억.
- * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 5개 조회가 **모두 성공**했을 때만.
+ * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 조회한 항목이 **모두 성공**했을 때만.
  * · 하나라도 조회 에러가 나면 절대 「모두 처리됨」으로 덮지 않고 「일부 조회 실패」+「재시도」를 표시.
  * · 60초 폴링 + 포커스/탭 복귀 갱신 + Supabase realtime 변경 시 재조회.
  *
@@ -29,6 +35,9 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { leaveDisplayDays } from "@/lib/korean-holidays";
 import { loadPendingDefects, type PendingDefect } from "@/lib/pendingDefects";
+import { isLateClockIn, isoAddDays, kstDateStr, kstHM } from "@/lib/attendance";
+import { slotLabel } from "@/lib/dutyRoster";
+import { normalizeFeatureFlags } from "@/lib/featureFlags";
 
 // ── 아이콘 (24 그리드) ───────────────────────────────
 const ico = (d: React.ReactNode, s: number, sw = 2) => (
@@ -50,17 +59,27 @@ const WIcon = {
   refresh: (s: number) => ico(<><path d="M20 11a8 8 0 10-2.3 5.7" /><path d="M20 4v7h-7" /></>, s, 2),
   alert: (s: number) => ico(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></>, s, 1.9),
   inspect: (s: number) => ico(<><rect x="5" y="4" width="14" height="17" rx="2.5" /><path d="M9 3h6v3H9z" /><path d="M9 12h6M9 16h4" /></>, s, 1.9),
+  receipt: (s: number) => ico(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h4" /></>, s, 1.9),
+  swap: (s: number) => ico(<><path d="M4 8h13l-3-3" /><path d="M20 16H7l3 3" /></>, s, 2),
+  shield: (s: number) => ico(<><path d="M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7l8-4z" /><path d="M9 12l2 2 4-4" /></>, s, 1.9),
+  clock: (s: number) => ico(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>, s, 1.9),
 };
 
 // ── 타입 ─────────────────────────────────────────────
-export type PendingKey = "quote" | "material" | "leave" | "qna" | "inspect";
-const ALL_KEYS: PendingKey[] = ["quote", "material", "leave", "qna", "inspect"];
-const PENDING_LABEL: Record<PendingKey, string> = { quote: "견적서", material: "자재", leave: "연차/휴가", qna: "QnA", inspect: "검사 지적사항" };
+export type PendingKey = "quote" | "material" | "leave" | "qna" | "inspect" | "expense" | "duty" | "tbm" | "attendance";
+const BASE_KEYS: PendingKey[] = ["quote", "material", "leave", "qna", "inspect"];
+const ADDON_KEYS: PendingKey[] = ["expense", "duty", "tbm", "attendance"];
+const ALL_KEYS: PendingKey[] = [...BASE_KEYS, ...ADDON_KEYS];
+const PENDING_LABEL: Record<PendingKey, string> = { quote: "견적서", material: "자재", leave: "연차/휴가", qna: "QnA", inspect: "검사 지적사항", expense: "경비 승인 대기", duty: "근무표 승인 대기", tbm: "TBM 미서명", attendance: "출퇴근 지각" };
 
 type QuoteRow = { id: string; title?: string; subject?: string; team_id?: string; status?: string; created_at?: string };
 type MatRow = { id: string; site_name?: string; material_name?: string; item_name?: string; part_name?: string; quantity?: number | string; qty?: number | string; status?: string; request_at?: string; requested_at?: string; created_at?: string };
 type LeaveRow = { id: string; user_name?: string; type?: string; start_date?: string; end_date?: string; days?: number | string; status?: string; created_at?: string };
 type QnaRow = { id: string; title?: string; answer_count?: number | string; created_at?: string };
+export type ExpenseRow = { id: string; user_name?: string | null; amount?: number | string | null; status?: string; spent_on?: string | null; created_at?: string | null };
+export type DutyRow = { id: string; requester_name?: string | null; target_name?: string | null; work_date?: string | null; shift?: string | null; kind?: string | null; status?: string | null; created_at?: string | null };
+export type TbmRow = { id: string; writer_name?: string | null; work_date?: string | null; site_name?: string | null; status?: string | null; created_at?: string | null };
+export type AttRow = { id: string; user_id?: string | null; user_name?: string | null; work_date?: string | null; clock_in_at?: string | null };
 
 export type PendingSnapshot = {
   ready: boolean;
@@ -70,6 +89,11 @@ export type PendingSnapshot = {
   qna: QnaRow[];
   /** 미대응 검사 지적사항 — lib/pendingDefects.ts 기준(호기별 최신 검사 · failRow.status='미대응') */
   inspect: PendingDefect[];
+  /** 애드온 4종 — 회사 스위치가 OFF 인 애드온은 항상 빈 배열(조회 자체를 건너뛴다) */
+  expense: ExpenseRow[];
+  duty: DutyRow[];
+  tbm: TbmRow[];
+  attendance: AttRow[];
   /** 조회에 실패한 테이블 키. 비어 있지 않으면 「모두 처리됨」을 표시하지 않는다. */
   failed: PendingKey[];
   /** 마지막 조회 에러 메시지(디버그·안내용, 1줄) */
@@ -89,7 +113,7 @@ export type PendingRow = {
 const COLLAPSE_KEY = "lf_admin_pending_collapsed"; // "1" 접힘 · "0" 펼침
 
 // ── 공용 스토어 (위젯 + 사이드바 배지 공유 · 폴링 1개) ──
-const EMPTY: PendingSnapshot = { ready: false, quote: [], material: [], leave: [], qna: [], inspect: [], failed: [] };
+const EMPTY: PendingSnapshot = { ready: false, quote: [], material: [], leave: [], qna: [], inspect: [], expense: [], duty: [], tbm: [], attendance: [], failed: [] };
 let snapshot: PendingSnapshot = EMPTY;
 const listeners = new Set<() => void>();
 let started = false;
@@ -113,6 +137,7 @@ const errText = (e: any) => (typeof e === "string" ? e : e?.message || e?.detail
 async function fetchPending(force = false) {
   if (inflight) { if (force) queuedRetry = true; return; }
   inflight = true;
+  let addonKeysUsed: PendingKey[] = [];
   try {
     const { data: authData } = await supabase.auth.getSession();
     const session = authData?.session;
@@ -126,6 +151,26 @@ async function fetchPending(force = false) {
     }
     const cid = companyId;
 
+    // 애드온 4종 스위치(companies.feature_flags.addons) — OFF 인 애드온은 조회 자체를 건너뛴다.
+    //  · 기본 OFF 회사는 기존 5종과 100% 동일 (애드온 쿼리 0)
+    //  · flags 조회 실패는 기존 5종 표시를 막지 않는다 (애드온 OFF 로 간주)
+    let addons = { attendance: false, expense: false, tbm: false, dutyRoster: false };
+    if (cid) {
+      try {
+        const { data: co } = await supabase.from("companies").select("feature_flags").eq("id", cid).maybeSingle();
+        if (co) addons = normalizeFeatureFlags((co as any).feature_flags).addons;
+      } catch { /* flags 조회 실패 → 애드온 OFF 로 간주 */ }
+    }
+    addonKeysUsed = [
+      ...(addons.expense ? (["expense"] as PendingKey[]) : []),
+      ...(addons.dutyRoster ? (["duty"] as PendingKey[]) : []),
+      ...(addons.tbm ? (["tbm"] as PendingKey[]) : []),
+      ...(addons.attendance ? (["attendance"] as PendingKey[]) : []),
+    ];
+    const todayKst = kstDateStr(new Date());
+    const since30 = isoAddDays(todayKst, -30);
+    const none = () => Promise.resolve({ data: [] as any[], error: null } as any);
+
     // 앞의 4개 테이블은 select("*") — 실제 DB에 없는 컬럼을 이름으로 부르지 않는다.
     //  · quotes: company_id 컬럼 없음(RLS quotes_auth 가 site_id→sites.company_id 로 격리).
     //    /quote 의 loadQuotes 와 동일하게 관리자는 status 조건만, 팀원은 team_id 조건.
@@ -133,24 +178,42 @@ async function fetchPending(force = false) {
     //  · leave_requests: company_id + status='pending' (days 컬럼 없음 — 일수는 날짜로 계산)
     //  · qna: /qna 과 동일하게 전체에서 answer_count=0
     //  · safety_inspections: lib/pendingDefects.ts — 기존 컬럼만 골라 조회해 호기별 '미대응' 지적사항을 센다
+    //  · 애드온 4종: expense_claims · duty_swap_requests · tbm_logs · attendance_records (ON 인 회사만)
     let quoteQ = supabase.from("quotes").select("*").eq("status", "승인대기").order("created_at", { ascending: false });
     if (!isAdminUser && teamName) quoteQ = quoteQ.eq("team_id", teamName);
 
-    const [qRes, mRes, lRes, nRes, dRes] = await Promise.all([
+    const [qRes, mRes, lRes, nRes, dRes, eRes, duRes, tRes, aRes, uRes] = await Promise.all([
       quoteQ,
       cid
         ? supabase.from("material_requests").select("*").eq("company_id", cid).eq("status", "신청중").order("created_at", { ascending: false })
-        : Promise.resolve({ data: [] as any[], error: null }),
+        : none(),
       cid
         ? supabase.from("leave_requests").select("*").eq("company_id", cid).eq("status", "pending").order("created_at", { ascending: false })
-        : Promise.resolve({ data: [] as any[], error: null }),
+        : none(),
       supabase.from("qna").select("*").eq("answer_count", 0).order("created_at", { ascending: false }),
       cid
         ? loadPendingDefects(supabase, cid)
         : Promise.resolve({ data: [] as PendingDefect[], error: null }),
+      // ── 애드온 4종 (ON 인 회사만 조회 · OFF 는 none()) ──
+      cid && addons.expense
+        ? supabase.from("expense_claims").select("*").eq("company_id", cid).eq("status", "pending").order("created_at", { ascending: false })
+        : none(),
+      cid && addons.dutyRoster
+        ? supabase.from("duty_swap_requests").select("*").eq("company_id", cid).eq("status", "pending_admin").order("created_at", { ascending: false })
+        : none(),
+      cid && addons.tbm
+        ? supabase.from("tbm_logs").select("*").eq("company_id", cid).in("status", ["unsig", "nophoto"]).gte("work_date", since30).order("work_date", { ascending: false })
+        : none(),
+      cid && addons.attendance
+        ? supabase.from("attendance_records").select("*").eq("company_id", cid).eq("work_date", todayKst)
+        : none(),
+      cid && addons.attendance
+        ? supabase.from("users").select("id, name").eq("company_id", cid)
+        : none(),
     ]);
 
     // 에러는 숨기지 않는다 — 실패한 키를 모아 위젯에 「일부 조회 실패」로 노출하고, 「모두 처리됨」으로 덮지 않는다.
+    //  OFF 인 애드온은 조회하지 않았으므로 실패로도 세지 않는다.
     const failed: PendingKey[] = [];
     const msgs: string[] = [];
     const collect = (key: PendingKey, res: any) => {
@@ -161,6 +224,10 @@ async function fetchPending(force = false) {
       }
     };
     collect("quote", qRes); collect("material", mRes); collect("leave", lRes); collect("qna", nRes); collect("inspect", dRes);
+    if (addons.expense) collect("expense", eRes);
+    if (addons.dutyRoster) collect("duty", duRes);
+    if (addons.tbm) collect("tbm", tRes);
+    if (addons.attendance) { collect("attendance", aRes); }
 
     // 서버 필터에 더해 한 번 더 상태값을 확인한다 (값이 어긋나면 위젯이 틀린 건수를 보여주지 않도록)
     const quote = qRes?.error ? [] : ((qRes?.data || []) as QuoteRow[]).filter((r) => r.status === "승인대기").sort(byDesc);
@@ -168,13 +235,24 @@ async function fetchPending(force = false) {
     const leave = lRes?.error ? [] : ((lRes?.data || []) as LeaveRow[]).filter((r) => r.status === "pending").sort(byDesc);
     const qna = nRes?.error ? [] : ((nRes?.data || []) as QnaRow[]).filter((r) => Number(r.answer_count || 0) === 0).sort(byDesc);
     const inspect = dRes?.error ? [] : ((dRes?.data || []) as PendingDefect[]);
+    const expense = eRes?.error ? [] : ((eRes?.data || []) as ExpenseRow[]).filter((r) => r.status === "pending").sort(byDesc);
+    const duty = duRes?.error ? [] : ((duRes?.data || []) as DutyRow[]).filter((r) => r.status === "pending_admin").sort(byDesc);
+    const tbm = tRes?.error ? [] : ((tRes?.data || []) as TbmRow[])
+      .filter((r) => r.status === "unsig" || r.status === "nophoto")
+      .sort((a, b) => String(b.work_date || "").localeCompare(String(a.work_date || "")));
+    const nameById = new Map<string, string>();
+    for (const u of ((uRes?.data || []) as any[])) if (u?.id) nameById.set(String(u.id), String(u.name || ""));
+    const attendance = aRes?.error ? [] : ((aRes?.data || []) as AttRow[])
+      .filter((r) => r.work_date === todayKst && isLateClockIn(r.clock_in_at))
+      .map((r) => ({ ...r, user_name: r.user_name || nameById.get(String(r.user_id)) || "" }))
+      .sort((a, b) => String(b.clock_in_at || "").localeCompare(String(a.clock_in_at || "")));
 
-    snapshot = { ready: true, quote, material, leave, qna, inspect, failed, lastError: msgs.length ? msgs.join(" · ") : undefined, retrying: false };
+    snapshot = { ready: true, quote, material, leave, qna, inspect, expense, duty, tbm, attendance, failed, lastError: msgs.length ? msgs.join(" · ") : undefined, retrying: false };
     emit();
   } catch (e: any) {
     console.warn("[pending] 조회 실패", e);
     // 네트워크 예외 등으로 통째로 실패해도 「0건 = 모두 처리됨」으로 보이면 안 된다
-    snapshot = { ready: true, quote: [], material: [], leave: [], qna: [], inspect: [], failed: [...ALL_KEYS], lastError: errText(e), retrying: false };
+    snapshot = { ready: true, quote: [], material: [], leave: [], qna: [], inspect: [], expense: [], duty: [], tbm: [], attendance: [], failed: [...BASE_KEYS, ...addonKeysUsed], lastError: errText(e), retrying: false };
     emit();
   } finally {
     inflight = false;
@@ -210,10 +288,10 @@ function ensureStarted() {
   pollTimer = setInterval(fetchPending, 60000);
   window.addEventListener("focus", onFocus);
   document.addEventListener("visibilitychange", onVisible);
-  // 실시간: 네 테이블 중 하나라도 바뀌면 잠시 뒤 다시 센다
+  // 실시간: 테이블 중 하나라도 바뀌면 잠시 뒤 다시 센다 (73단계: 애드온 4테이블 추가)
   try {
     const ch = supabase.channel(`admin-pending-widget-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
-    ["quotes", "material_requests", "leave_requests", "qna"].forEach((table) => {
+    ["quotes", "material_requests", "leave_requests", "qna", "expense_claims", "duty_swap_requests", "tbm_logs", "attendance_records"].forEach((table) => {
       ch.on("postgres_changes", { event: "*", schema: "public", table }, () => scheduleRefresh());
     });
     channel = ch.subscribe();
@@ -316,6 +394,35 @@ export function buildPendingRows(s: PendingSnapshot): PendingRow[] {
       + (s.inspect.length > 1 ? ` 외 ${s.inspect.length - 1}건` : "");
     rows.push({ key: "inspect", label: "검사 지적사항", sub, n: s.inspect.length, href: "/inspect?filter=pending" });
   }
+  // ── 애드온 4종 (73단계) — 회사 스위치가 OFF 면 배열이 비어 있어 행이 생기지 않는다 ──
+  if (s.expense.length) {
+    const first = s.expense[0];
+    const amount = `${Math.round(Number(first.amount) || 0).toLocaleString("ko-KR")}원`;
+    const sub = [first.user_name || "직원", amount].join(" · ") + (s.expense.length > 1 ? ` 외 ${s.expense.length - 1}건` : "");
+    rows.push({ key: "expense", label: "경비 승인 대기", sub, n: s.expense.length, href: "/expense/admin?status=pending" });
+  }
+  if (s.duty.length) {
+    const first = s.duty[0];
+    const p = String(first.work_date || "").split("-");
+    const mdd = p.length >= 3 ? `${p[1]}/${p[2]}` : String(first.work_date || "");
+    const slot = first.shift === "night" || first.shift === "duty" ? slotLabel(first.shift) : slotLabel("duty");
+    const sub = [`${first.requester_name || "팀원"} → ${first.target_name || "상대"}`, `${mdd} ${slot}`.trim()].filter(Boolean).join(" · ")
+      + (s.duty.length > 1 ? ` 외 ${s.duty.length - 1}건` : "");
+    rows.push({ key: "duty", label: "근무표 승인 대기", sub, n: s.duty.length, href: "/duty/admin?tab=requests" });
+  }
+  if (s.tbm.length) {
+    const first = s.tbm[0];
+    const sub = `${first.writer_name || "작성자"} · ${[first.work_date, first.site_name].filter(Boolean).join(" ")}`.trim()
+      + (s.tbm.length > 1 ? ` 외 ${s.tbm.length - 1}건` : "");
+    rows.push({ key: "tbm", label: "TBM 미서명", sub, n: s.tbm.length, href: "/tbm/admin?status=unsig" });
+  }
+  if (s.attendance.length) {
+    const first = s.attendance[0];
+    const todayKst = kstDateStr(new Date());
+    const sub = `${todayKst} ${first.clock_in_at ? kstHM(first.clock_in_at) : ""} ${first.user_name || "직원"}`.replace(/\s+/g, " ").trim()
+      + (s.attendance.length > 1 ? ` 외 ${s.attendance.length - 1}건` : "");
+    rows.push({ key: "attendance", label: "출퇴근 지각", sub, n: s.attendance.length, href: `/attendance/admin?date=${todayKst}` });
+  }
   return rows;
 }
 
@@ -325,6 +432,10 @@ const RowIcon: Record<PendingRow["key"], (s: number) => React.ReactNode> = {
   leave: WIcon.calendar,
   qna: WIcon.search,
   inspect: WIcon.inspect,
+  expense: WIcon.receipt,
+  duty: WIcon.swap,
+  tbm: WIcon.shield,
+  attendance: WIcon.clock,
 };
 
 // ── 위젯 본체 ────────────────────────────────────────

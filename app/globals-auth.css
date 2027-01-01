@@ -179,7 +179,17 @@
 .lf-auth .bp-glow.g1 { width: 320px; height: 320px; right: -90px; top: 24%; background: rgba(127, 212, 218, .20); }
 .lf-auth .bp-glow.g2 { width: 260px; height: 260px; left: -80px; bottom: 6%; background: rgba(37, 99, 235, .20); }
 
-.lf-auth .bp-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.lf-auth .bp-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; }
+.lf-auth .bp-top-r { display: flex; align-items: center; gap: 8px; flex: none; }
+/* ← 홈페이지로 (PC 왼쪽 패널 상단) — 다크 배경 위 4.5:1+ 대비 */
+.lf-auth .bp-home {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .32); background: rgba(255, 255, 255, .10);
+  color: #EAF2FA; font-size: 12px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap;
+  text-decoration: none; transition: background-color .15s ease, border-color .15s ease;
+}
+.lf-auth .bp-home:hover { background: rgba(255, 255, 255, .19); border-color: rgba(255, 255, 255, .55); }
 .lf-auth .bp-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .lf-auth .bp-brand img { width: 46px; height: 46px; border-radius: 12px; box-shadow: 0 6px 16px rgba(0, 0, 0, .35); flex: none; object-fit: contain; background: #fff; }
 .lf-auth .bp-brand-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -219,6 +229,33 @@
   background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16);
   display: flex; flex-direction: column; gap: 9px;
 }
+/* 클릭 전환 8탭 미니 소개 (73단계) */
+.lf-auth .pv-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.lf-auth .pv-tab {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 28px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .20); background: rgba(255, 255, 255, .05);
+  color: #C9D6E2; font-size: 11.5px; font-weight: 700; letter-spacing: -.01em; line-height: 1; white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.lf-auth .pv-tab:hover { border-color: rgba(127, 212, 218, .55); color: #FFFFFF; }
+.lf-auth .pv-tab.is-on { background: #9BE3E8; border-color: #9BE3E8; color: #0A2530; font-weight: 800; }
+.lf-auth .pv-panel {
+  border-radius: 13px; padding: 11px 13px 10px;
+  background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .14);
+  display: flex; flex-direction: column; gap: 5px; min-height: 112px;
+  animation: lfaPanelIn .16s ease both;
+}
+@keyframes lfaPanelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lf-auth .pv-panel { animation: none; } }
+.lf-auth .pv-ptag { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800; color: #7FD4DA; letter-spacing: -.01em; }
+.lf-auth .pv-ptag > i { width: 6px; height: 6px; border-radius: 50%; background: #7FD4DA; flex: none; }
+.lf-auth .pv-pnow { margin-left: auto; font-size: 10.5px; font-weight: 600; color: #C9D6E2; }
+.lf-auth .pv-pl1 { font-size: 14.5px; font-weight: 800; color: #FFFFFF; letter-spacing: -.02em; line-height: 1.35; }
+.lf-auth .pv-pl2 { font-size: 12.5px; font-weight: 500; color: #D5E0EA; line-height: 1.45; }
+.lf-auth .pv-more { margin-top: auto; align-self: flex-start; padding-top: 2px; font-size: 12px; font-weight: 800; color: #9BE3E8; text-decoration: none; }
+.lf-auth .pv-more:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lf-auth .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .lf-auth .pv-live { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 800; color: #9BE3E8; letter-spacing: -.01em; }
 .lf-auth .pv-live i { width: 7px; height: 7px; border-radius: 50%; background: #7FD4DA; box-shadow: 0 0 0 4px rgba(127, 212, 218, .18); flex: none; animation: lfaPvPulse 2s ease-in-out infinite; }
@@ -253,6 +290,13 @@
 }
 
 .lf-auth .m-brand { display: none; }
+.lf-auth .m-home {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-height: 38px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  font-size: 11.5px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; text-decoration: none;
+}
+.lf-auth .m-home:hover { border-color: var(--soft-btn-fg); }
 .lf-auth .m-brand img { border-radius: 9px; flex: none; object-fit: contain; background: #fff; }
 .lf-auth .m-brand b { font-size: 18px; font-weight: 800; letter-spacing: -.035em; color: var(--ink); }
 .lf-auth .m-brand-sub { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-left: 2px; }
@@ -442,6 +486,7 @@
   }
   .lf-auth .m-brand img { width: 30px; height: 30px; }
   .lf-auth .m-brand .theme-btn { margin-left: auto; min-height: 40px; padding: 0 12px; }
+  .lf-auth .m-brand .m-home { min-height: 40px; }
   .lf-auth .auth-col { max-width: 452px; padding: 0 14px; gap: 10px; }
   .lf-auth .auth-card { padding: 18px 18px 16px; border-radius: 20px; box-shadow: 0 12px 32px rgba(15, 28, 43, .10); }
   :root[data-theme="dark"] .lf-auth .auth-card { box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
@@ -461,6 +506,13 @@
   .lf-auth .invite-toggle { min-height: 40px; margin-top: 4px; font-size: 12.5px; }
   .lf-auth .trial-btn { min-height: 44px; margin-top: 8px; font-size: 13px; }
   .lf-auth .trust-line { margin-top: 9px; font-size: 11px; }
+}
+@media (max-width: 480px) {
+  /* 모바일 헤더에 `← 홈페이지로` 가 들어가도 390px 폭에서 넘치지 않게 부제를 접는다 */
+  .lf-auth .m-brand { gap: 6px; padding: 0 12px; }
+  .lf-auth .m-brand-sub { display: none; }
+  .lf-auth .m-brand .theme-btn { padding: 0 10px; }
+  .lf-auth .m-home { font-size: 11px; padding: 0 8px; }
 }
 @media (max-width: 360px) {
   .lf-auth .ao-tx span { display: none; }

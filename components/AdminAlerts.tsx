@@ -7,6 +7,9 @@
  *   1) 알림음(/sounds/alert.mp3)  2) 음성 안내("자재신청이 되었습니다")  3) 오른쪽 위 알림 카드
  * 를 띄웁니다. TabBar 안에서 관리자일 때만 렌더링됩니다.
  *
+ * 2027-01-01(73단계): 애드온 2종 추가 — 경비 청구(expense_claims INSERT) · 근무표 교대 승인 대기
+ *   (duty_swap_requests UPDATE → status='pending_admin'). 애드온은 녹음 음성 파일이 없어 차임 + 알림 카드만 띄운다.
+ *
  * ※ Supabase Realtime 이 켜져 있어야 동작합니다 (SQL 안내 참고).
  */
 
@@ -17,7 +20,18 @@ import { unlockSpeech, unlockVoices, playVoice, VOICE_FILES } from '@/components
 import { notifEnabled } from '@/lib/userPrefs';
 
 // ── 감시할 테이블 (테이블 이름이 다르면 여기만 고치세요) ──
-const WATCH = [
+type WatchItem = {
+  table: string;
+  kind: string;
+  /** 녹음 음성 파일(있으면 재생) — 애드온 2종은 없음(차임 + 카드만) */
+  voice?: string;
+  speak?: string;
+  path: string;
+  title: (r: any) => string;
+  body: (r: any) => string;
+};
+
+const WATCH: WatchItem[] = [
   {
     table: 'material_requests',
     kind: '자재',
@@ -45,7 +59,22 @@ const WATCH = [
     title: (r: any) => `${r.type || '휴가'} 신청 · ${r.user_name || ''}`.trim(),
     body: (r: any) => [r.start_date, r.end_date && r.end_date !== r.start_date ? `~ ${r.end_date}` : ''].filter(Boolean).join(' '),
   },
-] as const;
+  // ── 73단계: 애드온 4종 — 경비 청구 · 근무표 교대 승인 대기 ──
+  {
+    table: 'expense_claims',
+    kind: '경비',
+    path: '/expense/admin?status=pending',
+    title: (r: any) => `경비 청구 · ${r.user_name || ''}`.trim(),
+    body: (r: any) => [`${Math.round(Number(r.amount) || 0).toLocaleString('ko-KR')}원`, r.site_name, r.memo].filter(Boolean).join(' · '),
+  },
+  {
+    table: 'duty_swap_requests',
+    kind: '근무표',
+    path: '/duty/admin?tab=requests',
+    title: (r: any) => `근무표 승인 대기 · ${r.requester_name || '팀원'} → ${r.target_name || '상대'}`,
+    body: (r: any) => [r.work_date, r.shift === 'night' ? '숙직' : '당직', r.kind === 'swap' ? '맞교대' : '대타'].filter(Boolean).join(' · '),
+  },
+];
 
 type Toast = { id: number; kind: string; title: string; body: string; path: string };
 
@@ -108,7 +137,7 @@ export default function AdminAlerts() {
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
-  const notify = (w: (typeof WATCH)[number], row: any) => {
+  const notify = (w: WatchItem, row: any) => {
     const key = `${w.table}:${row.id}`;
     if (seen.current.has(key)) return;
     seen.current.add(key);
@@ -119,15 +148,15 @@ export default function AdminAlerts() {
     setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== t.id)), 12000);
 
     if (localStorage.getItem(SOUND_KEY) === 'off') return;
-    const speak = () => playVoice(w.voice, w.speak);
+    const voice = w.voice; const speakText = w.speak;
     playChime().then((ok) => {
       if (!ok) setNeedTap(true);
-      setTimeout(speak, ok ? 650 : 0);
+      if (voice && speakText) setTimeout(() => playVoice(voice, speakText), ok ? 650 : 0);
     });
 
     // 탭이 백그라운드일 때 OS 알림
     if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(t.title, { body: t.body || w.speak, icon: '/icon-192.png' }); } catch {}
+      try { new Notification(t.title, { body: t.body || w.speak || '', icon: '/icon-192.png' }); } catch {}
     }
   };
 
@@ -152,7 +181,7 @@ export default function AdminAlerts() {
 
       // 같은 topic 채널이 정리 중이면 재구독된 채널이 돌아와 on() 이 throw 하므로 마운트마다 새 topic 으로 구독한다
       channel = supabase.channel(`admin-alerts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
-      const handleChange = (w: (typeof WATCH)[number], payload: any, isUpdate = false) => {
+      const handleChange = (w: WatchItem, payload: any, isUpdate = false) => {
         const r: any = payload.new || {};
         // 우리 회사 것만 (company_id 가 있으면 그걸로, 없으면 신청자가 우리 회사 사람인지로 판단)
         const uid = r.user_id || r.created_by || r.requester_id || r.uid;
@@ -164,12 +193,17 @@ export default function AdminAlerts() {
           // 수정 저장(재승인 요청)은 UPDATE 로 들어온다 — 승인대기로 새로 바뀐 경우만 알린다
           if (isUpdate && (payload.old || {}).status === '승인대기') return;
         }
+        // 73단계: 근무표 교대 — 상대가 수락해 status 가 pending_admin 으로 바뀐 순간만 알린다
+        if (w.table === 'duty_swap_requests') {
+          if (r.status !== 'pending_admin') return;
+          if ((payload.old || {}).status === 'pending_admin') return;
+        }
         notify(w, r);
       };
       WATCH.forEach((w) => {
         channel!.on('postgres_changes', { event: 'INSERT', schema: 'public', table: w.table }, (payload) => handleChange(w, payload, false));
-        // 견적서는 수정 저장 시 UPDATE(status: 승인대기) 로 승인 요청이 다시 올라온다
-        if (w.table === 'quotes') {
+        // 견적서는 수정 저장 시 UPDATE(status: 승인대기), 근무표는 상대 수락 시 UPDATE(status: pending_admin)
+        if (w.table === 'quotes' || w.table === 'duty_swap_requests') {
           channel!.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: w.table }, (payload) => handleChange(w, payload, true));
         }
       });
@@ -187,7 +221,7 @@ export default function AdminAlerts() {
     if (next) playChime().then((ok) => setNeedTap(!ok));
   };
 
-  const KIND_COLOR: Record<string, string> = { '자재': '#7c3aed', '견적서': '#2563eb', '연차/휴가': '#059669' };
+  const KIND_COLOR: Record<string, string> = { '자재': '#7c3aed', '견적서': '#2563eb', '연차/휴가': '#059669', '경비': '#b45309', '근무표': '#0e7490' };
 
   return (
     <>

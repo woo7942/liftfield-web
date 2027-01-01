@@ -11,8 +11,8 @@
 //   · 초심플 ‘고장 자동 배정’ 한 줄 카드(ON/OFF 스위치 1개 + 평일 [08:30]~[17:30] 외·주말/공휴일 → 당직·숙직자 자동)
 //   · 교대 요청 승인/반려 + 반영 방식 전환(상대 수락 즉시 자동 ↔ 관리자 승인 후) · 변경 이력
 // ─────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
@@ -43,8 +43,20 @@ function roleLabel(role: string): string {
 const WEEK_HEAD = ['일', '월', '화', '수', '목', '금', '토'];
 const wdOf = (ds: string) => DUTY_WEEKDAYS[dowOf(ds)];
 
+// 73단계: 딥링크(/duty/admin?tab=requests) — useSearchParams 는 Suspense 경계 안에서 읽는다.
 export default function DutyAdminPage() {
+  return (
+    <Suspense fallback={<div className="lf-duty" data-duty="admin"><div className="duty-loading" role="status">불러오는 중…</div></div>}>
+      <DutyAdminInner />
+    </Suspense>
+  );
+}
+
+function DutyAdminInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const focusRequests = searchParams.get('tab') === 'requests';
+  const reqRef = useRef<HTMLElement | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -152,6 +164,15 @@ export default function DutyAdminPage() {
     return () => { subscription.unsubscribe(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 73단계: ?tab=requests 딥링크 — 데이터 로드 뒤 교대 요청 처리 카드로 스크롤 + 강조
+  useEffect(() => {
+    if (!focusRequests || phase !== 'ready') return;
+    const t = window.setTimeout(() => {
+      try { reqRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch { /* noop */ }
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [focusRequests, phase]);
 
   // 월 이동
   const goMonth = async (delta: number) => {
@@ -476,7 +497,7 @@ export default function DutyAdminPage() {
   const tomorrowInMonth = ymOf(tomorrow) === ym;
 
   return (
-    <div className="lf-duty" data-duty="admin">
+    <div className="lf-duty" data-duty="admin" data-dutytab={focusRequests ? 'requests' : undefined}>
       <div className="adm-main">
         <header className="adm-top">
           <div>
@@ -698,7 +719,7 @@ export default function DutyAdminPage() {
           <div className="adm-cols">
             {/* 왼쪽: 교대 요청 처리 */}
             <div className="adm-col">
-              <section className="card acard" aria-label="교대 요청 처리" data-testid="adm-req">
+              <section ref={reqRef} className={`card acard${focusRequests ? ' is-dlfocus' : ''}`} aria-label="교대 요청 처리" data-testid="adm-req">
                 <div className="sec-h">
                   <h2>교대 요청 처리</h2>
                   <span className="cnt">승인 대기 {pendingAdmin.length}건 · 상대 수락 대기 {pendingPeer.length}건</span>

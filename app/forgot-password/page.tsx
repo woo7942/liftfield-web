@@ -2,6 +2,7 @@
 import { supabaseReset } from '@/lib/supabase-reset'; // lf-auth-reset-v3
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import PageTitleLogo from '@/components/PageTitleLogo';
@@ -37,7 +38,9 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+    <div className="relative min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      {/* 73단계: 홈페이지로 돌아가기 (/login·/signup 왼쪽 패널과 같은 동선) */}
+      <Link href="/" data-bp-home="forgot" className="absolute left-4 top-4 inline-flex min-h-[40px] items-center rounded-full border border-gray-300 bg-white px-3.5 text-sm font-bold text-gray-700 hover:border-gray-500 hover:text-gray-900">← 홈페이지로</Link>
       <div className="bg-white rounded-2xl shadow-lg w-full max-w-md p-8">
         <div className="text-center mb-6">
           <div className="lf-auth-title">

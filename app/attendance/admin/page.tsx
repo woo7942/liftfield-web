@@ -11,9 +11,9 @@
 //   · 위치 한 줄 클릭 → 미니 카카오지도 핀 모달(출근/퇴근 핀 전환 · 200m 반경 판정)
 //   · 엑셀(CSV) 다운로드(실제 파일) · 지각 기준 08:30 · 현장 반경 200m
 // ─────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
@@ -87,10 +87,22 @@ function KpiCard({ k }: { k: Kpi }) {
   );
 }
 
+// 73단계: 딥링크(/attendance/admin?date=YYYY-MM-DD) — useSearchParams 는 Suspense 경계 안에서 읽는다.
 export default function AttendanceAdminPage() {
+  return (
+    <Suspense fallback={<div className="lf-att att-adm"><main className="att-adm-body att-adm-body-single"><div className="att-loading" role="status">불러오는 중…</div></main></div>}>
+      <AttendanceAdminInner />
+    </Suspense>
+  );
+}
+
+function AttendanceAdminInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
   const confirm = useConfirm();
+  const qDate = searchParams.get('date');
+  const initialDate = qDate && /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : kstDateStr(new Date());
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -98,8 +110,8 @@ export default function AttendanceAdminPage() {
   const [siteCoords, setSiteCoords] = useState<SiteCoordMap>({});
 
   const [tab, setTab] = useState<'daily' | 'monthly'>('daily');
-  const [date, setDate] = useState<string>(() => kstDateStr(new Date()));
-  const [month, setMonth] = useState<string>(() => ymOf(kstDateStr(new Date())));
+  const [date, setDate] = useState<string>(initialDate);
+  const [month, setMonth] = useState<string>(() => ymOf(initialDate));
   const [emp, setEmp] = useState<string>('전체');      // 직원 필터 — '전체' 또는 user_id
   const [empOpen, setEmpOpen] = useState(false);
   const [empQuery, setEmpQuery] = useState('');

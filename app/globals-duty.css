@@ -1088,3 +1088,7 @@
 .lf-duty .cal-del:disabled { opacity: .55; cursor: default; }
 .lf-duty .cal-del .ic { font-size: 12px; }
 .lf-duty .rc-del-row { display: flex; justify-content: flex-end; }
+
+/* 73단계: /duty/admin?tab=requests 딥링크 — 교대 요청 처리 카드 강조 */
+.lf-duty .acard.is-dlfocus { box-shadow: 0 0 0 2px #2B4257, 0 10px 24px -14px rgba(43, 66, 87, .55); }
+:root[data-theme="dark"] .lf-duty .acard.is-dlfocus { box-shadow: 0 0 0 2px #7FD4DA, 0 10px 24px -14px rgba(0, 0, 0, .6); }

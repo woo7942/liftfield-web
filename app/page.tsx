@@ -480,7 +480,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="foot-bottom">
-            <span>© 2026 LiftField · liftfield.co.kr</span>
+            <span>© 2027 LiftField · liftfield.co.kr</span>
             <span>화면 속 현장명·전화번호·금액은 개인정보 보호를 위해 블러 처리했습니다.</span>
           </div>
         </div>

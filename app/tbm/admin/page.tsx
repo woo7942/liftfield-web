@@ -11,9 +11,9 @@
 //   · 상세 모달(체크리스트 5 · 현장 사진 · 참석자 서명 원본/‘서명 없음’ 붉은 강조)
 //   · 점검용 PDF(인쇄/PDF 저장) — 목록(필터 결과) · 상세(1건) 전용 iframe → 브라우저 인쇄/‘PDF로 저장’
 // ─────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
@@ -60,7 +60,17 @@ function monthRange(ym: string): { from: string; to: string } {
 }
 
 export default function TbmAdminPage() {
+  return (
+    <Suspense fallback={<div className="lf-tbm tbm-adm" data-tbm="admin"><div className="tbm-loading" role="status">불러오는 중…</div></div>}>
+      <TbmAdminInner />
+    </Suspense>
+  );
+}
+
+// 73단계: 딥링크(/tbm/admin?status=unsig|nophoto|done) — useSearchParams 는 Suspense 경계 안에서 읽는다.
+function TbmAdminInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -78,8 +88,14 @@ export default function TbmAdminPage() {
   const thisYm = ymOf(today);
   const [ym, setYm] = useState(thisYm);
   const [team, setTeam] = useState('전체');
-  const [status, setStatus] = useState<'전체' | TbmStatus>('전체');
+  const [status, setStatus] = useState<'전체' | TbmStatus>(() => {
+    const q = searchParams.get('status');
+    return q === 'done' || q === 'unsig' || q === 'nophoto' ? q : '전체';
+  });
   const [limit, setLimit] = useState(PAGE);
+  // 73단계: 딥링크(?status=unsig)로 들어왔는데 이번 달에 해당 상태 일지가 없으면 가장 최근 해당 일지의 달로 이동
+  const deepStatus = searchParams.get('status');
+  const deepCheckedRef = useRef(false);
 
   // 상세 모달
   const [openId, setOpenId] = useState<string | null>(null);
@@ -194,6 +210,23 @@ export default function TbmAdminPage() {
     })();
     return () => { alive = false; };
   }, [phase, ym, me, toast]);
+
+  // 73단계: 딥링크 상태 필터가 이번 달에 없으면 가장 최근 해당 일지의 달로 자동 이동 (예: 1월 1일에 12/31 미서명 일지)
+  useEffect(() => {
+    if (phase !== 'ready' || !me || deepCheckedRef.current) return;
+    if (deepStatus !== 'done' && deepStatus !== 'unsig' && deepStatus !== 'nophoto') return;
+    if (loading) return;
+    if (ym !== thisYm) { deepCheckedRef.current = true; return; }
+    if (logs.some((l) => l.status === deepStatus)) { deepCheckedRef.current = true; return; }
+    deepCheckedRef.current = true;
+    (async () => {
+      const { data } = await supabase.from('tbm_logs').select('work_date')
+        .eq('company_id', me.companyId).eq('status', deepStatus)
+        .order('work_date', { ascending: false }).limit(1);
+      const wd = (data || [])[0]?.work_date;
+      if (wd && ymOf(String(wd)) !== ym) setYm(ymOf(String(wd)));
+    })();
+  }, [phase, me, deepStatus, loading, logs, ym, thisYm]);
 
   // ─── 상세 모달: 현장 사진 · 서명 원본 서명 URL (600초) ───
   const modalLog = openId ? (logs.find((l) => l.id === openId) || null) : null;

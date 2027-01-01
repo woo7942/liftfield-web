@@ -12,9 +12,9 @@
 //   · 행을 누르면 영수증 확대 모달(비공개 버킷 서명 URL) → 승인 / 반려(반려 사유 필수)
 //   · 정산 CSV 실제 다운로드(직원명 컬럼 앞쪽 · 화면 필터 반영 · UTF-8 BOM) · 승인/반려는 같은 회사 admin 만(RLS)
 // ─────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
@@ -46,8 +46,18 @@ function roleLabel(role: string): string {
   return '팀원';
 }
 
+// 73단계: 딥링크(/expense/admin?status=pending) — useSearchParams 는 Suspense 경계 안에서 읽는다.
 export default function ExpenseAdminPage() {
+  return (
+    <Suspense fallback={<div className="lf-exp exp-adm" data-exp="admin"><div className="exp-loading" role="status">불러오는 중…</div></div>}>
+      <ExpenseAdminInner />
+    </Suspense>
+  );
+}
+
+function ExpenseAdminInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -64,7 +74,13 @@ export default function ExpenseAdminPage() {
   const [empOpen, setEmpOpen] = useState(false);
   const [empQuery, setEmpQuery] = useState('');
   const [cat, setCat] = useState('전체');
-  const [status, setStatus] = useState<'전체' | 'pending' | 'approved' | 'rejected'>('전체');
+  const [status, setStatus] = useState<'전체' | 'pending' | 'approved' | 'rejected'>(() => {
+    const q = searchParams.get('status');
+    return q === 'pending' || q === 'approved' || q === 'rejected' ? q : '전체';
+  });
+  // 73단계: 딥링크(?status=pending)로 들어왔는데 이번 달에 해당 상태 청구가 없으면 가장 최근 해당 청구의 달로 이동
+  const deepStatus = searchParams.get('status');
+  const deepCheckedRef = useRef(false);
 
   // 모달
   const [openId, setOpenId] = useState<string | null>(null);
@@ -142,6 +158,23 @@ export default function ExpenseAdminPage() {
     })();
     return () => { alive = false; };
   }, [phase, ym, me, toast]);
+
+  // 73단계: 딥링크 상태 필터가 이번 달에 없으면 가장 최근 해당 청구의 달로 자동 이동
+  useEffect(() => {
+    if (phase !== 'ready' || !me || deepCheckedRef.current) return;
+    if (deepStatus !== 'pending' && deepStatus !== 'approved' && deepStatus !== 'rejected') return;
+    if (loading) return;
+    if (ym !== thisYm) { deepCheckedRef.current = true; return; }
+    if (claims.some((c) => c.status === deepStatus)) { deepCheckedRef.current = true; return; }
+    deepCheckedRef.current = true;
+    (async () => {
+      const { data } = await supabase.from('expense_claims').select('spent_on')
+        .eq('company_id', me.companyId).eq('status', deepStatus)
+        .order('spent_on', { ascending: false }).limit(1);
+      const sd = (data || [])[0]?.spent_on;
+      if (sd && ymOf(String(sd)) !== ym) setYm(ymOf(String(sd)));
+    })();
+  }, [phase, me, deepStatus, loading, claims, ym, thisYm]);
 
   // 모달이 열릴 때 반려 입력 초기화 + 영수증 서명 URL (비공개 버킷 → 10분 서명 URL)
   useEffect(() => {

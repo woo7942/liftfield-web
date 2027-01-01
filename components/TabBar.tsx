@@ -344,10 +344,15 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
   const pending = useAdminPending();
 
   // 승인 대기 배지 — 견적 · 자재 · 연차/휴가 (고장·검사는 제외)
+  //  · 73단계: 애드온 4종(경비·근무표·TBM·출퇴근) — 스위치 OFF 회사는 pending 배열이 항상 비어 0 이다
   const badgeOf: Record<string, number> = {
     quote: pending.quote.length,
     material: pending.material.length,
     leave: pending.leave.length,
+    expense: pending.expense.length,
+    duty: pending.duty.length,
+    tbm: pending.tbm.length,
+    attendance: pending.attendance.length,
   };
 
   useEffect(() => {
@@ -452,17 +457,22 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
             {!mini && <div className="lf-as-gtitle is-addon">애드온</div>}
             {addonSideItems.map((t) => {
               const on = active === t.key;
+              const cnt = badgeOf[t.key] || 0;
               return (
                 <div
                   key={t.key}
-                  title={t.label}
+                  title={cnt > 0 ? `${t.label} (${cnt})` : t.label}
                   onClick={() => goTab(t.path)}
                   className={`lf-as-item${on ? " on" : ""}${mini ? " is-mini" : ""}`}
                   data-key={t.key}
+                  data-badge={cnt}
                 >
                   {t.icon(19)}
                   {!mini && <span className="lf-as-lab">{t.label}</span>}
-                  {!mini && <span className="lf-as-addon-tag">ADD-ON</span>}
+                  {!mini && cnt === 0 && <span className="lf-as-addon-tag">ADD-ON</span>}
+                  {cnt > 0 && (mini
+                    ? <span className="lf-as-dot" aria-hidden="true" />
+                    : <span className="lf-as-cnt">{cnt}</span>)}
                 </div>
               );
             })}
