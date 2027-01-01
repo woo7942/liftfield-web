@@ -4,6 +4,7 @@ import { Panel } from './ui';
 import { kindStyle } from './MonthGrid';
 import { NV, WEEK_KO, daysBetween, dowOf, fmtDate, fmtRange, hasTime, planForDay, timeLabel, todayStr } from './util';
 import InspectorChips from './InspectorChips';
+import { decodeHtmlEntities } from '@/lib/html-entities';
 
 // ─────────────────────────────────────────────
 // 목록 보기 — 날짜별로 묶어서 한 달 일정을 위에서 아래로
@@ -22,7 +23,7 @@ export default function AgendaList({
 }) {
   const elevName = (id: string) => {
     const e = (elevators || []).find((x: any) => x.id === id);
-    return e ? `${e.dong ? e.dong + ' ' : ''}${e.hogi_no || '호기'}` : '';
+    return e ? `${e.dong ? decodeHtmlEntities(e.dong) + ' ' : ''}${decodeHtmlEntities(e.hogi_no) || '호기'}` : '';
   };
   const today = todayStr();
 
@@ -90,7 +91,7 @@ export default function AgendaList({
                   <span style={{ width: 3, borderRadius: 3, background: k.color, flexShrink: 0 }} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <b style={{ fontSize: 13.5, color: NV.ink }}>{o.ev.title}</b>
+                      <b style={{ fontSize: 13.5, color: NV.ink }}>{decodeHtmlEntities(o.ev.title)}</b>
                       <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: k.soft, color: k.color }}>{k.label}</span>
                       {hasTime(o.ev) && (
                         <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{tm}</span>
@@ -103,7 +104,7 @@ export default function AgendaList({
                     </div>
                     {(() => {
                       const plan = planForDay(o.ev, o.start, date);
-                      const names = plan ? (plan.labels?.length ? plan.labels : plan.elevator_ids.map(elevName).filter(Boolean)) : [];
+                      const names = plan ? (plan.labels?.length ? plan.labels.map(decodeHtmlEntities) : plan.elevator_ids.map(elevName).filter(Boolean)) : [];
                       if (!names.length) return null;
                       return (
                         <div style={{ fontSize: 11.5, color: NV.accent, fontWeight: 700, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -113,7 +114,7 @@ export default function AgendaList({
                     })()}
                     {(o.ev.site_name || o.ev.team) && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: NV.faint, marginTop: 3, flexWrap: 'wrap' }}>
-                        {o.ev.site_name && <span>{o.ev.site_name}</span>}
+                        {o.ev.site_name && <span>{decodeHtmlEntities(o.ev.site_name)}</span>}
                         {o.ev.team && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: teamColor(o.ev.team) }} />{o.ev.team}

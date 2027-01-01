@@ -5,6 +5,7 @@ import { holidayOf } from './holidays';
 import { NV, WEEK_KO, addDays, daysBetween, dowOf, fmtRange, fmtTime, hasTime, planForDay, timeLabel, todayStr } from './util';
 import { useBackClose } from '@/lib/useBackClose';
 import InspectorChips from './InspectorChips';
+import { decodeHtmlEntities } from '@/lib/html-entities';
 
 // ─────────────────────────────────────────────
 // 월간 그리드
@@ -49,7 +50,7 @@ export default function MonthGrid({
   // 호기 id → 이름 (날짜별 호기 표시용)
   const elevName = (id: string) => {
     const e = (elevators || []).find((x: any) => x.id === id);
-    return e ? `${e.dong ? e.dong + ' ' : ''}${e.hogi_no || '호기'}` : '';
+    return e ? `${e.dong ? decodeHtmlEntities(e.dong) + ' ' : ''}${decodeHtmlEntities(e.hogi_no) || '호기'}` : '';
   };
   // 검사 일정 — 같은 날 같은 검사명이 여러 건이면 막대에 호기명(라벨)을 대신 표시
   const examTitleCount = useMemo(() => {
@@ -256,7 +257,7 @@ export default function MonthGrid({
                     </div>
 
                     {!wide && (
-                      <div className="mg-mks" title={dayOcc.length ? dayOcc.map((o: any) => `${kindStyle(o.ev.kind).label}: ${o.ev.title}`).join('\n') : undefined}>
+                      <div className="mg-mks" title={dayOcc.length ? dayOcc.map((o: any) => `${kindStyle(o.ev.kind).label}: ${decodeHtmlEntities(o.ev.title)}`).join('\n') : undefined}>
                         {dots.map((o: any) => (
                           <span key={o.key} className="mg-sq" data-kind={o.ev.kind} style={{ background: kindStyle(o.ev.kind).color }} />
                         ))}
@@ -294,7 +295,7 @@ export default function MonthGrid({
                     <button
                       key={s.key}
                       onClick={(e) => { e.stopPropagation(); if (readOnly) pickDay(s.start); else onOpenEvent(s.ev); }}
-                      title={`${s.ev.title}${tmTip ? ` ${tmTip}` : ''}${s.ev.site_name ? ` · ${s.ev.site_name}` : ''} (${fmtRange(s.start, s.end)})`}
+                      title={`${decodeHtmlEntities(s.ev.title)}${tmTip ? ` ${tmTip}` : ''}${s.ev.site_name ? ` · ${decodeHtmlEntities(s.ev.site_name)}` : ''} (${fmtRange(s.start, s.end)})`}
                       style={{
                         position: 'absolute', top: s.lane * LANE_H, height: BAR_H,
                         left: `calc(${((s.col - 1) / 7) * 100}% + 3px)`,
@@ -312,11 +313,11 @@ export default function MonthGrid({
                         <span aria-hidden style={{ width: 6, height: 6, borderRadius: 2, background: k.color, flexShrink: 0 }} />
                       )}
                       {tmShort && !s.contL && <span style={{ opacity: 0.85, fontWeight: 700, flexShrink: 0 }}>{tmShort}</span>}
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{barText}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{decodeHtmlEntities(barText)}</span>
                       {s.ev.plans && s.ev.elevator_id && s.span > 1 && (
                         <span style={{ opacity: 0.75, fontWeight: 800, flexShrink: 0 }}>{s.ev.elevator_id}대</span>
                       )}
-                      {s.ev.site_name && s.span > 2 && <span style={{ opacity: 0.6, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>· {s.ev.site_name}</span>}
+                      {s.ev.site_name && s.span > 2 && <span style={{ opacity: 0.6, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>· {decodeHtmlEntities(s.ev.site_name)}</span>}
                       {s.contR && <span style={{ opacity: 0.45, marginLeft: 'auto' }}>›</span>}
                     </button>
                   );
@@ -375,7 +376,7 @@ export default function MonthGrid({
           const plan = planForDay(o.ev, o.start, selDay);
           const k = kindStyle(o.ev.kind);
           const planNames = plan
-            ? (plan.labels?.length ? plan.labels.join(', ') : plan.elevator_ids.map(elevName).filter(Boolean).join(', '))
+            ? (plan.labels?.length ? decodeHtmlEntities(plan.labels.join(', ')) : plan.elevator_ids.map(elevName).filter(Boolean).join(', '))
             : '';
           const memoStr = String(o.ev.memo || '');
           const support = (memoStr.match(/검사지원\s*([^\s/]+)/) || [])[1] || '';
@@ -398,7 +399,7 @@ export default function MonthGrid({
               <span style={{ width: 3, borderRadius: 3, background: k.color, flexShrink: 0 }} />
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <b style={{ fontSize: 13.5, color: NV.ink }}>{o.ev.title}</b>
+                  <b style={{ fontSize: 13.5, color: NV.ink }}>{decodeHtmlEntities(o.ev.title)}</b>
                   <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: k.soft, color: k.color }}>{k.label}</span>
                   {hasTime(o.ev) && (
                     <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{timeLabel(o.ev)}</span>
@@ -409,7 +410,7 @@ export default function MonthGrid({
                   )}
                 </div>
                 {meta && (
-                  <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</div>
+                  <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{decodeHtmlEntities(meta)}</div>
                 )}
                 <InspectorChips memo={o.ev.memo} marginTop={5} />
               </div>
@@ -450,13 +451,13 @@ export default function MonthGrid({
                     <span style={{ width: 3, borderRadius: 3, background: k.color, flexShrink: 0 }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <b style={{ fontSize: 13.5, color: NV.ink }}>{o.ev.title}</b>
+                        <b style={{ fontSize: 13.5, color: NV.ink }}>{decodeHtmlEntities(o.ev.title)}</b>
                         <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: k.soft, color: k.color }}>{k.label}</span>
                         {tm && <span style={{ fontSize: 11, fontWeight: 700, color: NV.accent }}>{tm}</span>}
                         {examBadge(o.start)}
                       </div>
                       <div style={{ fontSize: 11.5, color: NV.faint, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {[fmtRange(d0, d1), o.ev.site_name].filter(Boolean).join(' · ')}
+                        {decodeHtmlEntities([fmtRange(d0, d1), o.ev.site_name].filter(Boolean).join(' · '))}
                       </div>
                     </div>
                   </button>

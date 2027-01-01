@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { addDays, daysBetween, dowOf, expandOccurrences } from "@/components/inspection-calendar/util";
+import { decodeHtmlEntities } from "@/lib/html-entities";
 
 export const EXAM_KST_TZ = "Asia/Seoul";
 export const EXAM_LOOKAHEAD_DAYS = 3;
@@ -236,14 +237,16 @@ export function examTimeLabel(ev: Pick<ExamEventRecord, "all_day" | "start_time"
 }
 
 function hogiOf(ev: ExamEventRecord, occurrenceDate: string): string {
+  // 호기 라벨은 elevators.dong 에서 만들어져 'R&amp;D동 9호기' 처럼 엔티티가 섞일 수 있다 → 표시 전에 되돌린다
+  let raw = "";
   if (ev.plans.length > 0) {
     const plan = ev.plans.find((p) => p.date === occurrenceDate) || ev.plans[0];
-    if (plan?.labels?.length) return plan.labels.join(", ");
-    if (plan?.elevator_ids?.length) return plan.elevator_ids.join(", ");
+    if (plan?.labels?.length) raw = plan.labels.join(", ");
+    else if (plan?.elevator_ids?.length) raw = plan.elevator_ids.join(", ");
   }
   // 묶음(grouped)의 elevator_id 는 '대수' 라서 호기 표기로 쓰지 않는다.
-  if (!ev.grouped && ev.elevator_id && !/^\d+$/.test(ev.elevator_id)) return ev.elevator_id;
-  return "";
+  if (!raw && !ev.grouped && ev.elevator_id && !/^\d+$/.test(ev.elevator_id)) raw = ev.elevator_id;
+  return decodeHtmlEntities(raw);
 }
 
 // ── 다가오는 검사 occurrence ────────────────────────────────
@@ -300,7 +303,8 @@ export function collectExamOccurrences(
       if (d < 0 || d > windowDays) continue;
       const team = ev.team || siteTeams[ev.site_id] || "";
       const month = ymOf(date);
-      const title = ev.title || (ev.site_name ? `${ev.site_name} 검사` : "검사 일정");
+      const title = decodeHtmlEntities(ev.title || (ev.site_name ? `${ev.site_name} 검사` : "검사 일정"));
+      const siteName = decodeHtmlEntities(ev.site_name);
       out.push({
         event_id: ev.id,
         company_id: ev.company_id,
@@ -309,8 +313,8 @@ export function collectExamOccurrences(
         milestone: milestoneOfDays(d),
         title,
         site_id: ev.site_id,
-        site_name: ev.site_name,
-        site_label: ev.site_name || title,
+        site_name: siteName,
+        site_label: siteName || title,
         team,
         team_label: team || EXAM_UNASSIGNED_TEAM_LABEL,
         hogi: hogiOf(ev, date),

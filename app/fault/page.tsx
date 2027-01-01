@@ -6,6 +6,7 @@ import { useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiClient';
 import { escapeHtml, escapeHtmlMultiline } from '@/lib/escapeHtml';
+import { decodeHtmlEntities } from '@/lib/html-entities';
 import { C, Icon, pick } from '@/lib/theme';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
@@ -383,8 +384,33 @@ export default function FaultPage() {
 
       const siteIds = (siteData || []).map((s: any) => s.id);
       if (siteIds.length > 0) {
-        const { data: elevData } = await supabase.from('elevators').select('*').in('site_id', siteIds);
-        setElevators(elevData || []);
+        // ・현장 id 를 한 번에 .in() 에 넣으면 주소가 길어져 조회가 실패할 수 있어 150곳씩 나눠 조회
+        // ・Supabase(Data API)는 1회 최대 1,000행만 돌려준다(Max rows=1000) → 1,000행 단위로 끝까지 받는다
+        //   (이 처리가 없으면 1,000대 이후 호기가 고장등록 설비 목록에서 사라진다 — 예: LCD파크 A동-1·2 · 2027-01-01)
+        const PAGE = 1000;
+        const elevRows: any[] = [];
+        for (let i = 0; i < siteIds.length; i += 150) {
+          const chunk = siteIds.slice(i, i + 150);
+          for (let from = 0; ; from += PAGE) {
+            const { data, error } = await supabase
+              .from('elevators')
+              .select('*')
+              .in('site_id', chunk)
+              .order('id')
+              .range(from, from + PAGE - 1);
+            if (error) { console.error('[fault] elevators 조회 실패', error); break; }
+            elevRows.push(...(data || []));
+            if (!data || data.length < PAGE) break;
+          }
+        }
+        // 공단에서 들어온 동·설치위치에 'R&amp;D동' 처럼 HTML 엔티티가 남아 있어(17대) 표시 전에 되돌린다
+        setElevators(elevRows.map((e: any) => ({
+          ...e,
+          dong: decodeHtmlEntities(e.dong),
+          hogi_no: decodeHtmlEntities(e.hogi_no),
+          installation_place: decodeHtmlEntities(e.installation_place),
+          building: decodeHtmlEntities(e.building),
+        })));
       } else {
         setElevators([]);
       }
