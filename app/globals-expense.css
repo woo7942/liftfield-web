@@ -1067,3 +1067,78 @@
 .lf-exp .td-act-in { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .lf-exp .td-act .lf-delbtn { height: 30px; padding: 0 8px; font-size: 12px; }
 .lf-exp .m-foot .exp-modal-del { margin-right: auto; }
+
+/* ─────────────────────────────────────────────────────────────
+   72단계 — 팀 중심 → 직원명 중심
+   · 직원 필터: 검색 드롭다운(.emp-pick) — 직원이 16명 이상이어도 줄이 터지지 않는다
+   · 직원별 정산 합계 카드(.emp-sum-card)
+   ───────────────────────────────────────────────────────────── */
+.lf-exp .f-row .emp-pick { position: relative; flex: 1 1 240px; max-width: 340px; min-width: 0; }
+.lf-exp .emp-btn {
+  display: inline-flex; align-items: center; gap: 8px; width: 100%; height: 38px; padding: 0 10px 0 8px;
+  border-radius: 11px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  font-size: 13px; font-weight: 800; text-align: left;
+}
+.lf-exp .emp-btn:hover { border-color: var(--accent); }
+.lf-exp .emp-btn.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.lf-exp .emp-btn .avatar.av-sm { width: 26px; height: 26px; font-size: 11px; flex: none; }
+.lf-exp .emp-btn-ic { width: 26px; height: 26px; border-radius: 999px; background: var(--surface3); color: var(--soft); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.lf-exp .emp-btn-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-exp .emp-btn > .ic:last-child { color: var(--muted); font-size: 15px; transition: transform .15s ease; }
+.lf-exp .emp-pick.open .emp-btn > .ic:last-child { transform: rotate(180deg); }
+.lf-exp .emp-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: 100%; min-width: 236px; max-width: calc(100vw - 32px);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 8px;
+}
+.lf-exp .emp-search { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 9px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface2); color: var(--muted); }
+.lf-exp .emp-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.lf-exp .emp-search .ic { font-size: 14px; }
+.lf-exp .emp-search-in { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: 13px; font-weight: 700; height: 100%; }
+.lf-exp .emp-search-in::placeholder { color: var(--muted); font-weight: 600; }
+.lf-exp .emp-list { margin-top: 6px; max-height: 292px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+.lf-exp .emp-opt {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 8px; border-radius: 10px;
+  border: 1px solid transparent; background: transparent; color: var(--text); font-size: 13px; font-weight: 700;
+}
+.lf-exp .emp-opt:hover { background: var(--surface2); }
+.lf-exp .emp-opt.on { background: var(--accent-soft); border-color: var(--accent-line); }
+.lf-exp .emp-opt .avatar.av-sm { width: 28px; height: 28px; font-size: 11px; }
+.lf-exp .emp-opt-ic { width: 28px; height: 28px; border-radius: 999px; background: var(--surface3); color: var(--soft); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.lf-exp .emp-opt-ic .ic { font-size: 15px; }
+.lf-exp .emp-opt-txt { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
+.lf-exp .emp-opt-txt b { font-size: 13px; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-exp .emp-opt-txt span { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-exp .emp-opt-n { font-size: 11.5px; font-weight: 800; color: var(--muted); flex: none; white-space: nowrap; }
+.lf-exp .emp-opt.on .emp-opt-n { color: var(--accent-ink); }
+.lf-exp .emp-none { padding: 14px 8px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+
+.lf-exp .emp-sum-card { margin-top: 8px; padding: 13px 16px 10px; }
+.lf-exp .emp-sum-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.lf-exp .emp-sum-title { display: inline-flex; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 800; letter-spacing: -.01em; color: var(--text); }
+.lf-exp .emp-sum-title .ic { font-size: 17px; color: var(--navy); }
+:root[data-theme="dark"] .lf-exp .emp-sum-title .ic { color: var(--accent); }
+.lf-exp .emp-sum-scope { font-size: 12px; font-weight: 700; color: var(--muted); }
+.lf-exp .emp-sum-none { padding: 12px 4px 8px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.lf-exp .emp-sum-list { display: flex; flex-direction: column; }
+.lf-exp .emp-sum-row {
+  display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; width: 100%; text-align: left;
+  padding: 9px 8px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text);
+}
+.lf-exp .emp-sum-row:last-child { border-bottom: 0; }
+.lf-exp .emp-sum-row:hover { background: var(--surface2); }
+.lf-exp .emp-sum-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.lf-exp .emp-sum-row .who { flex: 1 1 140px; min-width: 0; }
+.lf-exp .es-meta { display: inline-flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.lf-exp .es-meta .es-n { font-weight: 800; color: var(--soft); }
+.lf-exp .es-meta .es-ok { color: var(--ok); }
+.lf-exp .es-meta .es-wait { color: var(--warn); }
+.lf-exp .es-meta .es-rej { color: var(--danger); }
+.lf-exp .es-total { margin-left: auto; font-size: 14px; font-weight: 800; color: var(--text); white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .lf-exp .f-row .emp-pick { flex: 1 1 100%; max-width: none; }
+  .lf-exp .emp-pop { max-width: 100%; }
+  .lf-exp .emp-sum-card { padding: 12px 12px 8px; }
+  .lf-exp .emp-sum-row { padding: 9px 4px; }
+  .lf-exp .es-meta { order: 3; flex-basis: 100%; padding-left: 38px; }
+}

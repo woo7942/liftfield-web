@@ -34,8 +34,8 @@ interface Me { uid: string; name: string; role: string; companyId: string; compa
 interface Member { id: string; name: string; team: string; role: string }
 
 const PAGE = 10;
-const TEAM_NONE = '팀 없음';
-/** 일지의 작업팀명 → 필터·KPI 키 — 자유 입력(예: '공사팀')도 빈 문자열만 '팀 없음'으로 묶는다 */
+const TEAM_NONE = '팀 미지정';
+/** 일지의 작업팀명 → 필터·KPI 키 — 자유 입력(예: '공사팀')도 빈 문자열만 '팀 미지정'으로 묶는다 */
 function teamKey(l: Pick<TbmLog, 'team'>): string {
   return String(l.team || '').trim() || TEAM_NONE;
 }

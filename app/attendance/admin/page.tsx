@@ -5,12 +5,13 @@
 // 출퇴근 관리 애드온 — 관리자용 현황 (/attendance/admin · role=admin/super_admin)
 //   · 회사 스위치 companies.feature_flags.addons.attendance === true 일 때만 동작 (기본 OFF)
 //     OFF 인 회사는 안내 화면만 보여 주고 어떤 데이터도 불러오거나 쓰지 않는다
-//   · 상단 KPI 4개(출근 완료 · 직출/직퇴 · 연차/휴가 · 미체크/지각) · 팀/상태 필터
+//   · 상단 KPI 4개(출근 완료 · 직출/직퇴 · 연차/휴가 · 미체크/지각) · 직원/상태 필터
 //   · 일별 ↔ 월별 요약 매트릭스 · 실제 leave_requests 승인 휴가 연동(연차/반차 배지)
+//   · 팀 구분 없이 직원명 중심 — 직원 검색 드롭다운 필터 · 표/카드/CSV 모두 직원명 기준
 //   · 위치 한 줄 클릭 → 미니 카카오지도 핀 모달(출근/퇴근 핀 전환 · 200m 반경 판정)
 //   · 엑셀(CSV) 다운로드(실제 파일) · 지각 기준 08:30 · 현장 반경 200m
 // ─────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -28,7 +29,7 @@ import {
 import { normalizeSiteRow, pinFromRecord, type SiteCoordMap, type SiteLite } from '@/lib/attendanceGeo';
 import AttendanceMapModal, { type AttMapGroup } from '@/components/attendance/AttendanceMapModal';
 import {
-  AttAlert, AttArrowIn, AttArrowOut, AttCalendar, AttChevL, AttChevR, AttClock, AttDownload, AttSearch, AttSwap, AttTrash,
+  AttAlert, AttArrowIn, AttArrowOut, AttCalendar, AttChevD, AttChevL, AttChevR, AttClock, AttDownload, AttSearch, AttSwap, AttTrash, AttUsers,
   Badges, LocLine,
 } from '@/components/attendance/parts';
 
@@ -67,7 +68,7 @@ function Who({ m }: { m: Member }) {
       <span className="avatar av-sm" aria-hidden="true">{m.name.slice(0, 1) || '?'}</span>
       <div className="who-txt">
         <b>{m.name || '이름 없음'}</b>
-        <span>{m.team || '팀 없음'} · {roleLabel(m.role)}</span>
+        <span>{roleLabel(m.role)}</span>
       </div>
     </div>
   );
@@ -93,15 +94,19 @@ export default function AttendanceAdminPage() {
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [teamNames, setTeamNames] = useState<string[]>([]);
   const [leaves, setLeaves] = useState<LeaveLite[]>([]);
   const [siteCoords, setSiteCoords] = useState<SiteCoordMap>({});
 
   const [tab, setTab] = useState<'daily' | 'monthly'>('daily');
   const [date, setDate] = useState<string>(() => kstDateStr(new Date()));
   const [month, setMonth] = useState<string>(() => ymOf(kstDateStr(new Date())));
-  const [team, setTeam] = useState<string>('전체');
+  const [emp, setEmp] = useState<string>('전체');      // 직원 필터 — '전체' 또는 user_id
+  const [empOpen, setEmpOpen] = useState(false);
+  const [empQuery, setEmpQuery] = useState('');
   const [status, setStatus] = useState<string>('전체');
+  const empRef = useRef<HTMLDivElement | null>(null);
+  const empBtnRef = useRef<HTMLButtonElement | null>(null);
+  const empSearchRef = useRef<HTMLInputElement | null>(null);
 
   const [dailyRecords, setDailyRecords] = useState<AttendanceRecord[]>([]);
   const [dailyLoading, setDailyLoading] = useState(false);
@@ -142,25 +147,17 @@ export default function AttendanceAdminPage() {
   }, []);
 
   const loadRoster = useCallback(async (cid: string) => {
-    const [uRes, tRes, lRes, sRes] = await Promise.all([
+    const [uRes, lRes, sRes] = await Promise.all([
       supabase.from('users').select('id, name, team, role, super_admin, account_type').eq('company_id', cid),
-      supabase.from('teams').select('name').eq('company_id', cid),
       supabase.from('leave_requests').select('id, user_id, user_name, type, start_date, end_date, status').eq('company_id', cid),
       supabase.from('sites').select('id, name, site_name, address, lat, lng').eq('company_id', cid),
     ]);
-    if (uRes.error) toast.error('팀원 목록을 불러오지 못했어요: ' + uRes.error.message);
+    if (uRes.error) toast.error('직원 목록을 불러오지 못했어요: ' + uRes.error.message);
     const mem: Member[] = ((uRes.data || []) as any[])
       .filter((u) => u && u.super_admin !== true && u.account_type !== 'personal')
       .map((u) => ({ id: String(u.id), name: String(u.name || ''), team: String(u.team || ''), role: String(u.role || 'member') }));
-    const listedTeams = ((tRes.data || []) as any[]).map((t) => String(t.name || '')).filter(Boolean);
-    const present = new Set(mem.map((m) => m.team).filter(Boolean));
-    const teams: string[] = [];
-    for (const t of listedTeams) if (present.has(t) && !teams.includes(t)) teams.push(t);
-    for (const m of mem) if (m.team && !teams.includes(m.team)) teams.push(m.team);
-    const teamIdx = new Map(teams.map((t, i) => [t, i]));
-    mem.sort((a, b) => (teamIdx.get(a.team) ?? 99) - (teamIdx.get(b.team) ?? 99) || a.name.localeCompare(b.name, 'ko'));
+    mem.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko'));
     setMembers(mem);
-    setTeamNames(teams);
     setLeaves(((lRes.data || []) as any[]).filter((l) => l && l.status === 'approved') as LeaveLite[]);
     const coords: SiteCoordMap = {};
     for (const row of ((sRes.data || []) as any[])) {
@@ -225,7 +222,7 @@ export default function AttendanceAdminPage() {
       danger: true,
       details: [
         { label: '날짜', value: labelFull(date) },
-        { label: '팀원', value: `${nm}${m.team ? ` · ${m.team}` : ''}` },
+        { label: '직원명', value: nm },
         { label: '출근', value: inTxt },
         { label: '퇴근', value: outTxt },
       ],
@@ -247,6 +244,46 @@ export default function AttendanceAdminPage() {
     }
   }, [confirm, date, me, toast]);
 
+  // ─── 직원 필터 옵션 (회사 직원 전원 · 가나다순) ───
+  const empOptions = useMemo(
+    () => [...members].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko')),
+    [members],
+  );
+  const empShown = useMemo(() => {
+    const q = empQuery.trim().toLowerCase();
+    if (!q) return empOptions;
+    return empOptions.filter((m) => (m.name || '').toLowerCase().includes(q));
+  }, [empOptions, empQuery]);
+  const empLabel = useMemo(() => {
+    if (emp === '전체') return '전체 직원';
+    return members.find((m) => m.id === emp)?.name || '직원';
+  }, [emp, members]);
+
+  // 바깥 클릭 · Esc 로 직원 드롭다운 닫기
+  useEffect(() => {
+    if (!empOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const el = empRef.current;
+      if (el && !el.contains(e.target as Node)) { setEmpOpen(false); setEmpQuery(''); }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setEmpOpen(false); setEmpQuery(''); empBtnRef.current?.focus(); }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [empOpen]);
+  useEffect(() => {
+    if (!empOpen) return;
+    const t = window.setTimeout(() => {
+      // 모바일에서는 드롭다운이 화면 안에 들어오도록 필터 칸을 가운데로 올린다(검색 칸 자동 포커스는 넓은 화면에서만 — 소프트 키보드 방지)
+      try { empRef.current?.scrollIntoView({ block: 'center' }); } catch { /* noop */ }
+      try { if (window.innerWidth >= 768) empSearchRef.current?.focus({ preventScroll: true }); } catch { /* noop */ }
+    }, 40);
+    return () => window.clearTimeout(t);
+  }, [empOpen]);
+  const pickEmp = useCallback((key: string) => { setEmp(key); setEmpOpen(false); setEmpQuery(''); }, []);
+
   // ─── 일별 계산 ───
   //   · 주말·공휴일에도 근무가 있는 회사라(보스: "근무가 있기 때문에 주말·공휴일 다 상관없어 우린") 휴무일 빈 화면으로 숨기지 않는다
   //     → 실제 출근 기록(또는 승인 휴가)이 있는 팀원만 그대로 표시하고, 기록 없는 팀원은 '미체크'로 세지 않는다
@@ -258,26 +295,26 @@ export default function AttendanceAdminPage() {
     const recByUser: Record<string, AttendanceRecord> = {};
     for (const r of dailyRecords) if (r.work_date === date) recByUser[r.user_id] = r;
 
-    const teamRows: DayRow[] = [];
+    const empRows: DayRow[] = [];
     for (const m of members) {
-      if (team !== '전체' && m.team !== team) continue;
+      if (emp !== '전체' && m.id !== emp) continue;
       const rec = recByUser[m.id] || null;
       const lv = leaveOfDay(leaves, m.id, date);
-      if (lv && lv.type !== '반차') { teamRows.push({ member: m, kind: 'leave', badges: ['연차'], rec: null }); continue; }
+      if (lv && lv.type !== '반차') { empRows.push({ member: m, kind: 'leave', badges: ['연차'], rec: null }); continue; }
       if (rec && rec.clock_in_at) {
         const badges = [...computeDayBadges({
           clockInAt: rec.clock_in_at, clockOutAt: rec.clock_out_at, inIsDirect: rec.in_is_direct, outIsDirect: rec.out_is_direct,
         }), ...(lv && lv.type === '반차' ? ['반차'] : [])];
-        teamRows.push({ member: m, kind: 'work', badges, rec });
+        empRows.push({ member: m, kind: 'work', badges, rec });
         continue;
       }
-      if (lv) { teamRows.push({ member: m, kind: 'leave', badges: ['반차'], rec: null }); continue; }
-      if (off) continue; // 주말·공휴일: 기록 없는 팀원은 근무 대상이 아니므로 미체크로 세지 않는다
-      teamRows.push({ member: m, kind: 'miss', badges: ['미체크'], rec: null });
+      if (lv) { empRows.push({ member: m, kind: 'leave', badges: ['반차'], rec: null }); continue; }
+      if (off) continue; // 주말·공휴일: 기록 없는 직원은 근무 대상이 아니므로 미체크로 세지 않는다
+      empRows.push({ member: m, kind: 'miss', badges: ['미체크'], rec: null });
     }
 
-    const st = { total: teamRows.length, present: 0, direct: 0, directIn: 0, directOut: 0, leave: 0, half: 0, late: 0, miss: 0 };
-    for (const r of teamRows) {
+    const st = { total: empRows.length, present: 0, direct: 0, directIn: 0, directOut: 0, leave: 0, half: 0, late: 0, miss: 0 };
+    for (const r of empRows) {
       const has = (b: string) => r.badges.includes(b);
       if (r.kind === 'work') st.present++;
       if (has('직출')) { st.directIn++; st.direct++; }
@@ -287,10 +324,10 @@ export default function AttendanceAdminPage() {
       if (has('지각')) st.late++;
       if (has('미체크')) st.miss++;
     }
-    const filtered = teamRows.filter((r) => matchStatus(r, status));
+    const filtered = empRows.filter((r) => matchStatus(r, status));
     const offLabel = off ? (hol ? hol.name : weekend ? (dow === 6 ? '토요일' : '일요일') : '') : '';
-    return { off, weekend, hol, offLabel, teamRows, filtered, st, total: st.total };
-  }, [date, dailyRecords, members, leaves, team, status]);
+    return { off, weekend, hol, offLabel, empRows, filtered, st, total: st.total };
+  }, [date, dailyRecords, members, leaves, emp, status]);
 
   // ─── 월별 계산 ───
   //   · 기본 근무일 = 평일(월~금) · 법정공휴일 제외 · 오늘까지만(미래 날짜는 미체크로 세지 않는다)
@@ -309,8 +346,8 @@ export default function AttendanceAdminPage() {
       if (r.clock_in_at) extraSet.add(ds);
     }
     const extraDays = Array.from(extraSet).sort();
-    const teamRows = members.filter((m) => team === '전체' || m.team === team);
-    const rows: MonthRow[] = teamRows.map((m) => {
+    const empRows = members.filter((m) => emp === '전체' || m.id === emp);
+    const rows: MonthRow[] = empRows.map((m) => {
       let present = 0, direct = 0, late = 0, leave = 0, half = 0, miss = 0;
       for (const ds of baseDays) {
         const rec = recByKey[`${m.id}|${ds}`];
@@ -346,10 +383,10 @@ export default function AttendanceAdminPage() {
     const denomSum = rows.reduce((a, r) => a + r.denom, 0);
     const totalRate = denomSum > 0 ? Math.round((tot.present / denomSum) * 100) : 0;
     return { workdays, baseWorkdays: baseDays.length, extraWorkdays: extraDays.length, rows, tot, denomSum, totalRate };
-  }, [month, monthRecords, members, leaves, team]);
+  }, [month, monthRecords, members, leaves, emp]);
 
-  // 필터 칩(팀 · 상태) — 글자 길이와 상관없이 같은 폭으로 칼각 정렬
-  const chipRef = useUniformChips<HTMLDivElement>([phase, teamNames.join('|'), tab, team, status, dailyData.off]);
+  // 필터 칩(상태) — 글자 길이와 상관없이 같은 폭으로 칼각 정렬 (일별 탭에서만 · 직원은 검색 드롭다운)
+  const chipRef = useUniformChips<HTMLDivElement>([phase, members.map((m) => m.id).join('|'), tab, emp, status, dailyData.off]);
 
   // ─── 날짜 · 월 이동 ───
   const goDate = (ds: string) => { setDate(ds); setMonth(ymOf(ds)); };
@@ -358,15 +395,16 @@ export default function AttendanceAdminPage() {
 
   // ─── CSV 다운로드 (실제 파일) ───
   const onCsv = () => {
+    const who = emp === '전체' ? '전체 직원' : empLabel;
     if (tab === 'daily') {
       const rows: unknown[][] = [[
-        '날짜', '팀', '이름', '상태', '출근', '퇴근', '근무시간',
+        '날짜', '직원명', '상태', '출근', '퇴근', '근무시간',
         '출근 위치', '출근 거리(m)', '출근 판정', '출근 직출', '퇴근 위치', '퇴근 거리(m)', '퇴근 판정', '퇴근 직퇴', '메모',
       ]];
-      for (const r of dailyData.teamRows) {
+      for (const r of dailyData.empRows) {
         const rec = r.rec;
         rows.push([
-          date, r.member.team, r.member.name, r.badges.join(' '),
+          date, r.member.name, r.badges.join(' '),
           rec && rec.clock_in_at ? kstHM(rec.clock_in_at) : '',
           rec && rec.clock_out_at ? kstHM(rec.clock_out_at) : '',
           durDisplay(rec?.clock_in_at, rec?.clock_out_at) === '—' ? '' : durDisplay(rec?.clock_in_at, rec?.clock_out_at),
@@ -379,17 +417,17 @@ export default function AttendanceAdminPage() {
           rec?.memo || '',
         ]);
       }
-      downloadCsv(`출퇴근_일별_${date}_${team}.csv`, toCsv(rows));
-      toast.success(`엑셀(CSV) 다운로드 — ${labelFull(date)} · ${team} · ${dailyData.teamRows.length}명`);
+      downloadCsv(`출퇴근_일별_${date}_${who}.csv`, toCsv(rows));
+      toast.success(`엑셀(CSV) 다운로드 — ${labelFull(date)} · ${who} · ${dailyData.empRows.length}명`);
     } else {
-      const rows: unknown[][] = [['월', '팀', '이름', '출근(일)', '직출·직퇴(건)', '지각(일)', '연차·반차(일)', '미체크(일)', '출근율(%)']];
+      const rows: unknown[][] = [['월', '직원명', '출근(일)', '직출·직퇴(건)', '지각(일)', '연차·반차(일)', '미체크(일)', '출근율(%)']];
       for (const r of monthlyData.rows) {
-        rows.push([month, r.member.team, r.member.name, r.present, r.direct, r.late, r.leave + r.half, r.miss, r.denom > 0 ? r.rate : '']);
+        rows.push([month, r.member.name, r.present, r.direct, r.late, r.leave + r.half, r.miss, r.denom > 0 ? r.rate : '']);
       }
-      rows.push(['합계', '', `${monthlyData.rows.length}명`, monthlyData.tot.present, monthlyData.tot.direct, monthlyData.tot.late,
+      rows.push(['합계', `${monthlyData.rows.length}명`, monthlyData.tot.present, monthlyData.tot.direct, monthlyData.tot.late,
         monthlyData.tot.leave + monthlyData.tot.half, monthlyData.tot.miss, monthlyData.totalRate]);
-      downloadCsv(`출퇴근_월별_${month}_${team}.csv`, toCsv(rows));
-      toast.success(`엑셀(CSV) 다운로드 — ${ymLabel(month)} · ${team} · ${monthlyData.rows.length}명`);
+      downloadCsv(`출퇴근_월별_${month}_${who}.csv`, toCsv(rows));
+      toast.success(`엑셀(CSV) 다운로드 — ${ymLabel(month)} · ${who} · ${monthlyData.rows.length}명`);
     }
   };
 
@@ -447,10 +485,8 @@ export default function AttendanceAdminPage() {
 
   const kpiTitle = daily ? `${labelFull(date)} 기준` : `${ymLabel(month)} 누계`;
   const kpiScope = daily
-    ? `${team} · ${dailyData.total}명${dailyData.off ? ` · ${dailyData.offLabel} 근무 기록` : ''}`
-    : `${team} · ${monthlyData.rows.length}명 · 근무일 ${monthlyData.workdays}일${monthlyData.extraWorkdays ? `(휴일 출근 ${monthlyData.extraWorkdays}일 포함)` : ''}`;
-
-  const teamCount = (t: string) => (t === '전체' ? members.length : members.filter((m) => m.team === t).length);
+    ? `${empLabel} · ${dailyData.total}명${dailyData.off ? ` · ${dailyData.offLabel} 근무 기록` : ''}`
+    : `${empLabel} · ${monthlyData.rows.length}명 · 근무일 ${monthlyData.workdays}일${monthlyData.extraWorkdays ? `(휴일 출근 ${monthlyData.extraWorkdays}일 포함)` : ''}`;
 
   return (
     <div className="lf-att att-adm" data-att="admin">
@@ -459,7 +495,7 @@ export default function AttendanceAdminPage() {
           <h1 className="att-adm-h1">
             <PageTitleLogo size={24} className="att-adm-logo" /> 출퇴근 관리 <span className="att-addon-tag">애드온</span>
           </h1>
-          <p className="att-adm-sub">팀원 출근·퇴근 현황 — 위치 한 줄을 누르면 지도 핀으로 확인</p>
+          <p className="att-adm-sub">직원 출근·퇴근 현황 — 위치 한 줄을 누르면 지도 핀으로 확인</p>
         </div>
         <div className="att-adm-topr">
           <Link href="/attendance" className="att-btn-soft is-sm" data-testid="att-go-my">내 출퇴근 →</Link>
@@ -509,13 +545,56 @@ export default function AttendanceAdminPage() {
 
           <div className="filters" ref={chipRef}>
             <div className="frow">
-              <span className="flbl">팀</span>
-              <div className="chips" role="group" aria-label="팀 필터" data-testid="att-team-chips">
-                {['전체', ...teamNames].map((t) => (
-                  <button key={t} type="button" className="chip" data-team={t} aria-pressed={team === t} onClick={() => setTeam(t)}>
-                    {t} <span className="cnt">{teamCount(t)}</span>
-                  </button>
-                ))}
+              <span className="flbl" id="attLblEmp">직원</span>
+              <div className={`emp-pick${empOpen ? ' open' : ''}`} ref={empRef}>
+                <button
+                  type="button" className={`emp-btn${emp !== '전체' ? ' on' : ''}`} id="attEmpBtn" ref={empBtnRef}
+                  data-testid="att-emp-trigger" aria-haspopup="listbox" aria-expanded={empOpen} aria-labelledby="attLblEmp attEmpLbl"
+                  onClick={() => setEmpOpen((o) => !o)}
+                >
+                  {emp !== '전체'
+                    ? <span className="avatar av-sm" aria-hidden="true">{empLabel.slice(0, 1)}</span>
+                    : <span className="emp-btn-ic" aria-hidden="true">{AttUsers(16)}</span>}
+                  <span className="emp-btn-lbl" id="attEmpLbl" data-testid="att-emp-label">{empLabel}</span>
+                  {AttChevD(15)}
+                </button>
+                {empOpen && (
+                  <div className="emp-pop" data-testid="att-emp-panel">
+                    <div className="emp-search">
+                      {AttSearch(14)}
+                      <input
+                        ref={empSearchRef} className="emp-search-in" type="text" placeholder="직원 이름 검색"
+                        aria-label="직원 이름 검색" autoComplete="off" value={empQuery} data-testid="att-emp-search"
+                        onChange={(e) => setEmpQuery(e.target.value)}
+                      />
+                    </div>
+                    <div className="emp-list" role="listbox" aria-labelledby="attLblEmp" data-testid="att-emp-list">
+                      {!empQuery.trim() && (
+                        <button
+                          type="button" role="option" aria-selected={emp === '전체'}
+                          className={`emp-opt${emp === '전체' ? ' on' : ''}`} data-emp="전체" data-testid="att-emp-opt-all"
+                          onClick={() => pickEmp('전체')}
+                        >
+                          <span className="emp-opt-ic" aria-hidden="true">{AttUsers(15)}</span>
+                          <span className="emp-opt-txt"><b>전체 직원</b><span>{empOptions.length}명</span></span>
+                        </button>
+                      )}
+                      {empShown.map((m) => (
+                        <button
+                          key={m.id} type="button" role="option" aria-selected={emp === m.id}
+                          className={`emp-opt${emp === m.id ? ' on' : ''}`} data-emp={m.name} data-emp-key={m.id} data-testid={`att-emp-opt-${m.id}`}
+                          onClick={() => pickEmp(m.id)}
+                        >
+                          <span className="avatar av-sm" aria-hidden="true">{m.name.slice(0, 1) || '?'}</span>
+                          <span className="emp-opt-txt"><b>{m.name || '이름 없음'}</b><span>{roleLabel(m.role)}</span></span>
+                        </button>
+                      ))}
+                      {empShown.length === 0 && (
+                        <div className="emp-none" data-testid="att-emp-none">‘{empQuery.trim()}’ 이름의 직원이 없어요</div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
             {daily && (
@@ -538,7 +617,7 @@ export default function AttendanceAdminPage() {
                   {dailyData.off ? <> · <b>{dailyData.offLabel}</b> 근무 기록</> : null}
                 </>
               ) : (
-                <><b>{ymLabel(month)}</b> 누계 · {monthlyData.rows.length}명 · 팀 필터만 적용</>
+                <><b>{ymLabel(month)}</b> 누계 · {monthlyData.rows.length}명 · 직원 필터만 적용</>
               )}
             </span>
             <button type="button" className="btn-csv" onClick={onCsv} data-testid="att-csv">{AttDownload(16)}엑셀(CSV) 다운로드</button>
@@ -549,7 +628,7 @@ export default function AttendanceAdminPage() {
           <section aria-label="일별 출퇴근 현황" style={{ marginTop: 14 }}>
             {dailyLoading && !dailyRecords.length ? (
               <div className="att-card att-loading-inline" role="status">불러오는 중…</div>
-            ) : dailyData.filtered.length === 0 && dailyData.off && dailyData.teamRows.length === 0 && status === '전체' ? (
+            ) : dailyData.filtered.length === 0 && dailyData.off && dailyData.empRows.length === 0 && status === '전체' ? (
               <div className="att-card empty-state" data-testid="att-daily-offempty">
                 <span className="empty-ico" aria-hidden="true">{AttCalendar(30)}</span>
                 <div className="empty-title">{dailyData.offLabel} · 출근 기록이 없어요</div>
@@ -559,15 +638,15 @@ export default function AttendanceAdminPage() {
               <div className="att-card empty-state" data-testid="att-daily-empty">
                 <span className="empty-ico" aria-hidden="true">{AttSearch(30)}</span>
                 <div className="empty-title">조건에 맞는 기록이 없어요</div>
-                <div className="empty-sub">팀이나 상태 필터를 바꿔 보세요.</div>
-                <button type="button" className="att-btn-soft is-sm" onClick={() => { setTeam('전체'); setStatus('전체'); toast.info('필터를 초기화했어요'); }}>필터 초기화</button>
+                <div className="empty-sub">직원이나 상태 필터를 바꿔 보세요.</div>
+                <button type="button" className="att-btn-soft is-sm" onClick={() => { pickEmp('전체'); setStatus('전체'); toast.info('필터를 초기화했어요'); }}>필터 초기화</button>
               </div>
             ) : (
               <>
                 <div className="tbl-wrap att-card" data-testid="att-daily-table">
                   <table className="att-tbl">
                     <thead>
-                      <tr><th>팀원</th><th>출근</th><th>퇴근</th><th>근무시간</th><th>상태</th><th className="th-act">관리</th></tr>
+                      <tr><th>직원명</th><th>출근</th><th>퇴근</th><th>근무시간</th><th>상태</th><th className="th-act">관리</th></tr>
                     </thead>
                     <tbody>
                       {dailyData.filtered.map((r) => {
@@ -687,7 +766,7 @@ export default function AttendanceAdminPage() {
                   <table className="att-tbl m-tbl">
                     <thead>
                       <tr>
-                        <th>팀원</th>
+                        <th>직원명</th>
                         <th className="num">출근</th><th className="num">직출·직퇴</th><th className="num">지각</th>
                         <th className="num">연차·반차</th><th className="num">미체크</th><th>출근율</th>
                       </tr>

@@ -239,8 +239,10 @@ export function receiptStoragePath(companyId: string, userId: string, file?: { n
 
 export interface ExpenseCsvRow {
   spent_on: string;
-  team?: string | null;
+  /** 직원명(청구자) — 정산은 개인별 청구이므로 앞쪽 컬럼 */
   user_name?: string | null;
+  /** 팀 — 직원명 뒤의 보조 컬럼 */
+  team?: string | null;
   category: string;
   pay_method: string;
   amount: number;
@@ -253,18 +255,18 @@ export interface ExpenseCsvRow {
   decided_by_name?: string | null;
 }
 
-/** 정산 CSV 행 목록(헤더 + 데이터 + 합계 행) — 화면 필터 결과 그대로 */
+/** 정산 CSV 행 목록(헤더 + 데이터 + 합계 행) — 화면 필터 결과 그대로 · 직원명 컬럼이 앞쪽 */
 export function buildExpenseCsvRows(rows: ExpenseCsvRow[], scopeLabel: string): unknown[][] {
   const out: unknown[][] = [[
-    '사용일', '팀', '신청자', '항목', '결제수단', '금액(원)', '현장', '메모', '상태', '반려사유', '제출일시', '처리일시', '처리자',
+    '사용일', '직원명', '팀', '항목', '결제수단', '금액(원)', '현장', '메모', '상태', '반려사유', '제출일시', '처리일시', '처리자',
   ]];
   let total = 0;
   for (const r of rows) {
     total += Number(r.amount) || 0;
     out.push([
       r.spent_on,
-      r.team || '',
       r.user_name || '',
+      r.team || '',
       catOf(r.category).label,
       payOf(r.pay_method).label,
       Number(r.amount) || 0,
@@ -281,8 +283,8 @@ export function buildExpenseCsvRows(rows: ExpenseCsvRow[], scopeLabel: string): 
   return out;
 }
 
-export function expenseCsvFilename(ym: string, team: string): string {
-  return `경비정산_${ym}_${(team || '전체').replace(/[\\/:*?"<>|]/g, '')}.csv`;
+export function expenseCsvFilename(ym: string, who: string): string {
+  return `경비정산_${ym}_${(who || '전체 직원').replace(/[\\/:*?"<>|]/g, '')}.csv`;
 }
 
 /** DB 오류 → 사용자 문구 */

@@ -7,9 +7,10 @@
 //     OFF 인 회사는 안내 화면만 보여 주고 어떤 데이터도 불러오거나 쓰지 않는다
 //   · role 가드: 팀원은 /expense 로 · 개인 계정은 /work 로
 //   · KPI 4칸(이번 달 총 청구액[법인/개인 비중 함께] · 승인 대기 · 승인 완료 · 반려)
-//   · 월 이동 · 팀/항목/상태 필터 · PC 표 / 모바일 카드
+//   · 월 이동 · 직원(검색 드롭다운)/항목/상태 필터 · PC 표 / 모바일 카드
+//   · 직원별 정산 합계 — 영수증은 개인별 청구이므로 직원명 중심으로 합계·목록을 보여 준다 (팀은 작은 보조 표시)
 //   · 행을 누르면 영수증 확대 모달(비공개 버킷 서명 URL) → 승인 / 반려(반려 사유 필수)
-//   · 정산 CSV 실제 다운로드(화면 필터 반영 · UTF-8 BOM) · 승인/반려는 같은 회사 admin 만(RLS)
+//   · 정산 CSV 실제 다운로드(직원명 컬럼 앞쪽 · 화면 필터 반영 · UTF-8 BOM) · 승인/반려는 같은 회사 admin 만(RLS)
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -32,7 +33,6 @@ import { CatChip, ExpIcon, KvGrid, PayPill, StatusBadge, Who } from '@/component
 interface Me { uid: string; name: string; role: string; companyId: string; companyName: string }
 interface Member { id: string; name: string; team: string; role: string }
 
-const TEAM_NONE = '팀 없음';
 const STATUS_TABS: { key: '전체' | 'pending' | 'approved' | 'rejected'; label: string }[] = [
   { key: '전체', label: '전체' },
   { key: 'pending', label: '승인대기' },
@@ -54,14 +54,15 @@ export default function ExpenseAdminPage() {
   const [phase, setPhase] = useState<'loading' | 'noflag' | 'ready'>('loading');
   const [me, setMe] = useState<Me | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [teamNames, setTeamNames] = useState<string[]>([]);
   const [claims, setClaims] = useState<ExpenseClaim[]>([]);
   const [loading, setLoading] = useState(false);
 
   const today = kstDateStr(new Date());
   const thisYm = ymOf(today);
   const [ym, setYm] = useState(thisYm);
-  const [team, setTeam] = useState('전체');
+  const [emp, setEmp] = useState('전체');      // 직원 필터 — '전체' 또는 user_id
+  const [empOpen, setEmpOpen] = useState(false);
+  const [empQuery, setEmpQuery] = useState('');
   const [cat, setCat] = useState('전체');
   const [status, setStatus] = useState<'전체' | 'pending' | 'approved' | 'rejected'>('전체');
 
@@ -72,6 +73,9 @@ export default function ExpenseAdminPage() {
   const [rejErr, setRejErr] = useState('');
   const [busy, setBusy] = useState(false);
   const rejRef = useRef<HTMLInputElement | null>(null);
+  const empRef = useRef<HTMLDivElement | null>(null);
+  const empBtnRef = useRef<HTMLButtonElement | null>(null);
+  const empSearchRef = useRef<HTMLInputElement | null>(null);
 
   // ─── 인증 + 관리자 가드 + 회사 스위치(addons.expense) 확인 ───
   useEffect(() => {
@@ -111,23 +115,13 @@ export default function ExpenseAdminPage() {
   }, []);
 
   const loadRoster = useCallback(async (cid: string) => {
-    const [uRes, tRes] = await Promise.all([
-      supabase.from('users').select('id, name, team, role, super_admin, account_type').eq('company_id', cid),
-      supabase.from('teams').select('name').eq('company_id', cid),
-    ]);
-    if (uRes.error) toast.error('팀원 목록을 불러오지 못했어요: ' + uRes.error.message);
+    const uRes = await supabase.from('users').select('id, name, team, role, super_admin, account_type').eq('company_id', cid);
+    if (uRes.error) toast.error('직원 목록을 불러오지 못했어요: ' + uRes.error.message);
     const mem: Member[] = ((uRes.data || []) as any[])
       .filter((u) => u && u.super_admin !== true)
       .map((u) => ({ id: String(u.id), name: String(u.name || ''), team: String(u.team || ''), role: String(u.role || 'member') }));
-    const listed = ((tRes.data || []) as any[]).map((t) => String(t.name || '')).filter(Boolean);
-    const present = new Set(mem.map((m) => m.team).filter(Boolean));
-    const teams: string[] = [];
-    for (const t of listed) if (present.has(t) && !teams.includes(t)) teams.push(t);
-    for (const m of mem) if (m.team && !teams.includes(m.team)) teams.push(m.team);
-    const idx = new Map(teams.map((t, i) => [t, i]));
-    mem.sort((a, b) => (idx.get(a.team) ?? 99) - (idx.get(b.team) ?? 99) || a.name.localeCompare(b.name, 'ko'));
+    mem.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko'));
     setMembers(mem);
-    setTeamNames(teams);
   }, [toast]);
 
   // ─── 월별 청구 불러오기 ───
@@ -187,12 +181,66 @@ export default function ExpenseAdminPage() {
     };
   }, [memberMap]);
 
-  const teamOf = useCallback((c: ExpenseClaim): string => memberOf(c).team || TEAM_NONE, [memberOf]);
+  // ─── 직원 필터 옵션 (회사 직원 전원 + 이번 달 청구에만 있는 이름) ───
+  const empOptions = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; team: string; count: number }>();
+    for (const m of members) map.set(m.id, { key: m.id, name: m.name || '이름 없음', team: m.team || '', count: 0 });
+    for (const c of claims) {
+      if (!map.has(c.user_id)) {
+        const mm = memberOf(c);
+        map.set(c.user_id, { key: c.user_id, name: mm.name, team: mm.team || '', count: 0 });
+      }
+      map.get(c.user_id)!.count += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  }, [members, claims, memberOf]);
+
+  const empShown = useMemo(() => {
+    const q = empQuery.trim().toLowerCase();
+    if (!q) return empOptions;
+    return empOptions.filter((o) => o.name.toLowerCase().includes(q));
+  }, [empOptions, empQuery]);
+
+  const empLabel = useMemo(() => {
+    if (emp === '전체') return '전체 직원';
+    const m = memberMap.get(emp);
+    if (m && m.name) return m.name;
+    const c = claims.find((x) => x.user_id === emp);
+    return c ? memberOf(c).name : '직원';
+  }, [emp, memberMap, claims, memberOf]);
+
+  // 바깥 클릭 · Esc 로 직원 드롭다운 닫기
+  useEffect(() => {
+    if (!empOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const el = empRef.current;
+      if (el && !el.contains(e.target as Node)) { setEmpOpen(false); setEmpQuery(''); }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setEmpOpen(false); setEmpQuery(''); empBtnRef.current?.focus(); }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [empOpen]);
+  useEffect(() => {
+    if (!empOpen) return;
+    const t = window.setTimeout(() => {
+      // 모바일에서는 드롭다운이 화면 안에 들어오도록 필터 칸을 가운데로 올린다(검색 칸 자동 포커스는 넓은 화면에서만 — 소프트 키보드 방지)
+      try { empRef.current?.scrollIntoView({ block: 'center' }); } catch { /* noop */ }
+      try { if (window.innerWidth >= 768) empSearchRef.current?.focus({ preventScroll: true }); } catch { /* noop */ }
+    }, 40);
+    return () => window.clearTimeout(t);
+  }, [empOpen]);
+
+  const pickEmp = useCallback((key: string) => {
+    setEmp(key); setEmpOpen(false); setEmpQuery('');
+  }, []);
 
   // ─── 계산 ───
   const base = useMemo(
-    () => claims.filter((c) => (team === '전체' || teamOf(c) === team) && (cat === '전체' || c.category === cat)),
-    [claims, team, cat, teamOf],
+    () => claims.filter((c) => (emp === '전체' || c.user_id === emp) && (cat === '전체' || c.category === cat)),
+    [claims, emp, cat],
   );
   const counts = useMemo(() => {
     const c = { '전체': base.length, pending: 0, approved: 0, rejected: 0 } as Record<string, number>;
@@ -220,21 +268,32 @@ export default function ExpenseAdminPage() {
     };
   }, [base]);
 
-  const teamOptions = useMemo(() => {
-    const hasNone = claims.some((c) => teamOf(c) === TEAM_NONE);
-    return ['전체', ...teamNames, ...(hasNone ? [TEAM_NONE] : [])];
-  }, [claims, teamNames, teamOf]);
+  // ─── 직원별 정산 합계 — 월 · 직원 · 항목 필터 범위(base)에서 직원별로 묶는다 ───
+  const empSummary = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; team: string; count: number; total: number; approvedAmt: number; pendingN: number; rejectedN: number }>();
+    for (const c of base) {
+      const mm = memberOf(c);
+      let r = map.get(c.user_id);
+      if (!r) { r = { key: c.user_id, name: mm.name, team: mm.team || '', count: 0, total: 0, approvedAmt: 0, pendingN: 0, rejectedN: 0 }; map.set(c.user_id, r); }
+      const amt = Number(c.amount) || 0;
+      r.count += 1; r.total += amt;
+      if (c.status === 'approved') r.approvedAmt += amt;
+      else if (c.status === 'pending') r.pendingN += 1;
+      else if (c.status === 'rejected') r.rejectedN += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'ko'));
+  }, [base, memberOf]);
 
   const filterSummary = useMemo(() => {
     const parts: string[] = [];
-    if (team !== '전체') parts.push(team);
+    if (emp !== '전체') parts.push(empLabel);
     if (cat !== '전체') parts.push(catOf(cat).label);
     if (status !== '전체') parts.push(statusOf(status).label);
     return parts.length ? '필터: ' + parts.join(' · ') : '필터: 전체';
-  }, [team, cat, status]);
+  }, [emp, empLabel, cat, status]);
 
   const clearFilters = () => {
-    setTeam('전체'); setCat('전체'); setStatus('전체');
+    setEmp('전체'); setEmpOpen(false); setEmpQuery(''); setCat('전체'); setStatus('전체');
     toast.info('필터를 초기화했어요.');
   };
 
@@ -307,7 +366,7 @@ export default function ExpenseAdminPage() {
       danger: true,
       details: [
         { label: '날짜', value: `${c.spent_on} (${dateKo(c.spent_on)})` },
-        { label: '신청자', value: `${mm.name}${mm.team ? ` · ${mm.team}` : ''}` },
+        { label: '직원명', value: `${mm.name}${mm.team ? ` · ${mm.team}` : ''}` },
         { label: '항목', value: cc.label },
         { label: '금액', value: won(c.amount) },
         { label: '상태', value: statusOf(c.status).label },
@@ -354,8 +413,8 @@ export default function ExpenseAdminPage() {
       const mm = memberOf(c);
       return {
         spent_on: c.spent_on,
-        team: mm.team || TEAM_NONE,
         user_name: mm.name,
+        team: mm.team || '',
         category: c.category,
         pay_method: c.pay_method,
         amount: c.amount,
@@ -368,12 +427,12 @@ export default function ExpenseAdminPage() {
         decided_by_name: c.decided_by ? (memberMap.get(c.decided_by)?.name || '') : '',
       };
     }), filterSummary.replace('필터: ', ''));
-    downloadCsv(expenseCsvFilename(ym, team), toCsv(csvRows));
+    downloadCsv(expenseCsvFilename(ym, emp === '전체' ? '전체 직원' : empLabel), toCsv(csvRows));
     toast.success(`엑셀(CSV) 다운로드 — ${me.companyName} · ${ymLabel(ym)} · ${view.length}건 · ${won(total)}`);
   };
 
-  // 필터 칩(팀 · 항목) — 글자 길이·아이콘 유무와 상관없이 같은 폭으로 칼각 정렬 (상태 seg 는 CSS grid 로 같은 폭)
-  const chipRef = useUniformChips<HTMLElement>([phase, teamOptions.join('|'), team, cat, status, ym]);
+  // 필터 칩(항목) — 글자 길이·아이콘 유무와 상관없이 같은 폭으로 칼각 정렬 (상태 seg 는 CSS grid 로 같은 폭 · 직원은 검색 드롭다운)
+  const chipRef = useUniformChips<HTMLElement>([phase, empOptions.map((o) => o.key).join('|'), emp, cat, status, ym]);
 
   // ─── 렌더: 로딩 ───
   if (phase === 'loading') {
@@ -407,9 +466,9 @@ export default function ExpenseAdminPage() {
   }
 
   const mTxt = ym === thisYm ? '이번 달' : `${Number(ym.slice(5, 7))}월`;
-  const scopeTxt = (team === '전체' && cat === '전체')
+  const scopeTxt = (emp === '전체' && cat === '전체')
     ? '전체'
-    : [team === '전체' ? null : team, cat === '전체' ? null : catOf(cat).label].filter(Boolean).join(' · ');
+    : [emp === '전체' ? null : empLabel, cat === '전체' ? null : catOf(cat).label].filter(Boolean).join(' · ');
   const viewTotal = view.reduce((a, c) => a + (Number(c.amount) || 0), 0);
 
   const emptyBlock = (
@@ -448,7 +507,7 @@ export default function ExpenseAdminPage() {
           <div>
             <p className="crumb">애드온 › 경비·영수증 (ADD-ON) · {me.companyName}</p>
             <h1 className="pg-title">경비 승인·정산</h1>
-            <p className="pg-sub">팀원이 올린 영수증을 확인하고 승인·반려하세요. 처리하는 즉시 합계에 반영돼요.</p>
+            <p className="pg-sub">직원이 올린 영수증을 확인하고 승인·반려하세요. 처리하는 즉시 합계에 반영돼요.</p>
           </div>
           <div className="pg-tools">
             <span className="anchor-chip" data-testid="exp-today">
@@ -535,17 +594,57 @@ export default function ExpenseAdminPage() {
           </div>
 
           <div className="f-row">
-            <span className="f-lbl" id="lblTeam">팀</span>
-            <div className="f-chips" id="teamChips" role="group" aria-labelledby="lblTeam" data-testid="exp-team-chips">
-              {teamOptions.map((t) => (
-                <button
-                  key={t} type="button" className={`chip${team === t ? ' on' : ''}`}
-                  data-team={t} aria-pressed={team === t}
-                  onClick={() => setTeam(t)}
-                >
-                  {t}
-                </button>
-              ))}
+            <span className="f-lbl" id="lblEmp">직원</span>
+            <div className={`emp-pick${empOpen ? ' open' : ''}`} ref={empRef}>
+              <button
+                type="button" className={`emp-btn${emp !== '전체' ? ' on' : ''}`} id="empBtn" ref={empBtnRef}
+                data-testid="exp-emp-trigger" aria-haspopup="listbox" aria-expanded={empOpen} aria-labelledby="lblEmp empBtnLbl"
+                onClick={() => setEmpOpen((o) => !o)}
+              >
+                {emp !== '전체'
+                  ? <span className="avatar av-sm" aria-hidden="true">{empLabel.slice(0, 2)}</span>
+                  : <span className="emp-btn-ic" aria-hidden="true"><ExpIcon name="users" size={16} /></span>}
+                <span className="emp-btn-lbl" id="empBtnLbl" data-testid="exp-emp-label">{empLabel}</span>
+                <ExpIcon name="chevD" size={15} />
+              </button>
+              {empOpen && (
+                <div className="emp-pop" data-testid="exp-emp-panel">
+                  <div className="emp-search">
+                    <ExpIcon name="search" size={14} />
+                    <input
+                      ref={empSearchRef} className="emp-search-in" type="text" placeholder="직원 이름 검색"
+                      aria-label="직원 이름 검색" autoComplete="off" value={empQuery} data-testid="exp-emp-search"
+                      onChange={(e) => setEmpQuery(e.target.value)}
+                    />
+                  </div>
+                  <div className="emp-list" role="listbox" aria-labelledby="lblEmp" data-testid="exp-emp-list">
+                    {!empQuery.trim() && (
+                      <button
+                        type="button" role="option" aria-selected={emp === '전체'}
+                        className={`emp-opt${emp === '전체' ? ' on' : ''}`} data-emp="전체" data-testid="exp-emp-opt-all"
+                        onClick={() => pickEmp('전체')}
+                      >
+                        <span className="emp-opt-ic" aria-hidden="true"><ExpIcon name="users" size={15} /></span>
+                        <span className="emp-opt-txt"><b>전체 직원</b><span>{empOptions.length}명 · {claims.length}건</span></span>
+                      </button>
+                    )}
+                    {empShown.map((o) => (
+                      <button
+                        key={o.key} type="button" role="option" aria-selected={emp === o.key}
+                        className={`emp-opt${emp === o.key ? ' on' : ''}`} data-emp={o.name} data-emp-key={o.key} data-testid={`exp-emp-opt-${o.key}`}
+                        onClick={() => pickEmp(o.key)}
+                      >
+                        <span className="avatar av-sm" aria-hidden="true">{o.name.slice(0, 2)}</span>
+                        <span className="emp-opt-txt"><b>{o.name}</b>{o.team ? <span>{o.team}</span> : null}</span>
+                        <span className="emp-opt-n">{o.count}건</span>
+                      </button>
+                    ))}
+                    {empShown.length === 0 && (
+                      <div className="emp-none" data-testid="exp-emp-none">‘{empQuery.trim()}’ 이름의 직원이 없어요</div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -568,6 +667,39 @@ export default function ExpenseAdminPage() {
           </div>
         </section>
 
+        <section className="card emp-sum-card" aria-label="직원별 정산 합계" data-testid="exp-emp-summary">
+          <div className="emp-sum-head">
+            <h2 className="emp-sum-title"><ExpIcon name="users" size={17} />직원별 정산 합계</h2>
+            <span className="emp-sum-scope" data-testid="exp-emp-sum-scope">{mTxt} · {scopeTxt} · {empSummary.length}명</span>
+          </div>
+          {empSummary.length === 0 ? (
+            <div className="emp-sum-none">이 범위에 청구한 직원이 없어요.</div>
+          ) : (
+            <div className="emp-sum-list" data-testid="exp-emp-sum-list">
+              {empSummary.map((r) => {
+                const on = emp === r.key;
+                return (
+                  <button
+                    key={r.key} type="button" className={`emp-sum-row${on ? ' on' : ''}`}
+                    data-emp-key={r.key} data-emp={r.name} data-testid={`exp-emp-sum-${r.key}`} aria-pressed={on}
+                    aria-label={`${r.name} ${r.count}건 ${won(r.total)}${on ? ' — 누르면 직원 필터 해제' : ' — 이 직원 청구만 보기'}`}
+                    onClick={() => pickEmp(on ? '전체' : r.key)}
+                  >
+                    <Who name={r.name} team={r.team} />
+                    <span className="es-meta">
+                      <span className="es-n">{r.count}건</span>
+                      <span className="es-ok">승인 {won(r.approvedAmt)}</span>
+                      {r.pendingN > 0 && <span className="es-wait">대기 {r.pendingN}건</span>}
+                      {r.rejectedN > 0 && <span className="es-rej">반려 {r.rejectedN}건</span>}
+                    </span>
+                    <b className="es-total">{won(r.total)}</b>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         <div className="list-meta">
           <span className="list-sum" id="listSum" data-testid="exp-list-sum">
             표시 <b>{view.length}건</b> · <b>{won(viewTotal)}</b>
@@ -579,7 +711,7 @@ export default function ExpenseAdminPage() {
           <table className="tbl">
             <thead>
               <tr>
-                <th>날짜</th><th>신청자</th><th>항목</th><th>결제수단</th><th>현장 · 메모</th>
+                <th>날짜</th><th>직원명</th><th>항목</th><th>결제수단</th><th>현장 · 메모</th>
                 <th className="th-amt">금액</th><th>상태</th><th></th>
               </tr>
             </thead>
@@ -599,7 +731,7 @@ export default function ExpenseAdminPage() {
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(c.id); } }}
                   >
                     <td className="td-date">{dateShort(c.spent_on)}</td>
-                    <td><Who name={mm.name} team={mm.team || TEAM_NONE} /></td>
+                    <td><Who name={mm.name} team={mm.team} /></td>
                     <td><CatChip cat={c.category} /></td>
                     <td><PayPill pay={c.pay_method} /></td>
                     <td className="td-memo">
@@ -645,7 +777,7 @@ export default function ExpenseAdminPage() {
                 onClick={() => openRow(c.id)}
               >
                 <span className="cc-top">
-                  <Who name={mm.name} team={`${mm.team || TEAM_NONE} · ${dateShort(c.spent_on)}`} />
+                  <Who name={mm.name} team={[mm.team, dateShort(c.spent_on)].filter(Boolean).join(' · ')} />
                   <StatusBadge status={c.status} />
                 </span>
                 <span className="cc-mid"><CatChip cat={c.category} /><PayPill pay={c.pay_method} /></span>
@@ -699,7 +831,7 @@ export default function ExpenseAdminPage() {
                 <span id="modalBadge" data-testid="exp-modal-badge"><StatusBadge status={modalClaim.status} /></span>
               </div>
               <KvGrid items={[
-                ['신청자', <Who key="w" name={mWho.name} team={[mWho.team, roleLabel(mWho.role)].filter(Boolean).join(' · ')} />],
+                ['직원명', <Who key="w" name={mWho.name} team={[mWho.team, roleLabel(mWho.role)].filter(Boolean).join(' · ')} />],
                 ['날짜', <>{modalClaim.spent_on} <span className="sub">({dateKo(modalClaim.spent_on)})</span></>],
                 ['항목', <CatChip key="c" cat={modalClaim.category} />],
                 ['결제수단', <PayPill key="p" pay={modalClaim.pay_method} />],

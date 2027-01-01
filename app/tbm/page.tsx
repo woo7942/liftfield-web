@@ -5,7 +5,7 @@
 // 안전교육 · TBM 일지 + 서명 애드온 — 팀원용 (/tbm)
 //   · 회사 스위치 companies.feature_flags.addons.tbm === true 일 때만 동작 (기본 OFF)
 //     OFF 인 회사가 URL 로 직접 열면 안내 화면만 보여 주고 데이터 조회·쓰기를 하지 않는다
-//   · 기본 정보(날짜·작업팀명 자유 입력+빠른 선택 칩·현장·작업 내용 한 줄 48자) → 안전 체크리스트 5항목 원탭 → 현장 사진 1~2장
+//   · 기본 정보(날짜·작업팀명 자유 입력(선택)+빠른 선택 칩·현장·작업 내용 한 줄 48자) → 안전 체크리스트 5항목 원탭 → 현장 사진 1~2장
 //     → 작업자 선택(회사 전체 직원 검색·다중 선택 · 상단 선택 요약 칩 X 제거 · 팀명과 독립)
 //     → 참석자 손글씨 서명 패드(마우스·터치 캔버스 · 지우기 · 이름 직접 추가) → 제출
 //   · 미입력/미체크/사진 없음/서명 누락이면 어디가 비었는지 토스트 + 섹션 붉은 펄스로 제출 차단(이름 명시)
@@ -58,7 +58,7 @@ export default function TbmPage() {
 
   // ─── 폼 상태 ───
   const [date, setDate] = useState(today);
-  const [team, setTeam] = useState('');      // 작업팀명 — 자유 입력 (드롭다운 고정 선택 아님)
+  const [team, setTeam] = useState('');      // 작업팀명 — 자유 입력 · 선택(비워도 제출 가능 · 빈 문자열로 저장)
   const [empQuery, setEmpQuery] = useState(''); // 작업자 검색어 (이름·소속 팀)
   const [siteId, setSiteId] = useState('');
   const [work, setWork] = useState('');
@@ -188,7 +188,6 @@ export default function TbmPage() {
       for (const t of listed) if (!teams.includes(t)) teams.push(t);
       for (const m of mem) if (m.team && !teams.includes(m.team)) teams.push(m.team);
       if (info.team && !teams.includes(info.team)) teams.unshift(info.team);
-      const defTeam = info.team && teams.includes(info.team) ? info.team : (teams[0] || '');
       const sl: SiteOpt[] = ((sRes.data || []) as any[])
         .map((r) => ({ id: String(r.id), name: String(r.name || r.site_name || '').trim() }))
         .filter((r) => r.id && r.name)
@@ -196,7 +195,7 @@ export default function TbmPage() {
       setMembers(mem);
       setTeamNames(teams);
       setSites(sl);
-      setTeam(defTeam);
+      setTeam('');   // 작업팀명은 선택 입력 — 비운 채로도 제출할 수 있다
       setSiteId(sl[0]?.id || '');
       setAtts([selfAtt(info, mem)]);
       setPhase('ready');
@@ -351,7 +350,7 @@ export default function TbmPage() {
     setBusy(false);
     setEmpQuery('');
     if (me) {
-      setTeam(team || me.team || '');
+      setTeam('');   // 작업팀명은 선택 입력 — 새 일지에서도 비운 상태로 시작
       setAtts([selfAtt(me, members)]);
       padsRef.current.clear();
       loadRecent(me);
@@ -574,7 +573,7 @@ export default function TbmPage() {
             <section className={`card sec${flashId === 'secInfo' ? ' is-error' : ''}`} id="secInfo" aria-labelledby="secInfoT">
               <div className="sec-head">
                 <div className="sec-title" id="secInfoT"><span className="n">1</span>기본 정보</div>
-                <span className="sec-hint">날짜·현장은 자동 선택 · 작업팀명은 직접 입력 · 작업자는 회사 전체 직원에서 선택</span>
+                <span className="sec-hint">날짜·현장은 자동 선택 · 작업팀명은 선택 입력 · 작업자는 회사 전체 직원에서 선택</span>
               </div>
               <div className="fld-row">
                 <div className="fld">
@@ -586,10 +585,10 @@ export default function TbmPage() {
                   />
                 </div>
                 <div className="fld">
-                  <label htmlFor="wrTeam">작업팀명 <span className="opt">(직접 입력)</span></label>
+                  <label htmlFor="wrTeam">작업팀명 <span className="opt">(선택)</span></label>
                   <input
                     className="team-in" id="wrTeam" type="text" maxLength={TBM_TEAM_MAX}
-                    placeholder="예: 공사팀" autoComplete="off"
+                    placeholder="예: 공사팀 · 비워도 돼요" autoComplete="off"
                     value={team} disabled={locked} data-testid="tbm-team"
                     onChange={(e) => setTeam(e.target.value.slice(0, TBM_TEAM_MAX))}
                   />
@@ -925,7 +924,7 @@ export default function TbmPage() {
                     <li className="sub-item" key={l.id} data-testid={`tbm-recent-${l.id}`}>
                       <div className="sub-top">
                         <span className="sub-date">{l.work_date === today ? '오늘' : dateShort(l.work_date)} {r.time}</span>
-                        <span className="sub-team">{l.team || '팀 없음'}</span>
+                        <span className="sub-team">{l.team || '팀 미지정'}</span>
                         <TbmStatusBadge status={r.status} />
                       </div>
                       <div className="sub-title">{l.content}</div>
