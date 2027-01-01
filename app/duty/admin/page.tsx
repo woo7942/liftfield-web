@@ -10,6 +10,7 @@
 //   · 월간 달력 ↔ 매트릭스 · 자동 순번 채우기(연차 회피) · 표 인쇄·PDF 안내 + 밴드 공지 문구 복사
 //   · 초심플 ‘고장 자동 배정’ 한 줄 카드(ON/OFF 스위치 1개 + 평일 [08:30]~[17:30] 외·주말/공휴일 → 당직·숙직자 자동)
 //   · 교대 요청 승인/반려 + 반영 방식 전환(상대 수락 즉시 자동 ↔ 관리자 승인 후) · 변경 이력
+//   · 78단계: 근무 인원 1명/2명(숙직 1번·2번 두 칸) · 달력 칸 눌러 배정/수정(직접 이름 입력 = 미가입) · 미가입 배지 · 미가입은 고장 자동 배정 제외
 // ─────────────────────────────────────────────────────────────
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -24,10 +25,10 @@ import { DutyIcon } from '@/components/duty/parts';
 import DutyTodayCard, { ShBadge, TeamAvatar } from '@/components/duty/DutyTodayCard';
 import {
   DUTY_DEFAULT_END, DUTY_DEFAULT_START, DUTY_TIME_RE, DUTY_WEEKDAYS, autoFillEntries, buildDayMap, buildDutyPrintHtml,
-  conflictList, dFull, dLabel, dLong, datesOfMonth, dowOf, dutyDbError, dutyNoticeText, hhmmToMin, holidayLabel,
-  isoAddDays, kstDateStr, leaveOn, logTime, myDuties, nowKstLabel, printDutyHtml, requestStatusMeta, settingsOf,
-  slotLabel, slotOfOn, unfilledOf, ymAdd, ymLabel, ymOf,
-  type DutyDayMap, type DutyEntry, type DutyLeaveLite, type DutyLog, type DutyMember, type DutySettings,
+  cellLabelOf, conflictList, dFull, dLabel, dLong, datesOfMonth, dayEntriesOf, dowOf, dutyCellsFor, dutyDbError, dutyNoticeText, entryAt, entryOfOn, entrySlot, hhmmToMin, holidayLabel,
+  isGuestEntry, isoAddDays, kstDateStr, leaveOn, logTime, myDuties, nowKstLabel, printDutyHtml, requestStatusMeta, settingsOf,
+  slotLabel, slotsPerShiftOf, unfilledOf, ymAdd, ymLabel, ymOf,
+  type DutyCellDef, type DutyDayMap, type DutyEntry, type DutyLeaveLite, type DutyLog, type DutyMember, type DutySettings,
   type DutySlot, type DutySwapRequest,
 } from '@/lib/dutyRoster';
 import { holidayOf } from '@/lib/korean-holidays';
@@ -71,6 +72,10 @@ function DutyAdminInner() {
   const [logs, setLogs] = useState<DutyLog[]>([]);
   const [loadingMonth, setLoadingMonth] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 78단계: 배정 입력·수정 시트 (1명 모드 = 숙직·당직 / 2명 모드 = 숙직 1번·2번 · 직접 이름 입력 = 미가입)
+  const [assign, setAssign] = useState<{ date: string; shift: DutySlot; slot: 1 | 2; entryId: string | null } | null>(null);
+  const [assignChoice, setAssignChoice] = useState('');
+  const [guestName, setGuestName] = useState('');
 
   const today = kstDateStr(new Date());
   const thisYm = ymOf(today);
@@ -190,32 +195,46 @@ function DutyAdminInner() {
   const closePrint = useCallback(() => setPrintOpen(false), []);
   useBackClose(printOpen, closePrint);
   useBodyScrollLock(printOpen);
+  const closeAssign = useCallback(() => setAssign(null), []);
+  useBackClose(!!assign, closeAssign);
+  useBodyScrollLock(!!assign);
   useEffect(() => {
     if (!printOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPrintOpen(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [printOpen]);
+  useEffect(() => {
+    if (!assign) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setAssign(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [assign]);
 
   const dayMap: DutyDayMap = useMemo(() => buildDayMap(entries), [entries]);
-  const allEntries = useMemo(() => Object.values(dayMap).flatMap((c) => [c.night, c.duty].filter(Boolean) as DutyEntry[]), [dayMap]);
   const conflicts = useMemo(() => conflictList(entries, leaves, dates), [entries, leaves, dates]);
   const conflictByDate = useMemo(() => {
     const m: Record<string, typeof conflicts> = {};
     for (const c of conflicts) (m[c.date] || (m[c.date] = [])).push(c);
     return m;
   }, [conflicts]);
-  const unfilled = useMemo(() => unfilledOf(dayMap, dates), [dayMap, dates]);
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const st = settings || settingsOf(null, me?.companyId || '');
+  const sp = slotsPerShiftOf(st);
+  const cells = useMemo(() => dutyCellsFor(sp), [sp]);
   const ruleOn = st.fault_auto_assign === true;
+  const unfilled = useMemo(() => unfilledOf(dayMap, dates, sp), [dayMap, dates, sp]);
 
   const counts = useMemo(() => {
-    let night = 0, duty = 0;
-    for (const ds of dates) { if (dayMap[ds]?.night) night++; if (dayMap[ds]?.duty) duty++; }
+    let night = 0, night2 = 0, duty = 0;
+    for (const ds of dates) {
+      if (entryAt(dayMap, ds, 'night', 1)) night++;
+      if (entryAt(dayMap, ds, 'night', 2)) night2++;
+      if (entryAt(dayMap, ds, 'duty', 1)) duty++;
+    }
     const pendingPeer = requests.filter((r) => r.status === 'pending_peer').length;
     const waitingAdmin = requests.filter((r) => r.status === 'pending_admin').length;
-    return { night, duty, unfilledSlots: unfilled.slots, unfilledDays: unfilled.days, conflicts: conflicts.length, pendingPeer, waitingAdmin };
+    return { night, night2, duty, unfilledSlots: unfilled.slots, unfilledDays: unfilled.days, conflicts: conflicts.length, pendingPeer, waitingAdmin };
   }, [dates, dayMap, requests, unfilled, conflicts]);
 
   // ─── 이력 로그 ───
@@ -235,7 +254,8 @@ function DutyAdminInner() {
     const next: DutySettings = { ...base, ...patch, company_id: me.companyId };
     const row = {
       company_id: me.companyId, swap_mode: next.swap_mode, fault_auto_assign: next.fault_auto_assign,
-      work_start_time: next.work_start_time, work_end_time: next.work_end_time, updated_at: new Date().toISOString(),
+      work_start_time: next.work_start_time, work_end_time: next.work_end_time, slots_per_shift: next.slots_per_shift,
+      updated_at: new Date().toISOString(),
     };
     try {
       const { error } = await supabase.from('duty_roster_settings').upsert(row, { onConflict: 'company_id' });
@@ -289,10 +309,88 @@ function DutyAdminInner() {
     if (ok) toast.success(mode === 'auto' ? '상대 수락 즉시 자동 반영으로 바꿨어요' : '관리자 승인 후 반영으로 바꿨어요');
   };
 
+  // ─── 78단계: 근무 인원(1명 / 2명) 전환 ───
+  const setSlots = async (n: 1 | 2) => {
+    if (busy || sp === n) return;
+    setBusy(true);
+    const ok = await saveSettings({ slots_per_shift: n }, `근무 인원 변경 → ${n}명 (${n === 2 ? '하루 숙직 1번·2번 두 칸' : '숙직·당직 각 1칸'})`);
+    setBusy(false);
+    if (ok) {
+      setAssign(null);
+      toast.success(n === 2 ? '근무 인원을 2명으로 바꿨어요 — 하루 숙직 1번·2번 두 칸으로 배정해요' : '근무 인원을 1명으로 바꿨어요 — 숙직·당직 한 칸씩 배정해요');
+    }
+  };
+
+  // ─── 78단계: 배정 입력·수정 시트 (명단에서 고르기 또는 직접 이름 입력 = 미가입) ───
+  const openAssign = (ds: string, shift: DutySlot, slot: 1 | 2) => {
+    if (busy) return;
+    const e = entryAt(dayMap, ds, shift, slot);
+    setAssign({ date: ds, shift, slot, entryId: e?.id || null });
+    if (e && e.user_id && memberById.has(e.user_id)) {
+      setAssignChoice(e.user_id);
+      setGuestName('');
+    } else if (e && !e.user_id) {
+      setAssignChoice('__guest__');
+      setGuestName(e.user_name || '');
+    } else {
+      setAssignChoice('');
+      setGuestName('');
+    }
+  };
+  const assignExisting = assign?.entryId ? entries.find((x) => x.id === assign.entryId) : undefined;
+  const assignIsGuest = assignChoice === '__guest__';
+  const assignLabel = assign ? cellLabelOf({ shift: assign.shift, slot: assign.slot }, sp) : '';
+
+  const saveAssign = async () => {
+    if (!me || !assign || busy) return;
+    const isGuest = assignChoice === '__guest__';
+    const m = !isGuest ? memberById.get(assignChoice) : null;
+    const gname = guestName.trim().slice(0, 60);
+    if (!isGuest && !m) { toast.info('배정할 사람을 골라 주세요'); return; }
+    if (isGuest && !gname) { toast.error('이름을 입력해 주세요'); return; }
+    const cellLbl = cellLabelOf({ shift: assign.shift, slot: assign.slot }, sp);
+    const who = isGuest ? gname : (m?.name || '');
+    setBusy(true);
+    try {
+      const payload = {
+        company_id: me.companyId, work_date: assign.date, shift: assign.shift, slot: assign.slot,
+        user_id: isGuest ? null : m!.id,
+        user_name: isGuest ? gname : m!.name,
+        team: isGuest ? '' : (m!.team || ''),
+        updated_at: new Date().toISOString(),
+      };
+      if (assignExisting) {
+        const { data, error } = await supabase.from('duty_roster_entries').update(payload)
+          .eq('id', assignExisting.id).eq('company_id', me.companyId).select('*');
+        if (error) throw error;
+        if (!Array.isArray(data) || data.length === 0) {
+          toast.error('배정을 바꾸지 못했어요 — 이미 삭제됐거나 권한이 없어요.');
+          return;
+        }
+        const saved = data[0] as DutyEntry;
+        setEntries((prev) => prev.map((x) => (x.id === assignExisting.id ? saved : x)));
+        await addLog('setting', `${cellLbl} 배정 변경 · ${dLabel(assign.date)} · ${who}${isGuest ? ' (미가입)' : ''}`);
+        toast.success(`${dLabel(assign.date)} ${cellLbl} 배정을 ${who}(으)로 바꿨어요`);
+      } else {
+        const { data, error } = await supabase.from('duty_roster_entries').insert(payload).select('*');
+        if (error) throw error;
+        const added = Array.isArray(data) && data.length ? (data[0] as DutyEntry) : ({ ...payload, id: `local-${Date.now()}`, note: null } as DutyEntry);
+        setEntries((prev) => [...prev, added]);
+        await addLog('setting', `${cellLbl} 배정 · ${dLabel(assign.date)} · ${who}${isGuest ? ' (미가입)' : ''}`);
+        toast.success(`${dLabel(assign.date)} ${cellLbl}에 ${who} 님을 배정했어요${isGuest ? ' (미가입 · 이름만)' : ''}`);
+      }
+      setAssign(null);
+    } catch (e: any) {
+      toast.error(dutyDbError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // ─── 자동 순번 채우기 ───
   const doAutoFill = async () => {
     if (!me || busy) return;
-    const res = autoFillEntries({ companyId: me.companyId, dates, entries, members, leaves });
+    const res = autoFillEntries({ companyId: me.companyId, dates, entries, members, leaves, slotsPerShift: sp });
     if (!res.inserts.length) {
       toast.info('이미 이번 달 근무표가 모두 채워져 있어요');
       return;
@@ -305,8 +403,8 @@ function DutyAdminInner() {
         ? ((data || []) as DutyEntry[])
         : res.inserts.map((r, i) => ({ ...r, id: `local-${i}` } as DutyEntry));
       setEntries((prev) => [...prev, ...added]);
-      await addLog('auto', `자동 순번 채우기 · 빈 날 ${res.stats.days.length}일 (숙직 ${res.stats.night} · 당직 ${res.stats.duty}) 자동 배치 · 연차 ${res.stats.skippedLeave}회 건너뜀`);
-      toast.success(`자동 순번으로 빈 날 ${res.stats.days.length}일을 채웠어요 (숙직 ${res.stats.night} · 당직 ${res.stats.duty} · 연차 ${res.stats.skippedLeave}회 건너뜀)`);
+      await addLog('auto', `자동 순번 채우기 · 빈 날 ${res.stats.days.length}일 (${sp === 2 ? `숙직 ${res.stats.night}` : `숙직 ${res.stats.night} · 당직 ${res.stats.duty}`}) 자동 배치 · 연차 ${res.stats.skippedLeave}회 건너뜀`);
+      toast.success(`자동 순번으로 빈 날 ${res.stats.days.length}일을 채웠어요 (${sp === 2 ? `숙직 ${res.stats.night}` : `숙직 ${res.stats.night} · 당직 ${res.stats.duty}`} · 연차 ${res.stats.skippedLeave}회 건너뜀)`);
     } catch (e: any) {
       toast.error(dutyDbError(e));
     } finally {
@@ -335,18 +433,20 @@ function DutyAdminInner() {
   // ─── 관리자 전용 삭제(65단계) — 근무 배정(배정 칸) · 교대·대타 요청 ───
   const askDeleteEntry = async (ds: string, slot: DutySlot, e: DutyEntry) => {
     if (!me || busy) return;
-    const nm = e.user_name || memberById.get(e.user_id)?.name || '이름 없음';
-    const team = e.team || memberById.get(e.user_id)?.team || '';
+    const cellLbl = cellLabelOf({ shift: slot, slot: e.slot }, sp);
+    const guest = isGuestEntry(e);
+    const nm = e.user_name || (e.user_id ? memberById.get(e.user_id)?.name : '') || '이름 없음';
+    const team = e.team || (e.user_id ? memberById.get(e.user_id)?.team : '') || '';
     const ok = await confirm({
-      title: `${slotLabel(slot)} 배정을 삭제할까요?`,
+      title: `${cellLbl} 배정을 삭제할까요?`,
       body: '삭제하면 되돌릴 수 없어요. 그 날짜 칸은 ‘미배정’이 되어 자동 순번 채우기 대상이 돼요.',
       confirmLabel: '삭제',
       cancelLabel: '취소',
       danger: true,
       details: [
         { label: '날짜', value: `${dLabel(ds)} (${dLong(ds)})` },
-        { label: '구분', value: slotLabel(slot) },
-        { label: '담당자', value: `${nm}${team ? ` · ${team}` : ''}` },
+        { label: '구분', value: cellLbl },
+        { label: '담당자', value: `${nm}${guest ? ' (미가입)' : (team ? ` · ${team}` : '')}` },
       ],
     });
     if (!ok) return;
@@ -360,8 +460,8 @@ function DutyAdminInner() {
         return;
       }
       setEntries((prev) => prev.filter((x) => x.id !== e.id));
-      await addLog('delete', `${slotLabel(slot)} 배정 삭제 · ${dLabel(ds)} · ${nm}`);
-      toast.success(`${dLabel(ds)} ${slotLabel(slot)} 배정을 삭제했어요`);
+      await addLog('info', `${cellLbl} 배정 삭제 · ${dLabel(ds)} · ${nm}${guest ? ' (미가입)' : ''}`);
+      toast.success(`${dLabel(ds)} ${cellLbl} 배정을 삭제했어요`);
     } catch (err: any) {
       toast.error(dutyDbError(err));
     } finally {
@@ -385,7 +485,7 @@ function DutyAdminInner() {
       details: [
         { label: '구분', value: kindTxt },
         { label: '요청', value: `${fromName} → ${toName}` },
-        { label: '근무', value: `${dLabel(r.work_date)} · ${slotLabel(r.shift)}${r.kind === 'swap' && r.swap_date ? ` ↔ ${dLabel(r.swap_date)} · ${slotLabel(r.swap_shift || 'duty')}` : ''}` },
+        { label: '근무', value: `${dLabel(r.work_date)} · ${cellLabelOf({ shift: r.shift, slot: r.slot }, sp)}${r.kind === 'swap' && r.swap_date ? ` ↔ ${dLabel(r.swap_date)} · ${slotLabel(r.swap_shift || 'duty')}` : ''}` },
         { label: '상태', value: requestStatusMeta(r).label },
       ],
     });
@@ -410,12 +510,13 @@ function DutyAdminInner() {
   };
 
   // ─── 인쇄 · PDF 안내 ───
+  const entryName = useCallback((e?: DutyEntry) => (e ? (e.user_name || memberById.get(e.user_id || '')?.name || '') : ''), [memberById]);
   const printRows = useMemo(() => dates.map((ds) => ({
     date: ds,
-    night: dayMap[ds]?.night?.user_name || memberById.get(dayMap[ds]?.night?.user_id || '')?.name || '',
-    duty: dayMap[ds]?.duty?.user_name || memberById.get(dayMap[ds]?.duty?.user_id || '')?.name || '',
+    night: entryName(entryAt(dayMap, ds, cells[0].shift, cells[0].slot)),
+    duty: entryName(entryAt(dayMap, ds, cells[1].shift, cells[1].slot)),
     note: '',
-  })), [dates, dayMap, memberById]);
+  })), [dates, dayMap, cells, entryName]);
 
   const printPairs = useMemo(() => {
     const half = Math.ceil(printRows.length / 2);
@@ -443,7 +544,7 @@ function DutyAdminInner() {
 
   const onPrintPdf = async () => {
     if (!me) return;
-    const html = buildDutyPrintHtml({ companyName: me.companyName, ym, rows: printRows, printedAt: nowKstLabel() });
+    const html = buildDutyPrintHtml({ companyName: me.companyName, ym, rows: printRows, printedAt: nowKstLabel(), slotsPerShift: sp });
     const ok = await printDutyHtml(html);
     if (!ok) toast.error('인쇄 창을 열지 못했어요. 브라우저 인쇄(Ctrl+P)를 이용해 주세요.');
   };
@@ -482,12 +583,19 @@ function DutyAdminInner() {
   }
 
   const kpis = [
-    { k: 'k1', ic: 'moon', lbl: '이번 달 숙직', val: counts.night, unit: `/ ${dates.length}일`, sub: counts.night >= dates.length ? '모두 배정됨' : `남은 날 ${dates.length - counts.night}일` },
-    { k: 'k2', ic: 'calendar', lbl: '이번 달 당직', val: counts.duty, unit: `/ ${dates.length}일`, sub: counts.duty >= dates.length ? '모두 배정됨' : `남은 날 ${dates.length - counts.duty}일` },
+    sp === 2
+      ? { k: 'k1', ic: 'moon', lbl: '이번 달 숙직 1번', val: counts.night, unit: `/ ${dates.length}일`, sub: counts.night >= dates.length ? '모두 배정됨' : `남은 날 ${dates.length - counts.night}일` }
+      : { k: 'k1', ic: 'moon', lbl: '이번 달 숙직', val: counts.night, unit: `/ ${dates.length}일`, sub: counts.night >= dates.length ? '모두 배정됨' : `남은 날 ${dates.length - counts.night}일` },
+    sp === 2
+      ? { k: 'k2', ic: 'moon', lbl: '이번 달 숙직 2번', val: counts.night2, unit: `/ ${dates.length}일`, sub: counts.night2 >= dates.length ? '모두 배정됨' : `남은 날 ${dates.length - counts.night2}일` }
+      : { k: 'k2', ic: 'calendar', lbl: '이번 달 당직', val: counts.duty, unit: `/ ${dates.length}일`, sub: counts.duty >= dates.length ? '모두 배정됨' : `남은 날 ${dates.length - counts.duty}일` },
     { k: 'k3', ic: 'table', lbl: '미배정', val: counts.unfilledSlots, unit: '칸', sub: counts.unfilledDays ? `${counts.unfilledDays}일이 비어 있어요` : '빈 칸 없음' },
     { k: 'k4', ic: 'alert', lbl: '연차 충돌', val: counts.conflicts, unit: '건', sub: counts.conflicts ? '주황 테두리 칸 확인' : '충돌 없음' },
     { k: 'k5', ic: 'check', lbl: '승인 대기', val: counts.waitingAdmin, unit: '건', sub: counts.pendingPeer ? `상대 수락 대기 ${counts.pendingPeer}건` : '상대 수락 대기 없음' },
   ];
+
+  const guestList = dates.flatMap((ds) => dayEntriesOf(dayMap, ds).filter((e) => isGuestEntry(e)).map((e) => ({ ds, e })));
+  const guestNote = guestList.map((g) => `${dLabel(g.ds)} ${cellLabelOf({ shift: g.e.shift as DutySlot, slot: g.e.slot }, sp)} ${g.e.user_name || ''}`.trim()).join(' · ');
 
   const pendingAdmin = requests.filter((r) => r.status === 'pending_admin');
   const pendingPeer = requests.filter((r) => r.status === 'pending_peer');
@@ -553,8 +661,12 @@ function DutyAdminInner() {
             </div>
             <p className="tools-tip" data-testid="tools-tip">
               {unfilled.slots
-                ? `빈 날 ${unfilled.days}일(${unfilled.slots}칸)이 비어 있어요. ‘자동 순번 채우기’는 연차인 날을 건너뛰고 숙직·당직 순번을 자동으로 채워요.`
-                : '이번 달 숙직·당직이 모두 배정됐어요. ‘표 인쇄·PDF 안내’로 밴드에 올릴 표를 만들 수 있어요.'}
+                ? (sp === 2
+                    ? `빈 날 ${unfilled.days}일(${unfilled.slots}칸)이 비어 있어요. ‘자동 순번 채우기’는 연차인 날을 건너뛰고 숙직 1번·2번 순번을 자동으로 채워요.`
+                    : `빈 날 ${unfilled.days}일(${unfilled.slots}칸)이 비어 있어요. ‘자동 순번 채우기’는 연차인 날을 건너뛰고 숙직·당직 순번을 자동으로 채워요.`)
+                : (sp === 2
+                    ? '이번 달 숙직 1번·2번이 모두 배정됐어요. ‘표 인쇄·PDF 안내’로 밴드에 올릴 표를 만들 수 있어요.'
+                    : '이번 달 숙직·당직이 모두 배정됐어요. ‘표 인쇄·PDF 안내’로 밴드에 올릴 표를 만들 수 있어요.')}
             </p>
           </section>
 
@@ -587,7 +699,6 @@ function DutyAdminInner() {
                   <div className="cal-grid" data-testid="cal-grid">
                     {Array.from({ length: dowOf(dates[0]) }).map((_, i) => <div key={`out-${i}`} className="cal-cell is-out" aria-hidden="true" />)}
                     {dates.map((ds) => {
-                      const a = dayMap[ds] || {};
                       const dnum = Number(ds.slice(8, 10));
                       const dw = dowOf(ds);
                       const sat = dw === 6;
@@ -595,7 +706,9 @@ function DutyAdminInner() {
                       const we = sun || sat;
                       const isToday = ds === today;
                       const conf = conflictByDate[ds] || [];
-                      const isUnfilled = !a.night || !a.duty;
+                      const isUnfilled = cells.some((c) => !entryAt(dayMap, ds, c.shift, c.slot));
+                      const stdKeys = new Set(cells.map((c) => `${c.shift}:${c.slot}`));
+                      const extras = dayEntriesOf(dayMap, ds).filter((x) => !stdKeys.has(`${x.shift}:${entrySlot(x)}`));
                       const hol = holidayLabel(ds);
                       const holFull = holidayOf(ds)?.name || hol;
                       const dayLeaves = leaves.filter((l) => l.start_date && l.start_date <= ds && (l.end_date || l.start_date) >= ds && l.user_id && memberById.has(l.user_id));
@@ -610,22 +723,57 @@ function DutyAdminInner() {
                             {hol && <span className="cal-hol" title={holFull} data-testid={`cal-hol-${ds}`}>{hol}</span>}
                             {isToday && <span className="cal-today">오늘</span>}
                           </div>
-                          {(['night', 'duty'] as DutySlot[]).map((slot) => {
-                            const e = a[slot];
+                          {cells.map((c) => {
+                            const e = entryAt(dayMap, ds, c.shift, c.slot);
+                            const guest = isGuestEntry(e);
+                            const nm = e ? (e.user_name || (e.user_id ? memberById.get(e.user_id)?.name : '') || '이름 없음') : '';
+                            const cellTest = sp === 2 ? `${c.shift}${c.slot}` : c.shift;
                             return (
-                              <div className="cal-duty" key={slot} data-slot={slot} data-user={e?.user_id || ''}>
-                                <ShBadge shift={slot} />
+                              <div className={`cal-duty${e ? '' : ' is-empty'}`} key={`${c.shift}-${c.slot}`} data-slot={c.shift} data-slotno={c.slot} data-user={e?.user_id || ''} data-guest={guest ? 'true' : undefined}>
+                                <ShBadge shift={c.shift} slot={sp === 2 ? c.slot : undefined} />
                                 {e ? <>
-                                  <span className="cal-nm">{e.user_name || memberById.get(e.user_id)?.name || '이름 없음'}</span>
+                                  <button
+                                    type="button" className="cal-nm-btn" data-testid={`duty-edit-${ds}-${cellTest}`}
+                                    aria-label={`${dLabel(ds)} ${c.label} ${nm} 배정 수정`} title="눌러서 배정 수정" disabled={busy}
+                                    onClick={() => openAssign(ds, c.shift, c.slot)}
+                                  >
+                                    <span className="cal-nm">{nm}</span>
+                                    {guest && <span className="gchip" data-testid={`guest-${ds}-${cellTest}`}>미가입</span>}
+                                  </button>
                                   <button
                                     type="button" className="cal-del" data-testid={`duty-del-entry-${e.id}`}
-                                    aria-label={`${dLabel(ds)} ${slotLabel(slot)} ${e.user_name || memberById.get(e.user_id)?.name || ''} 배정 삭제`}
+                                    aria-label={`${dLabel(ds)} ${c.label} ${nm} 배정 삭제`}
                                     title="배정 삭제" disabled={busy}
-                                    onClick={() => askDeleteEntry(ds, slot, e)}
+                                    onClick={() => askDeleteEntry(ds, c.shift, e)}
                                   >
                                     <DutyIcon name="close" size={12} />
                                   </button>
-                                </> : <span className="cal-none">미배정</span>}
+                                </> : (
+                                  <button
+                                    type="button" className="cal-add" data-testid={`duty-add-${ds}-${cellTest}`}
+                                    aria-label={`${dLabel(ds)} ${c.label} 배정하기`} title="배정할 사람 고르기" disabled={busy}
+                                    onClick={() => openAssign(ds, c.shift, c.slot)}
+                                  >
+                                    <DutyIcon name="plus" size={11} /><span>미배정</span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {extras.map((x) => {
+                            const xno = entrySlot(x);
+                            const xlbl = cellLabelOf({ shift: x.shift as DutySlot, slot: x.slot }, sp);
+                            const xnm = x.user_name || (x.user_id ? memberById.get(x.user_id)?.name : '') || '이름 없음';
+                            return (
+                              <div className="cal-duty is-extra" key={`x-${x.id}`} data-slot={x.shift} data-slotno={xno} data-user={x.user_id || ''}>
+                                <ShBadge shift={x.shift as DutySlot} slot={xno === 2 ? 2 : undefined} />
+                                <button type="button" className="cal-nm-btn" data-testid={`duty-edit-extra-${ds}-${x.shift}-${xno}`} aria-label={`${dLabel(ds)} ${xlbl} ${xnm} 배정 수정`} title="눌러서 배정 수정" disabled={busy} onClick={() => openAssign(ds, x.shift as DutySlot, xno)}>
+                                  <span className="cal-nm">{xnm}</span>
+                                  {isGuestEntry(x) && <span className="gchip">미가입</span>}
+                                </button>
+                                <button type="button" className="cal-del" data-testid={`duty-del-entry-${x.id}`} aria-label={`${dLabel(ds)} ${xlbl} ${xnm} 배정 삭제`} title="배정 삭제" disabled={busy} onClick={() => askDeleteEntry(ds, x.shift as DutySlot, x)}>
+                                  <DutyIcon name="close" size={12} />
+                                </button>
                               </div>
                             );
                           })}
@@ -648,7 +796,7 @@ function DutyAdminInner() {
                 <div className="vhead">
                   <div>
                     <h2>{ymLabel(ym)} 매트릭스</h2>
-                    <div className="vsub">팀원 {members.length}명 × 날짜 {dates.length}일 — 주(주간) 당(당직) 숙(숙직) 휴(휴무) 연(연차)</div>
+                    <div className="vsub">팀원 {members.length}명 × 날짜 {dates.length}일 — {sp === 2 ? '숙(숙직 1·2번)' : '당(당직) 숙(숙직)'} 주(주간) 휴(휴무) 연(연차)</div>
                   </div>
                   <div className="vhead-r">
                     <div className="cal-legend">
@@ -663,6 +811,9 @@ function DutyAdminInner() {
                   </div>
                 </div>
                 <p className="mx-hint"><DutyIcon name="swap" size={13} /> 표가 넓어요 — 좌우로 옆으로 넘겨서 날짜를 볼 수 있어요.</p>
+                {guestNote && (
+                  <p className="mx-hint" data-testid="matrix-guest-note"><DutyIcon name="info" size={13} /> 미가입(이름만) 배정: {guestNote}</p>
+                )}
                 <div className="mx-scroll" tabIndex={0} aria-label="팀원별 날짜 근무 매트릭스 — 옆으로 넘겨 보세요" data-testid="matrix-scroll">
                   <table className="mx-tbl">
                     <thead>
@@ -690,14 +841,15 @@ function DutyAdminInner() {
                             <span className="mx-wn"><b>{m.name}</b><i>{m.team} · {roleLabel(m.role)}</i></span>
                           </th>
                           {dates.map((ds) => {
-                            const slot = slotOfOn(dayMap, m.id, ds);
+                            const ent = entryOfOn(dayMap, m.id, ds);
+                            const slot = ent ? (ent.shift as DutySlot) : null;
                             const lv = leaveOn(leaves, m.id, ds);
                             const dw = dowOf(ds);
                             const we = dw === 0 || dw === 6;
                             const hol = holidayLabel(ds);
                             let code = '주', cls = 'work', type = '주간', conf = false;
-                            if (slot === 'night') { code = '숙'; cls = 'night'; type = '숙직'; conf = !!lv; }
-                            else if (slot === 'duty') { code = '당'; cls = 'day'; type = '당직'; conf = !!lv; }
+                            if (slot === 'night') { code = '숙'; cls = 'night'; type = cellLabelOf({ shift: 'night', slot: ent?.slot }, sp); conf = !!lv; }
+                            else if (slot === 'duty') { code = '당'; cls = 'day'; type = cellLabelOf({ shift: 'duty', slot: ent?.slot }, sp); conf = !!lv; }
                             else if (lv) { code = '연'; cls = 'leave'; type = lv.type || '연차'; }
                             else if (we) { code = '휴'; cls = 'off'; type = '휴무'; }
                             const title = `${dLabel(ds)} · ${m.name} · ${type}${conf ? ' (연차 충돌)' : ''}`;
@@ -824,6 +976,19 @@ function DutyAdminInner() {
                 </p>
               </section>
 
+              <section className="card acard" aria-label="근무 인원" data-testid="adm-headcount">
+                <div className="sec-h"><h2>근무 인원</h2><span className="sub">회사 설정</span></div>
+                <div className="mode-seg hc-seg" role="group" aria-label="근무 인원">
+                  <button type="button" data-act="slots" data-n="1" data-testid="duty-headcount-1" aria-pressed={sp === 1} onClick={() => setSlots(1)}>1명 <small>숙직·당직 각 1칸</small></button>
+                  <button type="button" data-act="slots" data-n="2" data-testid="duty-headcount-2" aria-pressed={sp === 2} onClick={() => setSlots(2)}>2명 <small>숙직 1번·2번 두 칸</small></button>
+                </div>
+                <p className="mode-note" data-testid="headcount-note">
+                  {sp === 2
+                    ? '지금은 하루 숙직 1번·2번 두 칸 — 달력 칸을 눌러 배정하거나 이름만 입력(미가입)할 수 있고, 고장 자동 배정은 두 칸 모두 받아요(미가입 제외).'
+                    : '지금은 숙직·당직 한 칸씩 — 하루에 숙직 1명, 당직 1명을 배정해요. 2명 근무 회사는 2명으로 바꾸면 하루 숙직 1번·2번 두 칸이 돼요.'}
+                </p>
+              </section>
+
               <section className="card acard" aria-label="교대 반영 방식" data-testid="adm-setting">
                 <div className="sec-h"><h2>교대 반영 방식</h2><span className="sub">회사 설정</span></div>
                 <div className="mode-seg" role="group" aria-label="교대 반영 방식">
@@ -872,7 +1037,7 @@ function DutyAdminInner() {
               <div>
                 <div className="sheet-kicker">표 이미지 · PDF 인쇄 안내</div>
                 <h2 className="sheet-title" id="printTitle">밴드에 사진으로 올리던 숙직표를 그대로 대체해요</h2>
-                <p className="sheet-sub">A4 가로 한 장에 1일~{dates[dates.length - 1] ? Number(dates[dates.length - 1].slice(8, 10)) : dates.length}일 · 숙직·당직 이름</p>
+                <p className="sheet-sub">A4 가로 한 장에 1일~{dates[dates.length - 1] ? Number(dates[dates.length - 1].slice(8, 10)) : dates.length}일 · {cells[0].label}·{cells[1].label} 이름</p>
               </div>
               <button type="button" className="mm-x" data-act="close-print" data-testid="print-close" aria-label="닫기" onClick={() => setPrintOpen(false)}>
                 <DutyIcon name="close" size={17} />
@@ -882,7 +1047,7 @@ function DutyAdminInner() {
               <div className="psheet">
                 <div className="ps-head"><b>{me.companyName}</b><span>{ymLabel(ym)} 숙직·당직표</span></div>
                 <table className="ps-tbl">
-                  <thead><tr><th>날짜</th><th>숙직</th><th>당직</th><th>날짜</th><th>숙직</th><th>당직</th></tr></thead>
+                  <thead><tr><th>날짜</th><th>{cells[0].label}</th><th>{cells[1].label}</th><th>날짜</th><th>{cells[0].label}</th><th>{cells[1].label}</th></tr></thead>
                   <tbody>
                     {printPairs.map(([l, r]) => (
                       <tr key={l.date}>
@@ -926,6 +1091,62 @@ function DutyAdminInner() {
         </div>
       )}
 
+      {/* ── 78단계: 배정 입력·수정 시트 (명단에서 고르기 또는 직접 이름 입력 = 미가입) ── */}
+      {assign && (
+        <div className="sheet-ov" data-testid="assign-sheet" onClick={(e) => { if (e.target === e.currentTarget) setAssign(null); }}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="assignTitle">
+            <div className="sheet-grip" aria-hidden="true" />
+            <div className="sheet-head">
+              <div>
+                <div className="sheet-kicker">근무표 배정 · 수정</div>
+                <h2 className="sheet-title" id="assignTitle" data-testid="assign-title">{dLabel(assign.date)} {assignLabel}</h2>
+                <p className="sheet-sub">{assignExisting ? '지금 배정된 사람을 바꾸거나 다른 이름으로 다시 넣을 수 있어요.' : '빈 칸에 사람을 배정해요. 명단에 없으면 이름만 입력할 수 있어요.'}</p>
+              </div>
+              <button type="button" className="mm-x" data-act="close-assign" data-testid="assign-close" aria-label="닫기" onClick={() => setAssign(null)}>
+                <DutyIcon name="close" size={17} />
+              </button>
+            </div>
+            <div className="flow-composer">
+              <label className="fld">
+                <span className="fld-k">배정할 사람</span>
+                <select className="sel" data-f="assign" data-testid="assign-select" value={assignChoice} onChange={(e) => setAssignChoice(e.target.value)}>
+                  <option value="">— 사람을 골라 주세요 —</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name}{m.team ? ` · ${m.team}` : ''}</option>
+                  ))}
+                  <option value="__guest__">직접 이름 입력 (미가입)</option>
+                </select>
+              </label>
+              {assignIsGuest && (
+                <label className="fld">
+                  <span className="fld-k">이름 <i>앱에 가입하지 않은 사람도 이름만으로 배정</i></span>
+                  <input className="inp" type="text" data-f="guestName" data-testid="assign-guest-name" maxLength={60} placeholder="예: 김태연" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                </label>
+              )}
+              <div className="cprev" aria-live="polite" data-testid="assign-preview">
+                {assignIsGuest ? (
+                  <><b>{guestName.trim() || '이름 입력'}</b> <span className="cp-sh">{dLabel(assign.date)} {assignLabel}</span> <span className="gchip">미가입</span></>
+                ) : (memberById.get(assignChoice) ? (
+                  <><b>{memberById.get(assignChoice)!.name}</b> <span className="cp-sh">{dLabel(assign.date)} {assignLabel}</span> <span className="cp-sh">{memberById.get(assignChoice)!.team || '팀 없음'}</span></>
+                ) : '배정할 사람을 골라 주세요')}
+              </div>
+              {assignIsGuest && (
+                <div className="cw-item is-warn" data-testid="assign-guest-note">
+                  <DutyIcon name="alert" size={15} />
+                  <span>미가입은 이름만 저장돼요 — 전화·고장 자동 배정·교대 요청 대상에서 빠지고, 나중에 그 사람이 가입하면 이름만 있는 배정을 다시 골라 연결할 수 있어요.</span>
+                </div>
+              )}
+            </div>
+            <div className="sheet-foot">
+              <button type="button" className="btn btn-ghost" data-act="close-assign" onClick={() => setAssign(null)}>취소</button>
+              <button type="button" className="btn btn-primary" data-testid="assign-save" disabled={busy || (!assignIsGuest && !memberById.get(assignChoice)) || (assignIsGuest && !guestName.trim())} onClick={saveAssign}>
+                {assignExisting ? '배정 바꾸기' : '배정하기'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <TabBar active="duty" />
     </div>
   );
@@ -946,6 +1167,7 @@ function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, o
   const meta = requestStatusMeta(r);
   const fromName = r.requester_name || memberName(r.requester_id) || '요청자';
   const toName = r.target_name || memberName(r.target_id) || '상대';
+  const sp = slotsPerShiftOf(st);
   const auto = st.swap_mode === 'auto';
   let s2 = 'wait', s3 = 'wait', l3 = '관리자 승인';
   if (r.status === 'pending_peer') { s2 = 'now'; l3 = auto ? '수락 즉시 반영' : '관리자 승인'; }
@@ -956,10 +1178,10 @@ function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, o
     else { s2 = 'bad'; s3 = 'skip'; l3 = '중단'; }
   }
   if (r.status === 'canceled') { s2 = 'skip'; s3 = 'skip'; l3 = '취소'; }
-  const mv = (date: string, slot: DutySlot, name: string) => (
+  const mv = (date: string, slot: DutySlot, name: string, slotNo?: number | null) => (
     <div className="mv">
-      <ShBadge shift={slot} />
-      <span className="mv-t"><b>{dLabel(date)}</b><span>{slotLabel(slot)}</span></span>
+      <ShBadge shift={slot} slot={sp === 2 ? (Number(slotNo) === 2 ? 2 : 1) : undefined} />
+      <span className="mv-t"><b>{dLabel(date)}</b><span>{cellLabelOf({ shift: slot, slot: slotNo }, sp)}</span></span>
       <i className="mv-nm">{name}</i>
     </div>
   );
@@ -978,7 +1200,7 @@ function AdminRequestCard({ r, ctx, st, memberName, teamName, busy, onApprove, o
       <div className="rc-moves">
         {r.kind === 'swap' ? (
           <>
-            {mv(r.work_date, r.shift, fromName)}
+            {mv(r.work_date, r.shift, fromName, r.slot)}
             <span className="mv-sw" aria-hidden="true"><DutyIcon name="swap" size={16} /></span>
             {mv(r.swap_date || r.work_date, r.swap_shift || 'duty', toName)}
           </>

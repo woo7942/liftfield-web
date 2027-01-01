@@ -35,6 +35,41 @@
 }
 .lf-duty html.ov-open, .lf-duty html.ov-open body { overflow: hidden;
 }
+/* ---------- 토큰 (라이트) — 시안 mock.css :root 토큰 이식 ----------
+   78단계 보강: 그동안 .lf-duty 라이트 토큰 블록이 빠져(--surface·--backdrop 등 미정의) 라이트 모드에서 카드·배지·시트 배경이 투명하게 보였다.
+   다크는 아래 :root[data-theme="dark"] .lf-duty 가 더 높은 특이도로 덮는다. */
+.lf-duty {
+  --bg: #F1F4F8; --surface: #FFFFFF; --surface2: #F8FAFC; --surface3: #EEF2F6;
+  --border: #E2E8F0; --border-strong: #CBD5E1;
+  --text: #0F172A; --soft: #334155; --muted: #4E5D73; --faint: #5F6E84;
+  --navy: #2B4257; --navy-deep: #1F3245; --navy-soft: #EEF2F6; --navy-line: #C9D5E1; --on-navy: #FFFFFF;
+  --accent: #2563EB; --accent-solid: #2563EB; --accent-deep: #1D4ED8; --accent-soft: #EFF6FF; --accent-line: #BFDBFE; --accent-ink: #1D4ED8;
+  --ok: #166534; --ok-bg: #DCFCE7; --ok-line: #86EFAC;
+  --warn: #92400E; --warn-bg: #FEF3C7; --warn-line: #FCD34D;
+  --danger: #991B1B; --danger-bg: #FEE2E2; --danger-line: #FCA5A5;
+  --info: #1E40AF; --info-bg: #DBEAFE; --info-line: #93C5FD;
+  --teal: #115E59; --teal-bg: #CCFBF1; --teal-line: #5EEAD4;
+  --purple: #5B21B6; --purple-bg: #EDE9FE; --purple-line: #C4B5FD;
+  --gray-bg: #E2E8F0; --gray-fg: #334155;
+  --switch-off: #CBD5E1; --switch-knob: #FFFFFF;
+  --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 18px rgba(15,23,42,.06);
+  --shadow-pop: 0 18px 50px rgba(15,23,42,.28), 0 2px 10px rgba(15,23,42,.12);
+  --backdrop: rgba(15,23,42,.58);
+  --toast-bg: #0F172A; --toast-fg: #FFFFFF;
+  --avatar-bg: #E2E8F0; --avatar-fg: #1F3245;
+  --navy-chip-bg: #EEF2F6; --navy-chip-fg: #1F3245; --navy-chip-line: #C9D5E1;
+  --sh-night-bg: #2B4257; --sh-night-fg: #FFFFFF; --sh-night-line: #2B4257;
+  --sh-day-bg: #DBEAFE; --sh-day-fg: #1E40AF; --sh-day-line: #93C5FD;
+  --sh-work-bg: #EEF2F6; --sh-work-fg: #475569; --sh-work-line: #D7DFE8;
+  --sh-off-bg: #FFFFFF; --sh-off-fg: #64748B; --sh-off-line: #CBD5E1;
+  --sh-leave-bg: #EDE9FE; --sh-leave-fg: #5B21B6; --sh-leave-line: #C4B5FD;
+  --sh-empty-bg: #F1F5F9; --sh-empty-fg: #475569; --sh-empty-line: #CBD5E1;
+  --conf-ring: #F59E0B;
+  --tm1: #1D4ED8; --tm1-bg: #DBEAFE; --tm2: #0F766E; --tm2-bg: #CCFBF1; --tm3: #6D28D9; --tm3-bg: #EDE9FE;
+  --dot1: #2563EB; --dot2: #0D9488; --dot3: #7C3AED;
+  --font: 'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'DejaVu Sans Mono', 'Noto Sans Mono CJK KR', ui-monospace, monospace;
+}
 :root[data-theme="dark"] .lf-duty {
   --bg: #0F172A; --surface: #1E293B; --surface2: #243247; --surface3: #2A394E;
   --border: #334155; --border-strong: #475569;
@@ -1092,3 +1127,44 @@
 /* 73단계: /duty/admin?tab=requests 딥링크 — 교대 요청 처리 카드 강조 */
 .lf-duty .acard.is-dlfocus { box-shadow: 0 0 0 2px #2B4257, 0 10px 24px -14px rgba(43, 66, 87, .55); }
 :root[data-theme="dark"] .lf-duty .acard.is-dlfocus { box-shadow: 0 0 0 2px #7FD4DA, 0 10px 24px -14px rgba(0, 0, 0, .6); }
+
+/* ---------- 78단계: 2인 근무(slot 1·2) · 미가입(이름만) 배정 · 근무 인원 토글 ---------- */
+.lf-duty .sh.is-slot { width: auto; min-width: 24px; padding: 0 4px; font-size: 10px; letter-spacing: -.02em; }
+.lf-duty .gchip {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 800; line-height: 1; white-space: nowrap; flex: none;
+  background: var(--surface3); color: var(--soft); border: 1px solid var(--border-strong);
+}
+:root[data-theme="dark"] .lf-duty .gchip { background: #334155; color: #E2E8F0; border-color: #64748B; }
+.lf-duty .cal-duty.is-empty { min-height: 22px; }
+.lf-duty .cal-nm-btn {
+  flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px;
+  padding: 0; border: 0; background: transparent; color: var(--text); text-align: left;
+  font: inherit; font-size: 12.5px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.lf-duty .cal-nm-btn:hover .cal-nm { text-decoration: underline; text-underline-offset: 2px; }
+.lf-duty .cal-nm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 5px; }
+.lf-duty .cal-nm-btn:disabled { cursor: default; opacity: .7; }
+.lf-duty .cal-nm-btn .cal-nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-duty .cal-add {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border-radius: 6px;
+  border: 1px dashed var(--border-strong); background: transparent; color: var(--muted);
+  font-size: 11.5px; font-weight: 800; white-space: nowrap; cursor: pointer;
+}
+.lf-duty .cal-add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); }
+.lf-duty .cal-add:disabled { opacity: .55; cursor: default; }
+.lf-duty .cal-add .ic { font-size: 11px; }
+.lf-duty .cal-duty.is-extra .cal-nm { color: var(--soft); font-weight: 700; }
+/* 근무 인원 1명/2명 토글 (mode-seg 확장) */
+.lf-duty .hc-seg button {
+  height: auto; min-height: 50px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; line-height: 1.25; white-space: normal;
+}
+.lf-duty .hc-seg button small { font-size: 10px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.lf-duty .hc-seg button[aria-pressed="true"] small { color: var(--accent-ink); }
+/* 오늘 카드: 이름 줄 + 미가입 배지 */
+.lf-duty .td-name-line { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.lf-duty .td-name-line b { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  .lf-duty .cal-cell .cal-duty { flex: 1 1 100%; }
+}

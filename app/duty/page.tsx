@@ -9,6 +9,7 @@
 //   · 3탭: 내 근무 / 전체 근무표 / 교대 요청 N
 //   · 내 근무 날짜를 누르면 ‘근무 바꾸기 요청’ 시트 — 맞교대(1:1) / 대타(하루 넘기기) · 연차 충돌 경고/차단
 //   · 요청 INSERT(duty_swap_requests) · 수락/거절/취소 → RPC lf_resolve_duty_swap (자동 반영 or 관리자 승인 대기)
+//   · 78단계: 하루 숙직 1번·2번(2명 모드) 표시 · 미가입(user_id null) 이름 옆 ‘미가입’ 배지 · 교대 요청에 칸 번호(slot)
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -22,9 +23,9 @@ import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 import { DutyIcon } from '@/components/duty/parts';
 import DutyTodayCard, { ShBadge } from '@/components/duty/DutyTodayCard';
 import {
-  DUTY_REASON_MAX, activeRequestCount, buildDayMap, conflictList, dLabel, dShort, datesOfMonth,
-  dutyDbError, isoAddDays, isBlocked, kstDateStr, leaveOn, logTime, myDuties, normalizeComposer,
-  requestStatusMeta, requestsReceived, requestsSent, settingsOf, slotLabel, slotOfOn, swapSlotOf, swapWarnings,
+  DUTY_REASON_MAX, activeRequestCount, allEntriesOf, buildDayMap, cellLabelOf, conflictList, dLabel, dShort, datesOfMonth,
+  dutyCellsFor, dutyDbError, entryAt, entryOfOn, entrySlot, isBlocked, isGuestEntry, isoAddDays, kstDateStr, leaveOn, logTime, myDuties, normalizeComposer,
+  requestStatusMeta, requestsReceived, requestsSent, settingsOf, slotLabel, slotsPerShiftOf, swapEntryOf, swapSlotOf, swapWarnings,
   unfilledOf, ymLabel, ymOf, type DutyComposer, type DutyDayMap, type DutyEntry, type DutyLeaveLite,
   type DutyMember, type DutyRequestKind, type DutySettings, type DutySlot, type DutySwapRequest,
 } from '@/lib/dutyRoster';
@@ -140,7 +141,9 @@ export default function DutyPage() {
   }, [composer]);
 
   const dayMap: DutyDayMap = useMemo(() => buildDayMap(entries), [entries]);
-  const allEntries = useMemo(() => Object.values(dayMap).flatMap((c) => [c.night, c.duty].filter(Boolean) as DutyEntry[]), [dayMap]);
+  const allEntries = useMemo(() => allEntriesOf(dayMap), [dayMap]);
+  const sp = slotsPerShiftOf(settings);
+  const cells = useMemo(() => dutyCellsFor(sp), [sp]);
   const conflicts = useMemo(() => conflictList(entries, leaves, dates), [entries, leaves, dates]);
   const conflictDates = useMemo(() => new Set(conflicts.map((c) => c.date)), [conflicts]);
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
@@ -150,10 +153,13 @@ export default function DutyPage() {
 
   // ─── 내 근무 ───
   const mine = useMemo(() => {
-    if (!me) return [] as { dk: string; kind: 'duty' | 'leave'; type: string; conflict: boolean }[];
-    const items: { dk: string; kind: 'duty' | 'leave'; type: string; conflict: boolean }[] = [];
+    if (!me) return [] as { dk: string; kind: 'duty' | 'leave'; type: string; shift?: DutySlot; slotNo?: 1 | 2; conflict: boolean }[];
+    const items: { dk: string; kind: 'duty' | 'leave'; type: string; shift?: DutySlot; slotNo?: 1 | 2; conflict: boolean }[] = [];
     for (const e of myDuties(entries, me.uid, dates)) {
-      items.push({ dk: e.work_date, kind: 'duty', type: slotLabel(e.shift), conflict: leaveOn(leaves, me.uid, e.work_date) != null });
+      items.push({
+        dk: e.work_date, kind: 'duty', type: cellLabelOf({ shift: e.shift as DutySlot, slot: e.slot }, sp),
+        shift: e.shift as DutySlot, slotNo: entrySlot(e), conflict: leaveOn(leaves, me.uid, e.work_date) != null,
+      });
     }
     for (const dk of dates) {
       const lv = leaveOn(leaves, me.uid, dk);
@@ -161,16 +167,17 @@ export default function DutyPage() {
     }
     items.sort((a, b) => a.dk.localeCompare(b.dk) || (a.kind === 'duty' ? -1 : 1));
     return items;
-  }, [me, entries, leaves, dates]);
+  }, [me, entries, leaves, dates, sp]);
 
-  const unfilled = useMemo(() => unfilledOf(dayMap, dates), [dayMap, dates]);
+  const unfilled = useMemo(() => unfilledOf(dayMap, dates, sp), [dayMap, dates, sp]);
 
   // ─── 바꾸기 요청 시트 ───
   const openSwap = (dk: string) => {
     if (!me) return;
-    const slot = slotOfOn(dayMap, me.uid, dk);
-    if (!slot) { toast.info('본인 근무 날짜만 바꾸기 요청할 수 있어요'); return; }
-    setComposer(normalizeComposer({ fromId: me.uid, date: dk, slot, kind: 'swap', toId: null, swapDate: null, reason: '' }, members, dayMap, dates));
+    const ent = entryOfOn(dayMap, me.uid, dk);
+    if (!ent) { toast.info('본인 근무 날짜만 바꾸기 요청할 수 있어요'); return; }
+    const slot = ent.shift as DutySlot;
+    setComposer(normalizeComposer({ fromId: me.uid, date: dk, slot, slotNo: entrySlot(ent), kind: 'swap', toId: null, swapDate: null, reason: '' }, members, dayMap, dates));
   };
 
   const compDayMap: DutyDayMap = dayMap;
@@ -183,8 +190,8 @@ export default function DutyPage() {
     [members, me?.uid, allEntries, dates],
   );
   const warnings = useMemo(
-    () => (composer ? swapWarnings(composer, members, compDayMap, leaves) : []),
-    [composer, members, compDayMap, leaves],
+    () => (composer ? swapWarnings(composer, members, compDayMap, leaves, sp) : []),
+    [composer, members, compDayMap, leaves, sp],
   );
   const blocked = isBlocked(warnings);
 
@@ -222,6 +229,7 @@ export default function DutyPage() {
         target_name: to.name,
         work_date: composer.date,
         shift: composer.slot,
+        slot: composer.slotNo,
         swap_date: composer.kind === 'swap' ? composer.swapDate : null,
         swap_shift: swapSlot,
         reason: (composer.reason || '').trim().slice(0, DUTY_REASON_MAX),
@@ -234,7 +242,7 @@ export default function DutyPage() {
       try {
         await supabase.from('duty_roster_logs').insert({
           company_id: me.companyId, actor_id: me.uid, actor_name: me.name, kind: 'request',
-          text: `교대 요청 · ${me.name} → ${to.name} · ${composer.kind === 'swap' ? '맞교대' : '대타'} ${dLabel(composer.date)} ${slotLabel(composer.slot)}${composer.reason ? ' · 사유: ' + composer.reason.trim().slice(0, DUTY_REASON_MAX) : ''}`,
+          text: `교대 요청 · ${me.name} → ${to.name} · ${composer.kind === 'swap' ? '맞교대' : '대타'} ${dLabel(composer.date)} ${cellLabelOf({ shift: composer.slot, slot: composer.slotNo }, sp)}${composer.reason ? ' · 사유: ' + composer.reason.trim().slice(0, DUTY_REASON_MAX) : ''}`,
         });
       } catch { /* 로그 실패는 요청을 막지 않는다 */ }
       setRequests((prev) => [created, ...prev]);
@@ -311,7 +319,18 @@ export default function DutyPage() {
   }
 
   const compTo = composer?.toId ? memberById.get(composer.toId) || null : null;
-  const compSwapSlot = composer && composer.kind === 'swap' ? swapSlotOf(dayMap, composer.toId, composer.swapDate) : null;
+  const compSwapEntry = composer && composer.kind === 'swap' ? swapEntryOf(dayMap, composer.toId, composer.swapDate) : null;
+  const compSwapSlot = compSwapEntry ? (compSwapEntry.shift as DutySlot) : (composer && composer.kind === 'swap' ? swapSlotOf(dayMap, composer.toId, composer.swapDate) : null);
+  const compSwapSlotNo: 1 | 2 = compSwapEntry ? entrySlot(compSwapEntry) : 1;
+  const compSwapLabel = cellLabelOf({ shift: compSwapSlot || 'duty', slot: compSwapSlotNo }, sp);
+  const compTargetEntry = composer && compTo ? entryOfOn(dayMap, compTo.id, composer.date) : undefined;
+  const compTargetLabel = composer
+    ? cellLabelOf({
+        shift: composer.kind === 'swap' ? (compSwapSlot || 'duty') : ((compTargetEntry?.shift as DutySlot) || 'duty'),
+        slot: composer.kind === 'swap' ? compSwapSlotNo : (compTargetEntry ? entrySlot(compTargetEntry) : 1),
+      }, sp)
+    : '';
+  const myCellLabel = composer ? cellLabelOf({ shift: composer.slot, slot: composer.slotNo }, sp) : '';
   const recv = requestsReceived(requests, me.uid);
   const sent = requestsSent(requests, me.uid);
   const myTeam = me.team || teamNames[0] || '';
@@ -391,7 +410,7 @@ export default function DutyPage() {
                   <span className="ms-date"><b>{dShort(it.dk)}</b><span>{['일', '월', '화', '수', '목', '금', '토'][new Date(`${it.dk}T00:00:00Z`).getUTCDay()]}</span></span>
                   <span className="ms-main">
                     <span className="ms-top">
-                      <ShBadge shift={it.type === '숙직' ? 'night' : 'duty'} />
+                      <ShBadge shift={it.shift || 'duty'} slot={sp === 2 ? it.slotNo : undefined} />
                       <span className="ms-type">{it.type}</span>
                       {it.conflict && <span className="wchip"><DutyIcon name="alert" size={11} />연차 충돌</span>}
                     </span>
@@ -421,9 +440,8 @@ export default function DutyPage() {
           </div>
           <div className="all-list">
             {dates.map((ds) => {
-              const a = dayMap[ds] || {};
               const isToday = ds === today;
-              const isUnfilled = !a.night || !a.duty;
+              const isUnfilled = cells.some((c) => !entryAt(dayMap, ds, c.shift, c.slot));
               const dw = new Date(`${ds}T00:00:00Z`).getUTCDay();
               // 주말·법정공휴일 색 구분(보스 #39866): 토요일 파랑 · 일요일·공휴일 빨강(+공휴일명)
               const holShort = holidayShortName(ds);
@@ -432,16 +450,19 @@ export default function DutyPage() {
                 <div key={ds} className={`allday${isToday ? ' is-today' : ''}${isUnfilled ? ' is-unfilled' : ''}${dw === 6 ? ' is-sat' : ''}${dw === 0 ? ' is-sun' : ''}${holFull ? ' is-hol' : ''}`} data-dk={ds} data-dow={dw} data-holiday={holFull || undefined} data-testid={`all-day-${ds}`}>
                   <div className="ad-d"><b>{Number(ds.slice(8, 10))}</b><span>{['일', '월', '화', '수', '목', '금', '토'][dw]}</span></div>
                   <div className="ad-body">
-                    {(['night', 'duty'] as DutySlot[]).map((slot) => {
-                      const e = a[slot];
-                      const nm = slotLabel(slot);
-                      if (!e) return <div className="ad-row" key={slot}><span className="sh sh-empty">–</span><span className="ad-none">{nm} 미배정</span></div>;
-                      const lv = leaveOn(leaves, e.user_id, ds);
+                    {cells.map((c) => {
+                      const e = entryAt(dayMap, ds, c.shift, c.slot);
+                      const key = `${c.shift}-${c.slot}`;
+                      if (!e) return <div className="ad-row" key={key}><span className="sh sh-empty">–</span><span className="ad-none">{c.label} 미배정</span></div>;
+                      const guest = isGuestEntry(e);
+                      const lv = e.user_id ? leaveOn(leaves, e.user_id, ds) : null;
+                      const isMe = !!e.user_id && e.user_id === me.uid;
                       return (
-                        <div className={`ad-row${e.user_id === me.uid ? ' is-me' : ''}`} key={slot}>
-                          <ShBadge shift={slot} />
-                          <span className="ad-nm">{e.user_name || memberById.get(e.user_id)?.name || '이름 없음'}{e.user_id === me.uid ? ' (나)' : ''}</span>
-                          <span className="ad-team">{e.team || memberById.get(e.user_id)?.team || ''}</span>
+                        <div className={`ad-row${isMe ? ' is-me' : ''}`} key={key} data-testid={`all-row-${ds}-${c.shift}-${c.slot}`}>
+                          <ShBadge shift={c.shift} slot={sp === 2 ? c.slot : undefined} />
+                          <span className="ad-nm">{e.user_name || (e.user_id ? memberById.get(e.user_id)?.name : '') || '이름 없음'}{isMe ? ' (나)' : ''}</span>
+                          {guest && <span className="gchip" data-testid={`all-guest-${ds}-${c.shift}-${c.slot}`}>미가입</span>}
+                          {!guest && <span className="ad-team">{e.team || memberById.get(e.user_id || '')?.team || ''}</span>}
                           {lv && <span className="wchip"><DutyIcon name="alert" size={11} />{lv.type || '연차'}</span>}
                         </div>
                       );
@@ -504,7 +525,7 @@ export default function DutyPage() {
             <div className="sheet-head">
               <div>
                 <div className="sheet-kicker">근무 바꾸기 요청</div>
-                <h2 className="sheet-title" id="swapTitle" data-testid="swap-title">{dLabel(composer.date)} {slotLabel(composer.slot)}</h2>
+                <h2 className="sheet-title" id="swapTitle" data-testid="swap-title">{dLabel(composer.date)} {myCellLabel}</h2>
                 <p className="sheet-sub">{me.name} · {myTeam} — 상대와 바꿀 근무를 골라 주세요</p>
               </div>
               <button type="button" className="mm-x" data-act="close-swap" data-testid="swap-close" aria-label="닫기" onClick={() => setComposer(null)}>
@@ -537,7 +558,7 @@ export default function DutyPage() {
                   <select className="sel" data-f="swapDate" data-testid="swap-date" value={composer.swapDate || ''} onChange={(e) => setSwapDate(e.target.value)}>
                     {partnerDuties.map((x) => (
                       <option key={x.id || x.work_date} value={x.work_date}>
-                        {dLabel(x.work_date)} {slotLabel(x.shift)}{leaveOn(leaves, x.user_id, x.work_date) ? ' · 연차 충돌' : ''}
+                        {dLabel(x.work_date)} {cellLabelOf({ shift: x.shift as DutySlot, slot: x.slot }, sp)}{x.user_id && leaveOn(leaves, x.user_id, x.work_date) ? ' · 연차 충돌' : ''}
                       </option>
                     ))}
                   </select>
@@ -552,13 +573,13 @@ export default function DutyPage() {
                 {compTo ? (
                   composer.kind === 'swap' && composer.swapDate ? (
                     <>
-                      <b>{me.name}</b> <span className="cp-sh">{dLabel(composer.date)} {slotLabel(composer.slot)}</span>
+                      <b>{me.name}</b> <span className="cp-sh">{dLabel(composer.date)} {myCellLabel}</span>
                       <span className="cp-sw"><DutyIcon name="swap" size={14} /></span>
-                      <b>{compTo.name}</b> <span className="cp-sh">{dLabel(composer.swapDate)} {slotLabel(compSwapSlot || 'duty')}</span>
+                      <b>{compTo.name}</b> <span className="cp-sh">{dLabel(composer.swapDate)} {compSwapLabel}</span>
                     </>
                   ) : (
                     <>
-                      <b>{me.name}</b> <span className="cp-sh">{dLabel(composer.date)} {slotLabel(composer.slot)}</span>
+                      <b>{me.name}</b> <span className="cp-sh">{dLabel(composer.date)} {myCellLabel}</span>
                       <span className="cp-arrow"><DutyIcon name="chevR" size={14} /></span>
                       <b>{compTo.name}</b> <span className="cp-sh">대신 근무</span>
                     </>
@@ -574,7 +595,7 @@ export default function DutyPage() {
                 {warnings.length === 0 && compTo && (
                   <div className="cw-item is-ok">
                     <DutyIcon name="check" size={15} />
-                    <span>연차 충돌 없음 — {compTo.name} 님은 {dLabel(composer.kind === 'swap' ? composer.swapDate || composer.date : composer.date)}에 {slotLabel(composer.kind === 'swap' ? (compSwapSlot || 'duty') : (slotOfOn(dayMap, compTo.id, composer.date) || 'duty'))}</span>
+                    <span>연차 충돌 없음 — {compTo.name} 님은 {dLabel(composer.kind === 'swap' ? composer.swapDate || composer.date : composer.date)}에 {compTargetLabel}</span>
                   </div>
                 )}
               </div>
@@ -610,6 +631,7 @@ function RequestCard({ r, ctx, settings, memberName, teamName, busy, onAccept, o
   const meta = requestStatusMeta(r);
   const fromName = r.requester_name || memberName(r.requester_id) || '요청자';
   const toName = r.target_name || memberName(r.target_id) || '상대';
+  const sp = slotsPerShiftOf(settings);
   const auto = settings?.swap_mode === 'auto';
   const viaAdmin = r.status === 'approved' && r.reject_side !== 'admin' && r.resolved_name !== '자동' && !auto;
   let s2 = 'wait', s3 = 'wait', l3 = '관리자 승인';
@@ -623,10 +645,10 @@ function RequestCard({ r, ctx, settings, memberName, teamName, busy, onAccept, o
   if (r.status === 'canceled') { s2 = 'skip'; s3 = 'skip'; l3 = '취소'; }
   void viaAdmin;
 
-  const mv = (date: string, slot: DutySlot, name: string) => (
+  const mv = (date: string, slot: DutySlot, name: string, slotNo?: number | null) => (
     <div className="mv">
-      <ShBadge shift={slot} />
-      <span className="mv-t"><b>{dLabel(date)}</b><span>{slotLabel(slot)}</span></span>
+      <ShBadge shift={slot} slot={sp === 2 ? (Number(slotNo) === 2 ? 2 : 1) : undefined} />
+      <span className="mv-t"><b>{dLabel(date)}</b><span>{cellLabelOf({ shift: slot, slot: slotNo }, sp)}</span></span>
       <i className="mv-nm">{name}</i>
     </div>
   );
@@ -652,7 +674,7 @@ function RequestCard({ r, ctx, settings, memberName, teamName, busy, onAccept, o
       <div className="rc-moves">
         {r.kind === 'swap' ? (
           <>
-            {mv(r.work_date, r.shift, fromName)}
+            {mv(r.work_date, r.shift, fromName, r.slot)}
             <span className="mv-sw" aria-hidden="true"><DutyIcon name="swap" size={16} /></span>
             {mv(r.swap_date || r.work_date, r.swap_shift || 'duty', toName)}
           </>

@@ -62,10 +62,13 @@ export interface DutyEntry {
   id: string;
   company_id: string;
   work_date: string;
-  user_id: string;
+  /** 78단계: null 허용 = 미가입(이름만) 배정 */
+  user_id: string | null;
   user_name: string | null;
   team: string | null;
   shift: DutyShift;
+  /** 78단계: 같은 날 같은 구분에서 몇 번째 칸인지(1·2) — 없으면 1 */
+  slot?: number | null;
   note: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -84,6 +87,8 @@ export interface DutySwapRequest {
   target_name: string | null;
   work_date: string;
   shift: DutySlot;
+  /** 78단계: 요청한 칸 번호(1·2) — 없으면 1 */
+  slot?: number | null;
   swap_date: string | null;
   swap_shift: DutySlot | null;
   reason: string | null;
@@ -102,6 +107,8 @@ export interface DutySettings {
   fault_auto_assign: boolean;
   work_start_time: string;
   work_end_time: string;
+  /** 78단계: 근무 인원(구분마다 칸 수) — 1명(기본) · 2명(하루 숙직 1번·2번 두 칸) */
+  slots_per_shift: 1 | 2;
   updated_at?: string | null;
 }
 
@@ -138,6 +145,7 @@ export const DEFAULT_DUTY_SETTINGS: Omit<DutySettings, 'company_id'> = {
   fault_auto_assign: true,
   work_start_time: DUTY_DEFAULT_START,
   work_end_time: DUTY_DEFAULT_END,
+  slots_per_shift: 1,
 };
 
 /** DB 행 → 안전한 설정값 (행이 없으면 기본값 · 값이 이상하면 기본값) */
@@ -152,6 +160,7 @@ export function settingsOf(raw: any, companyId = ''): DutySettings {
     fault_auto_assign: o.fault_auto_assign !== false,
     work_start_time: start,
     work_end_time: end,
+    slots_per_shift: Number(o.slots_per_shift) === 2 ? 2 : 1,
     updated_at: o.updated_at || null,
   };
 }
@@ -183,19 +192,90 @@ export function logTime(iso: string | null | undefined): string {
   return `${p.m}/${p.d} ${pad2(p.hh)}:${pad2(p.mm)}`;
 }
 
-// ─── 근무표 조회 도우미 ───
+// ─── 근무표 조회 도우미 (78단계: 하루 같은 구분에 1번·2번 두 칸) ───
 
-export type DutyDayMap = Record<string, { night?: DutyEntry; duty?: DutyEntry }>;
+/** 하루 한 칸 모음 — night(숙직) · duty(당직) 각각 slot 오름차순 */
+export interface DutyDayCell { night: DutyEntry[]; duty: DutyEntry[]; }
+export type DutyDayMap = Record<string, DutyDayCell>;
+
+/** 칸 번호 — 저장값이 없거나 이상하면 1 (1인 회사 기본) */
+export function entrySlot(e?: Pick<DutyEntry, 'slot'> | null): 1 | 2 {
+  return e && Number(e.slot) === 2 ? 2 : 1;
+}
+
+/** 미가입(이름만) 배정 — user_id 가 없다 */
+export function isGuestEntry(e?: Pick<DutyEntry, 'user_id'> | null): boolean {
+  return !!e && !e.user_id;
+}
+
+export function slotsPerShiftOf(settings?: Pick<DutySettings, 'slots_per_shift'> | null): 1 | 2 {
+  return settings && Number(settings.slots_per_shift) === 2 ? 2 : 1;
+}
+
+export interface DutyCellDef { shift: DutySlot; slot: 1 | 2; label: string; short: string }
+
+/** 근무 인원에 따른 하루 기본 칸 — 1명: 숙직·당직 각 1칸 / 2명: 숙직 1번·2번 두 칸 */
+export function dutyCellsFor(slotsPerShift: 1 | 2 = 1): DutyCellDef[] {
+  if (slotsPerShift === 2) {
+    return [
+      { shift: 'night', slot: 1, label: '숙직 1번', short: '숙1' },
+      { shift: 'night', slot: 2, label: '숙직 2번', short: '숙2' },
+    ];
+  }
+  return [
+    { shift: 'night', slot: 1, label: '숙직', short: '숙' },
+    { shift: 'duty', slot: 1, label: '당직', short: '당' },
+  ];
+}
+
+/** 칸 이름 — 2명 모드의 숙직은 '숙직 1번'·'숙직 2번', 그 외는 '숙직'·'당직' (번호 없이 넘어오면 번호 없이) */
+export function cellLabelOf(cell: { shift: DutySlot; slot?: number | null }, slotsPerShift: 1 | 2 = 1): string {
+  if (cell.slot === null || cell.slot === undefined) return slotLabel(cell.shift);
+  const no: 1 | 2 = Number(cell.slot) === 2 ? 2 : 1;
+  if (cell.shift === 'night' && (slotsPerShift === 2 || no === 2)) return `숙직 ${no}번`;
+  if (no === 2) return `${slotLabel(cell.shift)} ${no}번`;
+  return slotLabel(cell.shift);
+}
 
 export function buildDayMap(entries: DutyEntry[]): DutyDayMap {
   const map: DutyDayMap = {};
   for (const e of entries || []) {
     if (!e || !e.work_date) continue;
     if (e.shift !== 'night' && e.shift !== 'duty') continue;
-    const cell = map[e.work_date] || (map[e.work_date] = {});
-    cell[e.shift] = e;
+    const cell = map[e.work_date] || (map[e.work_date] = { night: [], duty: [] });
+    cell[e.shift].push(e);
+  }
+  for (const k of Object.keys(map)) {
+    map[k].night.sort((a, b) => entrySlot(a) - entrySlot(b));
+    map[k].duty.sort((a, b) => entrySlot(a) - entrySlot(b));
   }
   return map;
+}
+
+/** 그날 그 구분의 모든 칸 (slot 오름차순) */
+export function shiftEntries(dayMap: DutyDayMap, ds: string, shift: DutySlot): DutyEntry[] {
+  return (dayMap[ds] && dayMap[ds][shift]) || [];
+}
+
+/** 그날 그 구분의 특정 칸(1·2) 배정 */
+export function entryAt(dayMap: DutyDayMap, ds: string, shift: DutySlot, slot: number = 1): DutyEntry | undefined {
+  const no: 1 | 2 = Number(slot) === 2 ? 2 : 1;
+  return shiftEntries(dayMap, ds, shift).find((e) => entrySlot(e) === no);
+}
+
+export function dayEntriesOf(dayMap: DutyDayMap, ds: string): DutyEntry[] {
+  return [...shiftEntries(dayMap, ds, 'night'), ...shiftEntries(dayMap, ds, 'duty')];
+}
+
+export function allEntriesOf(dayMap: DutyDayMap): DutyEntry[] {
+  const out: DutyEntry[] = [];
+  for (const ds of Object.keys(dayMap)) out.push(...dayEntriesOf(dayMap, ds));
+  return out;
+}
+
+/** 그날 그 사람의 배정(하루 한 사람 1근무) */
+export function entryOfOn(dayMap: DutyDayMap, userId: string, ds: string): DutyEntry | undefined {
+  return dayEntriesOf(dayMap, ds).find((e) => !!e.user_id && e.user_id === userId);
 }
 
 /** 승인 휴가가 이 날짜를 덮으면 그 휴가(연차 등) 반환 */
@@ -228,6 +308,7 @@ export function conflictList(entries: DutyEntry[], leaves: DutyLeaveLite[], date
   const set = dates ? new Set(dates) : null;
   for (const e of entries || []) {
     if (!e || (e.shift !== 'night' && e.shift !== 'duty')) continue;
+    if (!e.user_id) continue; // 미가입(이름만) 배정은 연차가 없다
     if (set && !set.has(e.work_date)) continue;
     const lv = leaveOn(leaves, e.user_id, e.work_date);
     if (lv) out.push({ date: e.work_date, userId: e.user_id, name: e.user_name || '', shift: e.shift, leaveType: lv.type || '연차' });
@@ -235,24 +316,21 @@ export function conflictList(entries: DutyEntry[], leaves: DutyLeaveLite[], date
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.shift.localeCompare(b.shift));
 }
 
-export function unfilledOf(dayMap: DutyDayMap, dates: string[]): { slots: number; days: number; list: string[] } {
+export function unfilledOf(dayMap: DutyDayMap, dates: string[], slotsPerShift: 1 | 2 = 1): { slots: number; days: number; list: string[] } {
+  const cells = dutyCellsFor(slotsPerShift);
   let slots = 0;
   const list: string[] = [];
   for (const ds of dates) {
-    const a = dayMap[ds] || {};
-    if (!a.night) slots++;
-    if (!a.duty) slots++;
-    if (!a.night || !a.duty) list.push(ds);
+    let miss = 0;
+    for (const c of cells) if (!entryAt(dayMap, ds, c.shift, c.slot)) miss++;
+    if (miss) { slots += miss; list.push(ds); }
   }
   return { slots, days: list.length, list };
 }
 
 export function slotOfOn(dayMap: DutyDayMap, userId: string, ds: string): DutySlot | null {
-  const a = dayMap[ds];
-  if (!a) return null;
-  if (a.night && a.night.user_id === userId) return 'night';
-  if (a.duty && a.duty.user_id === userId) return 'duty';
-  return null;
+  const e = entryOfOn(dayMap, userId, ds);
+  return e ? (e.shift as DutySlot) : null;
 }
 
 // ─── 요청 상태 ───
@@ -309,6 +387,8 @@ export interface DutyComposer {
   fromId: string;
   date: string;
   slot: DutySlot;
+  /** 78단계: 내 배정 칸 번호(1·2) */
+  slotNo: 1 | 2;
   kind: DutyRequestKind;
   toId: string | null;
   swapDate: string | null;
@@ -335,17 +415,17 @@ export function normalizeComposer(
   dates: string[],
 ): DutyComposer {
   const o: DutyComposer = {
-    fromId: st.fromId, date: st.date, slot: st.slot,
+    fromId: st.fromId, date: st.date, slot: st.slot, slotNo: st.slotNo === 2 ? 2 : 1,
     kind: st.kind === 'cover' ? 'cover' : 'swap',
     toId: st.toId || null, swapDate: st.swapDate || null, reason: st.reason || '',
   };
   let others = (members || []).filter((m) => m.id !== o.fromId);
   if (o.kind === 'swap') {
-    others = others.filter((m) => myDuties(Object.values(dayMap).flatMap((c) => [c.night, c.duty].filter(Boolean) as DutyEntry[]), m.id, dates).length > 0);
+    others = others.filter((m) => myDuties(allEntriesOf(dayMap), m.id, dates).length > 0);
   }
   if (!o.toId || !others.some((m) => m.id === o.toId)) o.toId = others.length ? others[0].id : null;
   if (o.kind === 'swap' && o.toId) {
-    const toDuties = myDuties(Object.values(dayMap).flatMap((c) => [c.night, c.duty].filter(Boolean) as DutyEntry[]), o.toId, dates);
+    const toDuties = myDuties(allEntriesOf(dayMap), o.toId, dates);
     if (o.swapDate === o.date || !toDuties.some((x) => x.work_date === o.swapDate)) {
       const def = defaultSwapDate(toDuties, o.slot, o.date);
       o.swapDate = def ? def.work_date : null;
@@ -355,16 +435,22 @@ export function normalizeComposer(
   return o;
 }
 
-export function swapSlotOf(dayMap: DutyDayMap, toId: string | null, swapDate: string | null): DutySlot | null {
+export function swapEntryOf(dayMap: DutyDayMap, toId: string | null, swapDate: string | null): DutyEntry | null {
   if (!toId || !swapDate) return null;
-  return slotOfOn(dayMap, toId, swapDate);
+  return entryOfOn(dayMap, toId, swapDate) || null;
+}
+
+export function swapSlotOf(dayMap: DutyDayMap, toId: string | null, swapDate: string | null): DutySlot | null {
+  const e = swapEntryOf(dayMap, toId, swapDate);
+  return e ? (e.shift as DutySlot) : null;
 }
 
 export function swapWarnings(
-  st: Pick<DutyComposer, 'fromId' | 'toId' | 'date' | 'slot' | 'kind' | 'swapDate'>,
+  st: Pick<DutyComposer, 'fromId' | 'toId' | 'date' | 'slot' | 'slotNo' | 'kind' | 'swapDate'>,
   members: DutyMember[],
   dayMap: DutyDayMap,
   leaves: DutyLeaveLite[],
+  slotsPerShift: 1 | 2 = 1,
 ): DutyWarning[] {
   const out: DutyWarning[] = [];
   const byId = new Map((members || []).map((m) => [m.id, m]));
@@ -373,20 +459,24 @@ export function swapWarnings(
   if (!from) return out;
   const fromLeave = leaveOn(leaves, st.fromId, st.date);
   if (!to) return out;
+  const fromLbl = cellLabelOf({ shift: st.slot, slot: st.slotNo }, slotsPerShift);
   if (st.kind === 'swap' && st.swapDate) {
     const tl = leaveOn(leaves, st.toId!, st.swapDate);
     const fl = leaveOn(leaves, st.fromId, st.swapDate);
     const toLeaveOnMine = leaveOn(leaves, st.toId!, st.date);
-    const ss = swapSlotOf(dayMap, st.toId, st.swapDate) || 'duty';
-    if (tl) out.push({ level: 'warn', text: `${to.name} 님은 ${dLabel(st.swapDate)}에 ${tl.type || '연차'}예요. 지금 ${slotLabel(ss)} 배정과 겹쳐 있고, 교대하면 내가 그 근무를 맡아요.` });
-    if (fl) out.push({ level: 'warn', text: `내가 ${dLabel(st.swapDate)}에 ${fl.type || '연차'}예요. ${fl.type || '연차'} 날에 ${slotLabel(ss)} 근무를 맡게 돼요.` });
-    if (toLeaveOnMine) out.push({ level: 'warn', text: `${to.name} 님이 ${dLabel(st.date)}에 ${toLeaveOnMine.type || '연차'}예요. ${toLeaveOnMine.type || '연차'} 날에 ${slotLabel(st.slot)} 근무가 배정돼요.` });
+    const toSwap = swapEntryOf(dayMap, st.toId, st.swapDate);
+    const ss = (toSwap?.shift as DutySlot) || swapSlotOf(dayMap, st.toId, st.swapDate) || 'duty';
+    const ssLbl = cellLabelOf({ shift: ss, slot: toSwap ? entrySlot(toSwap) : 1 }, slotsPerShift);
+    if (tl) out.push({ level: 'warn', text: `${to.name} 님은 ${dLabel(st.swapDate)}에 ${tl.type || '연차'}예요. 지금 ${ssLbl} 배정과 겹쳐 있고, 교대하면 내가 그 근무를 맡아요.` });
+    if (fl) out.push({ level: 'warn', text: `내가 ${dLabel(st.swapDate)}에 ${fl.type || '연차'}예요. ${fl.type || '연차'} 날에 ${ssLbl} 근무를 맡게 돼요.` });
+    if (toLeaveOnMine) out.push({ level: 'warn', text: `${to.name} 님이 ${dLabel(st.date)}에 ${toLeaveOnMine.type || '연차'}예요. ${toLeaveOnMine.type || '연차'} 날에 ${fromLbl} 근무가 배정돼요.` });
   } else if (st.kind === 'cover') {
     const tl2 = leaveOn(leaves, st.toId!, st.date);
     const toSlot = slotOfOn(dayMap, st.toId!, st.date);
+    const toEnt = entryOfOn(dayMap, st.toId!, st.date);
     if (tl2) out.push({ level: 'block', text: `${to.name} 님은 ${dLabel(st.date)}에 ${tl2.type || '연차'}예요. 대타를 받을 수 없어요 — 다른 팀원을 골라 주세요.` });
-    else if (toSlot) out.push({ level: 'block', text: `${to.name} 님은 ${dLabel(st.date)}에 이미 ${slotLabel(toSlot)} 근무가 있어요.` });
-    if (fromLeave) out.push({ level: 'warn', text: `내가 ${dLabel(st.date)}에 ${fromLeave.type || '연차'}예요. ${fromLeave.type || '연차'} 날의 ${slotLabel(st.slot)}을 넘기게 돼요.` });
+    else if (toSlot) out.push({ level: 'block', text: `${to.name} 님은 ${dLabel(st.date)}에 이미 ${cellLabelOf({ shift: toSlot, slot: toEnt ? entrySlot(toEnt) : 1 }, slotsPerShift)} 근무가 있어요.` });
+    if (fromLeave) out.push({ level: 'warn', text: `내가 ${dLabel(st.date)}에 ${fromLeave.type || '연차'}예요. ${fromLeave.type || '연차'} 날의 ${fromLbl}을 넘기게 돼요.` });
   }
   return out;
 }
@@ -402,10 +492,11 @@ export interface AutoFillResult { inserts: Omit<DutyEntry, 'id'>[]; stats: AutoF
 
 /**
  * 빈 날에 당직·숙직 순번 자동 배치.
- *   · 순번 = 회사 팀원(팀·이름순) — 숙직 순번 그대로, 당직 순번은 한 칸 옮긴 순서
- *   · 이어 받기: 그 구분의 이번 달 마지막 배정자 다음 사람부터
- *   · 연차(승인 휴가)인 날 건너뜀 · 같은 날 다른 근무(당직↔숙직) 중복 건너뜀
- *   · 이미 배정된 칸은 건드리지 않는다
+ *   · 순번 = 회사 팀원(팀·이름순) — 숙직 순번 그대로, 당직·2번 순번은 한 칸 옮긴 순서
+ *   · 78단계: 근무 인원 2명이면 하루 숙직 1번·2번 두 칸을 각자의 순번으로 채운다
+ *   · 이어 받기: 그 칸의 이번 달 마지막 배정자 다음 사람부터
+ *   · 연차(승인 휴가)인 날 건너뜀 · 같은 날 다른 칸(다른 근무) 중복 건너뜀
+ *   · 이미 배정된 칸은 건드리지 않는다 (미가입 이름만 배정도 채워진 칸으로 본다)
  */
 export function autoFillEntries(o: {
   companyId: string;
@@ -413,51 +504,60 @@ export function autoFillEntries(o: {
   entries: DutyEntry[];
   members: DutyMember[];
   leaves: DutyLeaveLite[];
+  /** 78단계: 근무 인원 — 2명이면 숙직 1번·2번 두 칸을 순번으로 채운다 */
+  slotsPerShift?: 1 | 2;
 }): AutoFillResult {
   const { companyId, dates, entries, members, leaves } = o;
+  const sp: 1 | 2 = o.slotsPerShift === 2 ? 2 : 1;
   const stats: AutoFillStats = { filled: 0, night: 0, duty: 0, skippedLeave: 0, skippedDup: 0, days: [] };
   const roster = [...members].filter((m) => m && m.id).sort((a, b) => (a.team || '').localeCompare(b.team || '', 'ko') || a.name.localeCompare(b.name, 'ko') || a.id.localeCompare(b.id));
   if (roster.length === 0) return { inserts: [], stats };
-  const orders: Record<DutySlot, DutyMember[]> = {
-    night: roster,
-    duty: roster.length > 1 ? [...roster.slice(1), roster[0]] : roster,
-  };
+  const cells = dutyCellsFor(sp);
+  const cellKey = (c: DutyCellDef) => `${c.shift}:${c.slot}`;
+  const rotate = (n: number) => (roster.length > 1 ? [...roster.slice(n % roster.length), ...roster.slice(0, n % roster.length)] : roster);
+  const orders: Record<string, DutyMember[]> = {};
+  for (const c of cells) orders[cellKey(c)] = c.shift === 'duty' || c.slot === 2 ? rotate(1) : roster;
   const dayMap = buildDayMap(entries);
-  // 이어 받기 포인터 — 이번 달 마지막 배정자 다음부터
-  const ptr: Record<DutySlot, number> = { night: 0, duty: 0 };
-  for (const slot of ['night', 'duty'] as DutySlot[]) {
-    const order = orders[slot];
-    const filled = (entries || []).filter((e) => e && e.shift === slot && e.company_id === companyId && e.work_date >= dates[0] && e.work_date <= dates[dates.length - 1])
+  // 이어 받기 포인터 — 그 칸의 이번 달 마지막 배정자 다음부터
+  const ptr: Record<string, number> = {};
+  for (const c of cells) {
+    const key = cellKey(c);
+    const order = orders[key];
+    ptr[key] = 0;
+    const filled = (entries || []).filter((e) => e && e.company_id === companyId && e.shift === c.shift && entrySlot(e) === c.slot
+      && e.work_date >= dates[0] && e.work_date <= dates[dates.length - 1])
       .sort((a, b) => a.work_date.localeCompare(b.work_date));
     for (let i = filled.length - 1; i >= 0; i--) {
       const idx = order.findIndex((m) => m.id === filled[i].user_id);
-      if (idx >= 0) { ptr[slot] = (idx + 1) % order.length; break; }
+      if (idx >= 0) { ptr[key] = (idx + 1) % order.length; break; }
     }
   }
   const inserts: Omit<DutyEntry, 'id'>[] = [];
   const seenDay = new Set<string>();
   const nowIso = new Date().toISOString();
   for (const ds of dates) {
-    const cell = dayMap[ds] || {};
-    for (const slot of ['night', 'duty'] as DutySlot[]) {
-      if (cell[slot]) continue;
-      const order = orders[slot];
-      const other: DutySlot = slot === 'night' ? 'duty' : 'night';
-      const otherUser = cell[other]?.user_id || null;
+    for (const c of cells) {
+      if (entryAt(dayMap, ds, c.shift, c.slot)) continue;
+      const key = cellKey(c);
+      const order = orders[key];
+      // 같은 날 이미 배정된 사람(다른 칸 포함, 미가입 제외) — 하루 한 사람 1근무
+      const taken = new Set(dayEntriesOf(dayMap, ds).map((e) => e.user_id).filter(Boolean) as string[]);
       for (let guard = 0; guard < order.length * 4; guard++) {
-        const cand = order[ptr[slot] % order.length];
-        ptr[slot] = (ptr[slot] + 1) % order.length;
+        const cand = order[ptr[key] % order.length];
+        ptr[key] = (ptr[key] + 1) % order.length;
         if (leaveOn(leaves, cand.id, ds)) { stats.skippedLeave++; continue; }
-        if (otherUser && cand.id === otherUser) { stats.skippedDup++; continue; }
+        if (taken.has(cand.id)) { stats.skippedDup++; continue; }
         const row: Omit<DutyEntry, 'id'> = {
           company_id: companyId, work_date: ds, user_id: cand.id, user_name: cand.name,
-          team: cand.team || '', shift: slot, note: null, created_at: nowIso, updated_at: nowIso,
+          team: cand.team || '', shift: c.shift, slot: c.slot, note: null, created_at: nowIso, updated_at: nowIso,
         };
         inserts.push(row);
-        cell[slot] = { ...row, id: `auto-${ds}-${slot}` };
-        dayMap[ds] = cell;
+        const cell = dayMap[ds] || (dayMap[ds] = { night: [], duty: [] });
+        cell[c.shift].push({ ...row, id: `auto-${ds}-${c.shift}-${c.slot}` });
+        cell[c.shift].sort((a, b) => entrySlot(a) - entrySlot(b));
+        taken.add(cand.id);
         stats.filled++;
-        stats[slot]++;
+        if (c.shift === 'night') stats.night++; else stats.duty++;
         if (!seenDay.has(ds)) { seenDay.add(ds); stats.days.push(ds); }
         break;
       }
@@ -503,13 +603,14 @@ export function faultVerdictAt(at: Date | string | number, settings: Pick<DutySe
   return faultRuleVerdict(ds, p.hh * 60 + p.mm, settings.work_start_time, settings.work_end_time);
 }
 
-export interface FaultRecipient { userId: string; name: string; team: string; shift: DutySlot; workDate: string }
+export interface FaultRecipient { userId: string; name: string; team: string; shift: DutySlot; workDate: string; slot: 1 | 2 }
 
 /**
  * 고장 자동 배정 수신자 (순수) — DB lf_resolve_fault_recipients 와 같은 규칙.
  *   · addonEnabled=false(애드온 OFF) 또는 fault_auto_assign=false → []
  *   · 평일 근무시간 안 → []
- *   · 그 외(평일 야간·주말·공휴일) → 그날 근무표의 당직·숙직자 (숙직 → 당직 순)
+ *   · 그 외(평일 야간·주말·공휴일) → 그날 근무표의 숙직·당직자 (숙직 → 당직, 각 칸은 1번 → 2번)
+ *   · 78단계: user_id 가 있는 실제 가입자만 — 미가입(이름만) 배정은 제외
  */
 export function resolveFaultRecipientsPure(o: {
   addonEnabled: boolean;
@@ -524,11 +625,10 @@ export function resolveFaultRecipientsPure(o: {
   const p = kstParts(o.at);
   const ds = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
   const map = buildDayMap(o.entries);
-  const cell = map[ds] || {};
   const recipients: FaultRecipient[] = [];
-  for (const slot of ['night', 'duty'] as DutySlot[]) {
-    const e = cell[slot];
-    if (e) recipients.push({ userId: e.user_id, name: e.user_name || '', team: e.team || '', shift: slot, workDate: ds });
+  for (const e of dayEntriesOf(map, ds)) {
+    if (!e.user_id) continue; // 미가입은 고장 알림을 받지 않는다 (DB 함수와 동일)
+    recipients.push({ userId: e.user_id, name: e.user_name || '', team: e.team || '', shift: e.shift as DutySlot, workDate: ds, slot: entrySlot(e) });
   }
   return { recipients, verdict };
 }
@@ -564,8 +664,12 @@ function escHtml(s: unknown): string {
 
 export interface DutyPrintRow { date: string; night: string; duty: string; note: string }
 
-/** 밴드 공지·인쇄용 A4 가로 표 HTML — 1일~말일 숙직·당직 이름 */
-export function buildDutyPrintHtml(o: { companyName: string; ym: string; rows: DutyPrintRow[]; printedAt: string }): string {
+/** 밴드 공지·인쇄용 A4 가로 표 HTML — 1일~말일 숙직·당직 이름 (78단계: 2명 모드는 숙직 1번·2번) */
+export function buildDutyPrintHtml(o: { companyName: string; ym: string; rows: DutyPrintRow[]; printedAt: string; slotsPerShift?: 1 | 2 }): string {
+  const sp: 1 | 2 = o.slotsPerShift === 2 ? 2 : 1;
+  const h1 = sp === 2 ? '숙직 1번' : '숙직';
+  const h2 = sp === 2 ? '숙직 2번' : '당직';
+  const titleTail = sp === 2 ? '숙직 1번·2번' : '숙직·당직';
   const half = Math.ceil(o.rows.length / 2);
   const left = o.rows.slice(0, half);
   const right = o.rows.slice(half);
@@ -574,7 +678,7 @@ export function buildDutyPrintHtml(o: { companyName: string; ym: string; rows: D
     return `<td class="ps-d">${escHtml(dLabel(r.date))}</td><td>${r.night ? escHtml(r.night) : '<span class="ps-no">미배정</span>'}</td><td>${r.duty ? escHtml(r.duty) : '<span class="ps-no">미배정</span>'}</td>`;
   };
   const body = left.map((r, i) => `<tr>${cell(r, i)}${cell(right[i], i)}</tr>`).join('');
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escHtml(o.companyName)} ${escHtml(ymLabel(o.ym))} 숙직·당직표</title><style>
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escHtml(o.companyName)} ${escHtml(ymLabel(o.ym))} ${titleTail}표</title><style>
   @page { size: A4 landscape; margin: 10mm 9mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -591,8 +695,8 @@ export function buildDutyPrintHtml(o: { companyName: string; ym: string; rows: D
   .ps-none { color: #475569; text-align: center; }
   .foot { margin-top: 8px; padding-top: 5px; border-top: 1px solid #CBD5E1; font-size: 8.5px; color: #526075; display: flex; justify-content: space-between; }
   </style></head><body>
-  <div class="head"><div><b>${escHtml(o.companyName)}</b> <span>${escHtml(ymLabel(o.ym))} 숙직·당직표</span></div><i>인쇄일 ${escHtml(o.printedAt)} · LiftField 근무표·숙직표 애드온</i></div>
-  <table><thead><tr><th>날짜</th><th>숙직</th><th>당직</th><th>날짜</th><th>숙직</th><th>당직</th></tr></thead><tbody>${body}</tbody></table>
+  <div class="head"><div><b>${escHtml(o.companyName)}</b> <span>${escHtml(ymLabel(o.ym))} ${titleTail}표</span></div><i>인쇄일 ${escHtml(o.printedAt)} · LiftField 근무표·숙직표 애드온</i></div>
+  <table><thead><tr><th>날짜</th><th>${h1}</th><th>${h2}</th><th>날짜</th><th>${h1}</th><th>${h2}</th></tr></thead><tbody>${body}</tbody></table>
   <div class="foot"><span>LiftField 근무표·숙직표 (애드온)</span><span>교대 요청: LiftField &gt; 근무표 &gt; 근무 바꾸기 요청</span></div>
   </body></html>`;
 }
