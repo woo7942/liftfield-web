@@ -5,8 +5,9 @@
 // 안전교육 · TBM 일지 + 서명 애드온 — 팀원용 (/tbm)
 //   · 회사 스위치 companies.feature_flags.addons.tbm === true 일 때만 동작 (기본 OFF)
 //     OFF 인 회사가 URL 로 직접 열면 안내 화면만 보여 주고 데이터 조회·쓰기를 하지 않는다
-//   · 기본 정보(날짜·팀·현장·작업 내용 한 줄 48자) → 안전 체크리스트 5항목 원탭 → 현장 사진 1~2장
-//     → 참석자 손글씨 서명 패드(마우스·터치 캔버스 · 지우기 · 참석자 추가/이름 입력) → 제출
+//   · 기본 정보(날짜·작업팀명 자유 입력+빠른 선택 칩·현장·작업 내용 한 줄 48자) → 안전 체크리스트 5항목 원탭 → 현장 사진 1~2장
+//     → 작업자 선택(회사 전체 직원 검색·다중 선택 · 상단 선택 요약 칩 X 제거 · 팀명과 독립)
+//     → 참석자 손글씨 서명 패드(마우스·터치 캔버스 · 지우기 · 이름 직접 추가) → 제출
 //   · 미입력/미체크/사진 없음/서명 누락이면 어디가 비었는지 토스트 + 섹션 붉은 펄스로 제출 차단(이름 명시)
 //   · 제출: 사진·서명 PNG 를 비공개 버킷 tbm-assets({회사}/{본인}/{uuid}.{png|jpg})에 올리고
 //           tbm_logs 1행 + tbm_signatures 참석자 수만큼 INSERT (RLS: 본인 · 애드온 ON 회사만)
@@ -20,7 +21,7 @@ import PageTitleLogo from '@/components/PageTitleLogo';
 import { useToast } from '@/components/ui/UiFeedbackProvider';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import {
-  TBM_ATTENDEE_MAX, TBM_BUCKET, TBM_CHECK_ITEMS, TBM_CONTENT_MAX, TBM_NAME_MAX, TBM_PHOTO_MAX,
+  TBM_ATTENDEE_MAX, TBM_BUCKET, TBM_CHECK_ITEMS, TBM_CONTENT_MAX, TBM_NAME_MAX, TBM_PHOTO_MAX, TBM_TEAM_MAX,
   TBM_SIGNED_URL_TTL, allChecked, checkedCount, dateShort, deriveStatus, emptyChecks, kstDateStr, kstHHmm,
   photoExt, photoPathsOf, signedCountOf, sortSignatures, statusOf, tbmAssetPath, tbmDbError, validatePhotoFile,
   ymLabel, ymOf,
@@ -32,7 +33,7 @@ import SignaturePad, { type SignaturePadHandle } from '@/components/tbm/Signatur
 interface Me { uid: string; name: string; team: string; role: string; companyId: string }
 interface Member { id: string; name: string; team: string; role: string }
 interface SiteOpt { id: string; name: string }
-interface Att { id: string; name: string; role: string; fixed: boolean; signed: boolean }
+interface Att { id: string; name: string; role: string; team: string; fixed: boolean; signed: boolean }
 interface PhotoItem { id: string; file: File; url: string }
 interface RecentRow {
   log: TbmLog;
@@ -57,7 +58,8 @@ export default function TbmPage() {
 
   // ─── 폼 상태 ───
   const [date, setDate] = useState(today);
-  const [team, setTeam] = useState('');
+  const [team, setTeam] = useState('');      // 작업팀명 — 자유 입력 (드롭다운 고정 선택 아님)
+  const [empQuery, setEmpQuery] = useState(''); // 작업자 검색어 (이름·소속 팀)
   const [siteId, setSiteId] = useState('');
   const [work, setWork] = useState('');
   const [checks, setChecks] = useState<TbmChecks>(emptyChecks);
@@ -90,22 +92,17 @@ export default function TbmPage() {
     } catch { /* noop */ }
   }, []);
 
-  /** 팀 인원 명단 → 참석자 초기값 (전원 미서명) */
-  const rosterAtts = useCallback((teamName: string, roster: Member[], my: Me): Att[] => {
-    const list = roster
-      .filter((m) => (m.team || '') === teamName)
-      .sort((a, b) => (a.id === my.uid ? -1 : b.id === my.uid ? 1 : a.name.localeCompare(b.name, 'ko')))
-      .slice(0, TBM_ATTENDEE_MAX);
-    if (list.length === 0 && my.team === teamName) {
-      return [{ id: `u-${my.uid}`, name: my.name || '작성자', role: my.role === 'admin' ? '관리자' : '팀원', fixed: true, signed: false }];
-    }
-    return list.map((m) => ({
-      id: `u-${m.id}`,
-      name: m.name || '이름 없음',
-      role: m.role === 'admin' ? '관리자' : '팀원',
+  /** 작성자(본인) 참석자 1명 — 초기 선택값 (미서명). 다른 작업자는 회사 전체 직원 목록에서 직접 고른다 */
+  const selfAtt = useCallback((my: Me, roster?: Member[]): Att => {
+    const m = roster?.find((x) => x.id === my.uid);
+    return {
+      id: `u-${my.uid}`,
+      name: m?.name || my.name || '작성자',
+      role: (m?.role || my.role) === 'admin' ? '관리자' : '팀원',
+      team: (m?.team ?? my.team) || '',
       fixed: true,
       signed: false,
-    }));
+    };
   }, []);
 
   const loadRecent = useCallback(async (info: Me) => {
@@ -201,7 +198,7 @@ export default function TbmPage() {
       setSites(sl);
       setTeam(defTeam);
       setSiteId(sl[0]?.id || '');
-      setAtts(rosterAtts(defTeam, mem, info));
+      setAtts([selfAtt(info, mem)]);
       setPhase('ready');
       await loadRecent(info);
     });
@@ -238,12 +235,42 @@ export default function TbmPage() {
     setChecks({ ppe: !all, loto: !all, fall: !all, zone: !all, share: !all });
   };
 
-  const onTeamChange = (next: string) => {
-    if (submitted || !me) return;
-    setTeam(next);
-    setAtts(rosterAtts(next, members, me));
-    padsRef.current.clear();
-    toast.info(`${next || '팀'} 선택 — 참석자 명단을 팀 인원으로 채웠어요 (${rosterAtts(next, members, me).length}명)`);
+  // ─── 작업팀명(자유 입력 · 빠른 선택 칩) / 작업자(회사 전체 직원 다중 선택) ───
+  const teamQuick = useMemo(() => {
+    const out: string[] = ['공사팀'];
+    for (const t of teamNames) if (t && !out.includes(t)) out.push(t);
+    return out;
+  }, [teamNames]);
+
+  /** 빠른 선택 칩 — 작업팀명 입력 칸만 채운다. 작업자 선택은 건드리지 않는다(독립) */
+  const pickTeamName = (name: string) => {
+    if (submitted) return;
+    setTeam(name.slice(0, TBM_TEAM_MAX));
+    toast.info(`작업팀명을 ‘${name}’(으)로 채웠어요 — 직접 고쳐 써도 돼요`);
+  };
+
+  // 회사 전체 직원 — 내 팀 먼저 → 팀 순서 → 이름 가나다
+  const empList = useMemo(() => {
+    const teamIdx = (t: string) => { const i = teamNames.indexOf(t); return i < 0 ? 999 : i; };
+    const all = [...members].sort((a, b) => teamIdx(a.team) - teamIdx(b.team) || (a.name || '').localeCompare(b.name || '', 'ko'));
+    const q = empQuery.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((m) => (m.name || '').toLowerCase().includes(q) || (m.team || '').toLowerCase().includes(q));
+  }, [members, teamNames, empQuery]);
+
+  // 선택된 직원(접두 u-) = atts 중 fixed — 칩 · 직원 목록 · 서명 패드가 모두 같은 atts 하나를 본다
+  const chosenIds = useMemo(() => new Set(atts.filter((a) => a.fixed).map((a) => a.id)), [atts]);
+
+  const toggleEmployee = (m: Member) => {
+    if (submitted) return;
+    const aid = `u-${m.id}`;
+    if (atts.some((a) => a.id === aid)) { removeAttendee(aid); return; }
+    if (atts.length >= TBM_ATTENDEE_MAX) { toast.info(`참석자는 최대 ${TBM_ATTENDEE_MAX}명까지 선택할 수 있어요.`); return; }
+    setAtts((prev) => [...prev, {
+      id: aid, name: m.name || '이름 없음', role: m.role === 'admin' ? '관리자' : '팀원',
+      team: m.team || '', fixed: true, signed: false,
+    }]);
+    toast.success(`${m.name || '직원'} 님을 작업자로 추가했어요 — 아래 서명 패드에 서명받으세요`);
   };
 
   const openPicker = () => { if (!submitted) fileRef.current?.click(); };
@@ -279,7 +306,7 @@ export default function TbmPage() {
     if (submitted) return;
     if (atts.length >= TBM_ATTENDEE_MAX) { toast.info(`참석자는 최대 ${TBM_ATTENDEE_MAX}명까지 추가할 수 있어요.`); return; }
     const id = `a-${++attSeq.current}-${Date.now().toString(36)}`;
-    setAtts((prev) => [...prev, { id, name: '', role: '팀원 · 추가', fixed: false, signed: false }]);
+    setAtts((prev) => [...prev, { id, name: '', role: '팀원 · 추가', team: '', fixed: false, signed: false }]);
     toast.info('참석자 칸을 추가했어요 — 이름을 입력하고 서명을 받으세요');
     window.setTimeout(() => {
       try {
@@ -293,13 +320,15 @@ export default function TbmPage() {
     setAtts((prev) => prev.map((a) => (a.id === id ? { ...a, name: name.slice(0, TBM_NAME_MAX) } : a)));
   };
 
+  /** 참석자 빼기 — 직원 선택 해제(목록 토글·요약 칩 X)와 직접 추가한 참석자 삭제 모두 여기로 모인다 */
   const removeAttendee = (id: string) => {
     if (submitted) return;
     const tgt = atts.find((a) => a.id === id);
-    if (!tgt || tgt.fixed) return;
+    if (!tgt) return;
     padsRef.current.delete(id);
     setAtts((prev) => prev.filter((a) => a.id !== id));
-    toast.info(`참석자 ‘${tgt.name || '이름 없음'}’을(를) 뺐어요`);
+    if (tgt.fixed) toast.info(`‘${tgt.name || '작업자'}’ 님을 작업자에서 뺐어요 — 서명 패드도 함께 정리했어요`);
+    else toast.info(`참석자 ‘${tgt.name || '이름 없음'}’을(를) 뺐어요`);
   };
 
   const clearSignature = (att: Att) => {
@@ -320,10 +349,10 @@ export default function TbmPage() {
     setDate(today);
     setSubmitted(null);
     setBusy(false);
+    setEmpQuery('');
     if (me) {
-      const defTeam = team || (me.team || teamNames[0] || '');
-      setTeam(defTeam);
-      setAtts(rosterAtts(defTeam, members, me));
+      setTeam(team || me.team || '');
+      setAtts([selfAtt(me, members)]);
       padsRef.current.clear();
       loadRecent(me);
     }
@@ -349,7 +378,7 @@ export default function TbmPage() {
       return;
     }
     if (atts.length === 0) {
-      toast.error('참석자를 1명 이상 추가해 주세요');
+      toast.error('작업자(참석자)를 1명 이상 선택해 주세요 — 회사 전체 직원에서 작업자를 눌러 추가하세요');
       flash('secSig');
       return;
     }
@@ -402,7 +431,7 @@ export default function TbmPage() {
         company_id: me.companyId,
         writer_id: me.uid,
         writer_name: me.name,
-        team: team || '',
+        team: team.trim().slice(0, TBM_TEAM_MAX),
         site_id: siteId || null,
         site_name: siteName,
         work_date: date,
@@ -517,7 +546,7 @@ export default function TbmPage() {
             <span className="avatar av-sm" aria-hidden="true">{me.name.slice(0, 1) || '팀'}</span>
             <span className="user-txt">
               <b>{me.name || '팀원'}</b>
-              <i>{[team || me.team, roleLabel(me.role)].filter(Boolean).join(' · ')}</i>
+              <i>{[me.team, roleLabel(me.role)].filter(Boolean).join(' · ')}</i>
             </span>
           </div>
         </div>
@@ -545,7 +574,7 @@ export default function TbmPage() {
             <section className={`card sec${flashId === 'secInfo' ? ' is-error' : ''}`} id="secInfo" aria-labelledby="secInfoT">
               <div className="sec-head">
                 <div className="sec-title" id="secInfoT"><span className="n">1</span>기본 정보</div>
-                <span className="sec-hint">날짜 · 팀 · 현장은 오늘 작업 기준으로 자동 선택돼요</span>
+                <span className="sec-hint">날짜·현장은 자동 선택 · 작업팀명은 직접 입력 · 작업자는 회사 전체 직원에서 선택</span>
               </div>
               <div className="fld-row">
                 <div className="fld">
@@ -557,18 +586,13 @@ export default function TbmPage() {
                   />
                 </div>
                 <div className="fld">
-                  <label htmlFor="wrTeam">팀</label>
-                  <div className="sel-wrap">
-                    <select
-                      className="sel" id="wrTeam" value={team} disabled={locked}
-                      data-testid="tbm-team"
-                      onChange={(e) => onTeamChange(e.target.value)}
-                    >
-                      {teamNames.length === 0 && <option value="">팀 없음</option>}
-                      {teamNames.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                    <TbmIcon name="chevD" size={14} />
-                  </div>
+                  <label htmlFor="wrTeam">작업팀명 <span className="opt">(직접 입력)</span></label>
+                  <input
+                    className="team-in" id="wrTeam" type="text" maxLength={TBM_TEAM_MAX}
+                    placeholder="예: 공사팀" autoComplete="off"
+                    value={team} disabled={locked} data-testid="tbm-team"
+                    onChange={(e) => setTeam(e.target.value.slice(0, TBM_TEAM_MAX))}
+                  />
                 </div>
                 <div className="fld">
                   <label htmlFor="wrSite">현장</label>
@@ -583,6 +607,24 @@ export default function TbmPage() {
                     </select>
                     <TbmIcon name="chevD" size={14} />
                   </div>
+                </div>
+              </div>
+              <div className="team-quick" data-testid="tbm-team-quick">
+                <span className="tq-lbl">빠른 선택</span>
+                <div className="chips" role="group" aria-label="작업팀명 빠른 선택">
+                  {teamQuick.map((t) => {
+                    const on = team.trim() === t;
+                    return (
+                      <button
+                        key={t} type="button" className="chip" aria-pressed={on}
+                        data-testid={`tbm-team-chip-${t}`} disabled={locked}
+                        onClick={() => pickTeamName(t)}
+                      >
+                        {on && <TbmIcon name="check" size={12} />}
+                        {t}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
               <div className="work-row">
@@ -675,46 +717,123 @@ export default function TbmPage() {
               </div>
             </section>
 
-            {/* 4. 참석자 서명 */}
+            {/* 4. 작업자 선택 · 참석자 서명 */}
             <section className={`card sec${flashId === 'secSig' ? ' is-error' : ''}`} id="secSig" aria-labelledby="secSigT">
               <div className="sec-head">
-                <div className="sec-title" id="secSigT"><span className="n">4</span>참석자 손글씨 서명</div>
+                <div className="sec-title" id="secSigT"><span className="n">4</span>작업자 선택 · 참석자 손글씨 서명</div>
                 <span className={`sec-count${allSigned ? ' ok' : ''}`} data-testid="tbm-sig-count">{signedN} / {attTotal} 서명</span>
               </div>
+
+              {/* 4-1. 선택 요약 칩 — X 로 바로 빼면 아래 서명 패드도 함께 정리된다 */}
+              <div className="sel-sum" data-testid="tbm-sel-summary">
+                <div className="sel-top">
+                  <span className="sel-lbl"><TbmIcon name="users" size={14} />선택된 작업자 <b data-testid="tbm-sel-count">{chosenIds.size}명</b></span>
+                  <span className="pick-hint">이름·팀 검색으로 찾고, 누르면 추가 · 다시 누르면 해제</span>
+                </div>
+                <div className="sel-chips" role="list" aria-label="선택된 작업자">
+                  {chosenIds.size === 0 && (
+                    <span className="sel-empty" data-testid="tbm-sel-empty">선택된 작업자가 없어요 — 아래 회사 전체 직원에서 작업자를 눌러 추가하세요</span>
+                  )}
+                  {atts.filter((a) => a.fixed).map((a) => (
+                    <span className="sel-chip" role="listitem" key={a.id} data-testid={`tbm-sel-chip-${a.id}`}>
+                      <span className="sel-av" aria-hidden="true">{a.name.slice(0, 1)}</span>
+                      <span className="sel-nm">{a.name}</span>
+                      {a.team && <span className="sel-tm">{a.team}</span>}
+                      <button
+                        type="button" className="sel-x" aria-label={`${a.name} 선택 해제`}
+                        data-testid={`tbm-sel-x-${a.id}`} disabled={locked} onClick={() => removeAttendee(a.id)}
+                      >
+                        <TbmIcon name="close" size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* 4-2. 회사 전체 직원 — 이름·소속 팀 배지 · 다중 선택 */}
+              <div className="pick" data-testid="tbm-emp-picker">
+                <div className="pick-head">
+                  <span className="pick-title"><TbmIcon name="users" size={15} />회사 전체 직원 <i>총 {members.length}명</i></span>
+                </div>
+                <div className="emp-search-wrap">
+                  <TbmIcon name="search" size={15} />
+                  <input
+                    id="wrEmpSearch" className="emp-search" type="text" inputMode="search" autoComplete="off"
+                    placeholder="직원 이름 · 소속 팀으로 검색 (예: 황인호, 파주)"
+                    value={empQuery} disabled={locked} data-testid="tbm-emp-search"
+                    onChange={(e) => setEmpQuery(e.target.value)}
+                  />
+                  {empQuery !== '' && !locked && (
+                    <button
+                      type="button" className="emp-search-x" aria-label="검색어 지우기"
+                      data-testid="tbm-emp-search-clear" onClick={() => setEmpQuery('')}
+                    >
+                      <TbmIcon name="close" size={13} />
+                    </button>
+                  )}
+                </div>
+                <div className="emp-list" role="group" aria-label="회사 전체 직원 목록" data-testid="tbm-emp-list">
+                  {empList.length === 0 && (
+                    <div className="emp-empty" data-testid="tbm-emp-empty">‘{empQuery.trim()}’ 검색 결과가 없어요 — 다른 이름이나 팀으로 찾아보세요</div>
+                  )}
+                  {empList.map((m) => {
+                    const aid = `u-${m.id}`;
+                    const on = chosenIds.has(aid);
+                    return (
+                      <button
+                        key={m.id} type="button" className={`emp${on ? ' on' : ''}`} aria-pressed={on}
+                        data-emp={m.id} data-testid={`tbm-emp-${m.id}`} disabled={locked}
+                        onClick={() => toggleEmployee(m)}
+                      >
+                        <span className="emp-av avatar av-sm" aria-hidden="true">{(m.name || '?').slice(0, 1)}</span>
+                        <span className="emp-nm">{m.name || '이름 없음'}</span>
+                        <span className="emp-tm">{m.team || '팀 없음'}</span>
+                        {m.role === 'admin' && <span className="emp-role">관리자</span>}
+                        <span className="emp-ck" aria-hidden="true"><TbmIcon name={on ? 'check' : 'plus'} size={14} /></span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4-3. 참석자별 손글씨 서명 패드 */}
               <div className="att-list" ref={attListRef} data-testid="tbm-att-list">
-                {atts.map((a, idx) => (
+                {atts.length === 0 && (
+                  <div className="att-empty" data-testid="tbm-att-empty">서명 패드가 아직 없어요 — 위에서 작업자를 1명 이상 선택하세요</div>
+                )}
+                {atts.map((a) => (
                   <div className={`att${a.signed ? ' is-signed' : ''}`} data-att={a.id} key={a.id} data-testid={`tbm-att-${a.id}`}>
                     <div className="att-head">
                       <span className="avatar av-sm" aria-hidden="true">{(a.name || '?').slice(0, 1)}</span>
-                      {a.fixed ? (
-                        <span className="att-name">{a.name}</span>
-                      ) : (
-                        <input
-                          className="att-name-in" type="text" maxLength={TBM_NAME_MAX} placeholder="이름 입력"
-                          value={a.name} aria-label="참석자 이름" data-testid={`tbm-att-name-${a.id}`}
-                          disabled={locked}
-                          onChange={(e) => renameAttendee(a.id, e.target.value)}
-                        />
-                      )}
-                      <span className="att-role">{a.fixed ? `${a.role}${idx === 0 ? ' · 작성자' : ''}` : '팀원 · 추가'}</span>
+                      <span className="att-who">
+                        {a.fixed ? (
+                          <span className="att-name">{a.name}</span>
+                        ) : (
+                          <input
+                            className="att-name-in" type="text" maxLength={TBM_NAME_MAX} placeholder="이름 입력"
+                            value={a.name} aria-label="참석자 이름" data-testid={`tbm-att-name-${a.id}`}
+                            disabled={locked}
+                            onChange={(e) => renameAttendee(a.id, e.target.value)}
+                          />
+                        )}
+                        <span className="att-role">{a.fixed ? `${a.team ? `${a.team} · ` : ''}${a.id === `u-${me.uid}` ? '작성자' : a.role}` : '팀원 · 추가'}</span>
+                      </span>
                       <span className="att-sig">
                         <span className={`sig-badge ${a.signed ? 's-on' : 's-off'}`} data-testid={`tbm-att-badge-${a.id}`}>
                           <TbmIcon name={a.signed ? 'check' : 'pen'} size={13} />{a.signed ? '서명 완료' : '서명 필요'}
                         </span>
                       </span>
-                      {!a.fixed && (
-                        <button
-                          type="button" className="att-rm" aria-label={`${a.name || '참석자'} 삭제`}
-                          data-testid={`tbm-att-rm-${a.id}`} disabled={locked} onClick={() => removeAttendee(a.id)}
-                        >
-                          <TbmIcon name="close" size={14} />
-                        </button>
-                      )}
+                      <button
+                        type="button" className="att-rm" aria-label={`${a.name || '참석자'} 삭제`}
+                        data-testid={`tbm-att-rm-${a.id}`} disabled={locked} onClick={() => removeAttendee(a.id)}
+                      >
+                        <TbmIcon name="close" size={14} />
+                      </button>
                     </div>
                     <div className="sig-pad">
                       <SignaturePad
                         key={a.id}
-                        ref={(h) => { padsRef.current.set(a.id, h); }}
+                        ref={(h) => { if (h) padsRef.current.set(a.id, h); else padsRef.current.delete(a.id); }}
                         attId={a.id}
                         label={a.name || '참석자'}
                         disabled={locked}
@@ -737,7 +856,7 @@ export default function TbmPage() {
               </div>
               <div style={{ marginTop: 10 }}>
                 <button type="button" className="att-add" data-testid="tbm-att-add" disabled={locked} onClick={addAttendee}>
-                  <TbmIcon name="plus" size={15} />참석자 추가
+                  <TbmIcon name="plus" size={15} />참석자 직접 추가 (이름 입력)
                 </button>
               </div>
             </section>

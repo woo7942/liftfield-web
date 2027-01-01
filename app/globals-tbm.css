@@ -1031,3 +1031,138 @@
   .lf-tbm .adm-body { padding-bottom: 118px; }
   .lf-tbm .wr-wrap { padding-bottom: 120px; }
 }
+
+/* ============================================================
+   작업팀명 직접입력 + 회사 전체 직원 선택 (2027-01-01) — 전부 .lf-tbm 스코프
+   · 팀 드롭다운 → 자유 입력(.team-in) + 빠른 선택 칩(.team-quick .chip)
+   · 작업자 선택: 선택 요약 칩(.sel-*) · 검색(.emp-search) · 전사 직원 목록(.emp)
+   ============================================================ */
+.lf-tbm .team-in {
+  width: 100%; height: 44px; border-radius: 11px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); padding: 0 12px; font-size: 13.5px; font-weight: 800;
+}
+.lf-tbm .team-in::placeholder { color: var(--faint); font-weight: 600; }
+.lf-tbm .team-in:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.lf-tbm .team-in:disabled { opacity: .72; }
+
+.lf-tbm .team-quick { margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.lf-tbm .team-quick .tq-lbl { flex: none; font-size: 12px; font-weight: 800; color: var(--muted); padding-top: 7px; }
+.lf-tbm .team-quick .chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.lf-tbm .team-quick .chip:disabled { opacity: .5; cursor: not-allowed; }
+.lf-tbm .team-quick .chip .ic { font-size: 12px; }
+
+/* 4-1. 선택 요약 칩 */
+.lf-tbm .sel-sum {
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface2);
+  padding: 10px 12px 11px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
+}
+.lf-tbm .sel-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.lf-tbm .sel-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: var(--soft); }
+.lf-tbm .sel-lbl .ic { font-size: 14px; color: var(--accent-ink); }
+.lf-tbm .sel-lbl b { color: var(--accent-ink); font-weight: 800; }
+.lf-tbm .sel-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.lf-tbm .sel-empty {
+  width: 100%; padding: 9px 11px; border-radius: 10px; border: 1.5px dashed var(--border-strong);
+  font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.45;
+}
+.lf-tbm .sel-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0;
+  height: 34px; padding: 0 4px 0 4px; border-radius: 999px;
+  border: 1px solid var(--accent-line); background: var(--accent-soft);
+}
+.lf-tbm .sel-av {
+  width: 26px; height: 26px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-solid); color: #FFFFFF; font-size: 11.5px; font-weight: 800;
+}
+.lf-tbm .sel-nm { font-size: 12.5px; font-weight: 800; color: var(--accent-ink); white-space: nowrap; }
+.lf-tbm .sel-tm {
+  font-size: 10.5px; font-weight: 800; color: var(--soft); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 110px;
+}
+.lf-tbm .sel-x {
+  width: 26px; height: 26px; border-radius: 50%; flex: none; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; background: transparent; color: var(--accent-ink); font-size: 12px;
+}
+.lf-tbm .sel-x:hover { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger); }
+.lf-tbm .sel-x:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 4-2. 회사 전체 직원 — 검색 + 다중 선택 */
+.lf-tbm .pick {
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface2);
+  padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;
+}
+.lf-tbm .pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.lf-tbm .pick-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: var(--text); }
+.lf-tbm .pick-title .ic { font-size: 15px; color: var(--accent-ink); }
+.lf-tbm .pick-title i { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.lf-tbm .pick-hint { font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.4; }
+
+.lf-tbm .emp-search-wrap { position: relative; display: flex; align-items: center; }
+.lf-tbm .emp-search-wrap > .ic {
+  position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+  font-size: 15px; color: var(--muted); pointer-events: none;
+}
+.lf-tbm .emp-search {
+  width: 100%; height: 42px; border-radius: 11px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); padding: 0 40px 0 34px; font-size: 13px; font-weight: 700;
+}
+.lf-tbm .emp-search::placeholder { color: var(--faint); font-weight: 600; }
+.lf-tbm .emp-search:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.lf-tbm .emp-search:disabled { opacity: .72; }
+.lf-tbm .emp-search-x {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--soft); display: inline-flex; align-items: center; justify-content: center; padding: 0; font-size: 13px;
+}
+.lf-tbm .emp-search-x:hover { border-color: var(--danger-line); color: var(--danger); background: var(--danger-bg); }
+
+.lf-tbm .emp-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 6px;
+  max-height: 300px; overflow-y: auto; padding: 3px; -webkit-overflow-scrolling: touch;
+}
+.lf-tbm .emp-empty {
+  grid-column: 1 / -1; padding: 12px; border-radius: 10px; border: 1.5px dashed var(--border-strong);
+  font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.45; overflow-wrap: anywhere;
+}
+.lf-tbm .emp {
+  display: flex; align-items: center; gap: 7px; min-width: 0; width: 100%;
+  min-height: 44px; padding: 6px 8px; border-radius: 11px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left;
+}
+.lf-tbm .emp:hover { border-color: var(--border-strong); }
+.lf-tbm .emp.on { border-color: var(--accent); background: var(--accent-soft); }
+.lf-tbm .emp:disabled { opacity: .6; cursor: not-allowed; }
+.lf-tbm .emp-av { flex: none; }
+.lf-tbm .emp-nm { font-size: 13px; font-weight: 800; color: var(--text); white-space: nowrap; flex: none; }
+.lf-tbm .emp.on .emp-nm { color: var(--accent-ink); }
+.lf-tbm .emp-tm {
+  font-size: 10.5px; font-weight: 800; color: var(--soft); background: var(--surface3);
+  border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 96px; flex: 0 1 auto; min-width: 0;
+}
+.lf-tbm .emp.on .emp-tm { background: var(--surface); border-color: var(--accent-line); }
+.lf-tbm .emp-role { font-size: 10.5px; font-weight: 800; color: var(--purple); white-space: nowrap; flex: none; }
+.lf-tbm .emp-ck {
+  margin-left: auto; flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-strong); background: var(--surface2); color: var(--soft); font-size: 14px;
+}
+.lf-tbm .emp.on .emp-ck { background: var(--accent-solid); border-color: var(--accent-solid); color: #FFFFFF; }
+
+.lf-tbm .att-empty {
+  padding: 14px; border-radius: 12px; border: 1.5px dashed var(--border-strong); background: var(--surface2);
+  color: var(--muted); font-size: 12.5px; font-weight: 700; text-align: center; line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .lf-tbm .team-quick { flex-direction: column; gap: 4px; }
+  .lf-tbm .team-quick .tq-lbl { padding-top: 0; }
+  .lf-tbm .emp-list { grid-template-columns: 1fr; max-height: 46vh; }
+  .lf-tbm .sel-tm { max-width: 96px; }
+}
+
+/* 참석자 카드 머리 — 이름·소속/역할 묶음(att-who)이 남는 폭을 차지하고 안에서 줄바꿈 → 서명 배지·삭제 X 는 오른쪽 정렬 유지 */
+.lf-tbm .att-who { display: flex; align-items: center; gap: 4px 7px; flex-wrap: wrap; flex: 1 1 120px; min-width: 0; }
+.lf-tbm .att-who .att-role { white-space: nowrap; }

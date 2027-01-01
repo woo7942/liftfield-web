@@ -3,7 +3,7 @@
 // 안전교육 · TBM 일지 + 서명 애드온 — 공용 순수 헬퍼 (DB·네트워크 없음)
 //   · 기본 OFF 애드온(companies.feature_flags.addons.tbm) — 이 파일은 아무 것도 자동 실행하지 않는다
 //   · 안전 체크리스트 5항목(ppe/loto/fall/zone/share) · 현장 사진 1~2장 · 참석자 손글씨 서명
-//   · 작업 내용 한 줄 48자 · 참석자 이름 10자
+//   · 작업 내용 한 줄 48자 · 작업팀명 자유 입력 30자 · 참석자 이름 10자
 //   · 상태 3종: done(서명완료) / unsig(미서명) / nophoto(사진누락) — 서명·사진에서 계산된다
 //   · 날짜 유틸은 출퇴근 애드온의 공용 헬퍼(lib/attendance.ts)를 그대로 재사용한다
 // ─────────────────────────────────────────────────────────────
@@ -12,6 +12,8 @@ import { kstDateStr, pad2, ymAdd, ymLabel, ymOf } from './attendance';
 export { kstDateStr, pad2, ymAdd, ymLabel, ymOf };
 
 export const TBM_CONTENT_MAX = 48;
+/** 작업팀명 자유 입력 최대 글자 수 (DB tbm_logs_team_len ≤ 40 안쪽) */
+export const TBM_TEAM_MAX = 30;
 export const TBM_PHOTO_MAX = 2;
 export const TBM_NAME_MAX = 10;
 export const TBM_ATTENDEE_MAX = 20;

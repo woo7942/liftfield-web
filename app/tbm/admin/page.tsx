@@ -35,6 +35,10 @@ interface Member { id: string; name: string; team: string; role: string }
 
 const PAGE = 10;
 const TEAM_NONE = '팀 없음';
+/** 일지의 작업팀명 → 필터·KPI 키 — 자유 입력(예: '공사팀')도 빈 문자열만 '팀 없음'으로 묶는다 */
+function teamKey(l: Pick<TbmLog, 'team'>): string {
+  return String(l.team || '').trim() || TEAM_NONE;
+}
 const STATUS_TABS: { key: '전체' | TbmStatus; label: string }[] = [
   { key: '전체', label: '전체' },
   { key: 'done', label: '서명완료' },
@@ -242,19 +246,30 @@ export default function TbmAdminPage() {
   const teamCounts = useMemo(() => {
     const c: Record<string, number> = { 전체: monthLogs.length };
     for (const l of monthLogs) {
-      const t = l.team || TEAM_NONE;
+      const t = teamKey(l);
       c[t] = (c[t] || 0) + 1;
     }
     return c;
   }, [monthLogs]);
 
-  const teamOptions = useMemo(() => {
-    const hasNone = monthLogs.some((l) => !(l.team || ''));
-    return ['전체', ...teamNames, ...(hasNone && !teamNames.includes(TEAM_NONE) ? [TEAM_NONE] : [])];
+  // 직접 입력한 작업팀명(예: '공사팀')도 이번 달 일지에 있으면 팀 필터·KPI 에 그대로 등장한다
+  const customTeams = useMemo(() => {
+    const out: string[] = [];
+    for (const l of monthLogs) {
+      const t = teamKey(l);
+      if (t !== TEAM_NONE && !teamNames.includes(t) && !out.includes(t)) out.push(t);
+    }
+    return out;
   }, [monthLogs, teamNames]);
+  const allTeams = useMemo(() => [...teamNames, ...customTeams], [teamNames, customTeams]);
+
+  const teamOptions = useMemo(() => {
+    const hasNone = monthLogs.some((l) => teamKey(l) === TEAM_NONE);
+    return ['전체', ...allTeams, ...(hasNone && !allTeams.includes(TEAM_NONE) ? [TEAM_NONE] : [])];
+  }, [monthLogs, allTeams]);
 
   const base = useMemo(
-    () => monthLogs.filter((l) => team === '전체' || (l.team || TEAM_NONE) === team),
+    () => monthLogs.filter((l) => team === '전체' || teamKey(l) === team),
     [monthLogs, team],
   );
   const counts = useMemo(() => {
@@ -274,10 +289,10 @@ export default function TbmAdminPage() {
     const zeros = { done: 0, unsig: 0, nophoto: 0 } as Record<TbmStatus, number>;
     const by: Record<TbmStatus, number> = { ...zeros };
     for (const l of base) by[statusFor(l)] += 1;
-    const expected = elapsed.length * (team === '전체' ? Math.max(teamNames.length, 1) : 1);
+    const expected = elapsed.length * (team === '전체' ? Math.max(allTeams.length, 1) : 1);
     const signRate = written ? Math.round((by.done / written) * 1000) / 10 : 0;
-    const wroteOnBase = new Set(monthLogs.filter((l) => l.work_date === baseDate).map((l) => l.team || TEAM_NONE));
-    const scope = team === '전체' ? teamNames : [team];
+    const wroteOnBase = new Set(monthLogs.filter((l) => l.work_date === baseDate).map((l) => teamKey(l)));
+    const scope = team === '전체' ? allTeams : [team];
     const missingTeams = scope.filter((t) => !wroteOnBase.has(t));
     return {
       written, expected, pct: expected ? Math.round((written / expected) * 100) : 0,
@@ -285,7 +300,7 @@ export default function TbmAdminPage() {
       signRate, warn: by.unsig + by.nophoto,
       missingCount: missingTeams.length, missingTeams, missingDate: baseDate,
     };
-  }, [base, elapsed.length, team, teamNames, monthLogs, baseDate, statusFor]);
+  }, [base, elapsed.length, team, allTeams, monthLogs, baseDate, statusFor]);
 
   const filterLabel = useMemo(() => {
     const parts: string[] = [];
@@ -410,7 +425,7 @@ export default function TbmAdminPage() {
     {
       k: 'k3', ic: 'users' as const, lbl: '미작성 팀', val: String(kpi.missingCount), unit: '팀',
       sub: kpi.missingTeams.length ? `${kpi.missingTeams.join(', ')} · ${dateShort(kpi.missingDate)} 미작성` : `${dateShort(kpi.missingDate)} 모두 작성 완료`,
-      bar: team === '전체' ? (teamNames.length ? (kpi.missingCount / teamNames.length) * 100 : 0) : (kpi.missingCount ? 100 : 0),
+      bar: team === '전체' ? (allTeams.length ? (kpi.missingCount / allTeams.length) * 100 : 0) : (kpi.missingCount ? 100 : 0),
     },
     {
       k: 'k4', ic: 'alert' as const, lbl: '점검 경고', val: String(kpi.warn), unit: '건',

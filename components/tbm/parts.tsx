@@ -18,6 +18,7 @@ const PATHS: Record<string, React.ReactNode> = {
   chevL: <path d="M12.5 4.5 7 10l5.5 5.5" />,
   chevD: <path d="M4.5 7.5 10 13l5.5-5.5" />,
   plus: <path d="M10 4.5v11M4.5 10h11" />,
+  search: <><circle cx="8.8" cy="8.8" r="5.3" /><path d="M12.8 12.8 16.8 16.8" /></>,
   alert: <path d="M10 3.5 17 16H3zM10 8v3.6M10 13.6v.4" />,
   info: <><circle cx="10" cy="10" r="6.6" /><path d="M10 9v4.2M10 6.6v.3" /></>,
   shield: <><path d="M10 3 16 5v4.5c0 3.6-2.4 6.3-6 7.5-3.6-1.2-6-3.9-6-7.5V5z" /><path d="M7 10l2 2 4-4" /></>,
