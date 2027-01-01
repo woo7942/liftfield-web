@@ -28,6 +28,7 @@ const AIcon = {
   search: svg(<><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></>),
   userPlus: svg(<><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c.8-3.5 3.4-5.5 6.5-5.5 1.6 0 3 .5 4.1 1.4" /><path d="M19 14v6M16 17h6" /></>),
   clock: svg(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.2V12l3.2 2" /></>),
+  receipt: svg(<><path d="M6 3.5h12v17l-2.4-1.6-2.4 1.6-2.4-1.6L8.4 20.5 6 18.9z" /><path d="M9 8.2h6M9 11.8h6M9 15.2h3.6" /></>),
 };
 
 const DocsIcon = (s: number) => (
@@ -77,6 +78,16 @@ const ADMIN_PATH_OVERRIDE: Record<string, string> = {
 const ATTENDANCE_ADDON_TABS: { member: Tab; admin: Tab } = {
   member: { key: "attendance", path: "/attendance", icon: AIcon.clock, label: "출퇴근" },
   admin: { key: "attendance", path: "/attendance/admin", icon: AIcon.clock, label: "출퇴근 관리" },
+};
+
+// ─────────────────────────────────────────────
+// 전용 메뉴 애드온 · 현장 경비·영수증 (companies.feature_flags.addons.expense === true 일 때만 노출)
+//   · 기본값 없음 / false(OFF) → 기존 회사는 메뉴 변화 0
+//   · 팀원: /expense (내 경비 청구) · 관리자: /expense/admin (경비 승인·정산)
+// ─────────────────────────────────────────────
+const EXPENSE_ADDON_TABS: { member: Tab; admin: Tab } = {
+  member: { key: "expense", path: "/expense", icon: AIcon.receipt, label: "경비청구" },
+  admin: { key: "expense", path: "/expense/admin", icon: AIcon.receipt, label: "경비·영수증" },
 };
 
 // ─────────────────────────────────────────────
@@ -296,6 +307,11 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
   const byKey = Object.fromEntries(
     filterTabsByFlags([...TABS, ...ADMIN_ONLY], flags).map((t) => [t.key, { ...t, path: ADMIN_PATH_OVERRIDE[t.key] || t.path }])
   );
+  // 전용 메뉴 애드온(관리자 사이드바) — 스위치가 ON 인 것만, 경비·영수증 → 출퇴근 순. OFF 면 빈 배열(기존과 동일)
+  const addonSideItems: Tab[] = [
+    ...(flags?.addons?.expense === true ? [EXPENSE_ADDON_TABS.admin] : []),
+    ...(flags?.addons?.attendance === true ? [ATTENDANCE_ADDON_TABS.admin] : []),
+  ];
 
   return (
     <aside className={`lf-as${mini ? " is-mini" : ""}`} style={{ width }}>
@@ -348,26 +364,28 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
             })}
           </div>
         ))}
-        {/* 전용 메뉴 애드온 — 회사 스위치(addons.attendance)가 ON 일 때만 */}
-        {flags?.addons?.attendance === true && (() => {
-          const t = ATTENDANCE_ADDON_TABS.admin;
-          const on = active === t.key;
-          return (
-            <div className="lf-as-grp is-addon">
-              {!mini && <div className="lf-as-gtitle is-addon">애드온</div>}
-              <div
-                title={t.label}
-                onClick={() => goTab(t.path)}
-                className={`lf-as-item${on ? " on" : ""}${mini ? " is-mini" : ""}`}
-                data-key="attendance"
-              >
-                {t.icon(19)}
-                {!mini && <span className="lf-as-lab">{t.label}</span>}
-                {!mini && <span className="lf-as-addon-tag">ADD-ON</span>}
-              </div>
-            </div>
-          );
-        })()}
+        {/* 전용 메뉴 애드온 — 회사 스위치(addons.expense · addons.attendance)가 ON 일 때만 (각각 독립) */}
+        {addonSideItems.length > 0 && (
+          <div className="lf-as-grp is-addon">
+            {!mini && <div className="lf-as-gtitle is-addon">애드온</div>}
+            {addonSideItems.map((t) => {
+              const on = active === t.key;
+              return (
+                <div
+                  key={t.key}
+                  title={t.label}
+                  onClick={() => goTab(t.path)}
+                  className={`lf-as-item${on ? " on" : ""}${mini ? " is-mini" : ""}`}
+                  data-key={t.key}
+                >
+                  {t.icon(19)}
+                  {!mini && <span className="lf-as-lab">{t.label}</span>}
+                  {!mini && <span className="lf-as-addon-tag">ADD-ON</span>}
+                </div>
+              );
+            })}
+          </div>
+        )}
         {/* 개발자(슈퍼어드민) 전용 */}
         {isSuper && (
           <div className="lf-as-grp" style={{ marginTop: 8 }}>
@@ -467,19 +485,22 @@ function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] 
   const groups = AD_GROUPS
     .map((g) => ({ id: g.id, name: g.name, items: g.keys.map((k) => byKey.get(k)).filter(Boolean) as Tab[] }))
     .filter((g) => g.items.length > 0);
-  // 전용 메뉴 애드온(출퇴근) — 켜진 회사만 맨 앞 '애드온' 그룹에 붙는다
-  const addon = byKey.get("attendance");
-  if (addon) groups.unshift({ id: "addon", name: "애드온", items: [addon] });
+  // 전용 메뉴 애드온(경비·영수증 · 출퇴근) — 켜진 회사만 맨 앞 '애드온' 그룹에 붙는다(경비 → 출퇴근 순)
+  const addonItems = [byKey.get("expense"), byKey.get("attendance")].filter(Boolean) as Tab[];
+  if (addonItems.length > 0) groups.unshift({ id: "addon", name: "애드온", items: addonItems });
   return groups;
 }
 
 function BottomTabBar({ active, mode, flags }: { active: string; mode: AccountMode; flags: NormalizedFeatureFlags | null }) {
   // 회사별 스위치(feature_flags.hiddenMenus)에 포함된 메뉴만 숨긴다 — null/미설정이면 원본 그대로
   const baseTabs = filterTabsByFlags(tabsFor(mode), flags);
-  // 전용 메뉴 애드온(출퇴근) — addons.attendance === true 일 때만 전체메뉴에 추가(개인 계정 제외)
-  const tabs = flags?.addons?.attendance === true && mode !== "personal"
-    ? [...baseTabs, mode === "company_admin" ? ATTENDANCE_ADDON_TABS.admin : ATTENDANCE_ADDON_TABS.member]
-    : baseTabs;
+  // 전용 메뉴 애드온(경비·영수증 · 출퇴근) — 스위치가 true 일 때만 전체메뉴 맨 앞에 추가(개인 계정 제외)
+  //  · 둘 다 OFF 면 baseTabs 배열을 그대로 넘긴다(기존 화면 변화 0)
+  const addonTabs: Tab[] = mode === "personal" ? [] : [
+    ...(flags?.addons?.expense === true ? [mode === "company_admin" ? EXPENSE_ADDON_TABS.admin : EXPENSE_ADDON_TABS.member] : []),
+    ...(flags?.addons?.attendance === true ? [mode === "company_admin" ? ATTENDANCE_ADDON_TABS.admin : ATTENDANCE_ADDON_TABS.member] : []),
+  ];
+  const tabs = addonTabs.length > 0 ? [...addonTabs, ...baseTabs] : baseTabs;
   // 폭과 무관하게 항상 AD-1(5자리 플로팅 알약 + 전체메뉴 시트) — 가운데 정렬은 globals.css(.lf-adwrap)
   return <AdCompactBar active={active} tabs={tabs} mode={mode} />;
 }
@@ -652,7 +673,7 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
                   {g.items.map((t) => {
                     const on = t.key === active;
                     const fault = t.key === "fault";
-                    const addon = t.key === "attendance";
+                    const addon = t.key === "attendance" || t.key === "expense";
                     return (
                       <button
                         key={t.key}

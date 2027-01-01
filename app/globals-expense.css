@@ -1,0 +1,1000 @@
+/* ============================================================
+   app/globals-expense.css — 현장 경비·영수증 청구 애드온(기본 OFF) 전용 스타일
+   · 기준 시안: work/ui-audit/expense-addon-mockup/mock.css (build_css.py 로 이식 · 전 규칙 .lf-exp 스코프)
+   · 라이트/다크 토큰은 .lf-exp 아래에서만 재정의한다 (html[data-theme="dark"])
+   · 다른 화면 영향 0 — 모든 선택자가 .lf-exp(경비 페이지 루트) 아래에만 매칭된다
+   ============================================================ */
+
+/* ---------- 토큰 (라이트) ---------- */
+.lf-exp {
+  --bg: #F1F4F8; --surface: #FFFFFF; --surface2: #F8FAFC; --surface3: #EEF2F6;
+  --border: #E2E8F0; --border-strong: #CBD5E1;
+  --text: #0F172A; --soft: #334155; --muted: #526075; --faint: #5F6E84;
+  --navy: #2B4257; --navy-deep: #1F3245; --navy-soft: #EEF2F6; --navy-line: #C9D5E1; --on-navy: #FFFFFF;
+  --accent: #2563EB; --accent-solid: #2563EB; --accent-deep: #1D4ED8; --accent-soft: #EFF6FF; --accent-line: #BFDBFE; --accent-ink: #1D4ED8;
+  --ok: #166534; --ok-bg: #DCFCE7; --ok-line: #86EFAC; --ok-solid: #166534; --ok-solid-hover: #14532D;
+  --warn: #92400E; --warn-bg: #FEF3C7; --warn-line: #FCD34D;
+  --danger: #991B1B; --danger-bg: #FEE2E2; --danger-line: #FCA5A5;
+  --info: #1E40AF; --info-bg: #DBEAFE; --info-line: #93C5FD;
+  --teal: #115E59; --teal-bg: #CCFBF1; --teal-line: #5EEAD4;
+  --purple: #5B21B6; --purple-bg: #EDE9FE; --purple-line: #C4B5FD;
+  --gray-bg: #E2E8F0; --gray-fg: #334155;
+  --switch-off: #94A3B8; --switch-knob: #FFFFFF;
+  --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 18px rgba(15,23,42,.06);
+  --shadow-pop: 0 18px 50px rgba(15,23,42,.28), 0 2px 10px rgba(15,23,42,.12);
+  --backdrop: rgba(15,23,42,.58);
+  --toast-bg: #0F172A; --toast-fg: #FFFFFF;
+  --avatar-bg: #E2E8F0; --avatar-fg: #1F3245;
+  --navy-chip-bg: #EEF2F6; --navy-chip-fg: #1F3245; --navy-chip-line: #C9D5E1;
+  --font: 'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'DejaVu Sans Mono', 'Noto Sans Mono CJK KR', ui-monospace, monospace;
+  --font: var(--lf-font, 'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif);
+}
+
+/* ---------- 토큰 (다크) ---------- */
+:root[data-theme="dark"] .lf-exp {
+  --bg: #0F172A; --surface: #1E293B; --surface2: #243247; --surface3: #2A394E;
+  --border: #334155; --border-strong: #475569;
+  --text: #F1F5F9; --soft: #CBD5E1; --muted: #A3B4C8; --faint: #94A3B8;
+  --navy: #34516B; --navy-deep: #22384C; --navy-soft: #2A394E; --navy-line: #475569; --on-navy: #FFFFFF;
+  --accent: #60A5FA; --accent-solid: #2563EB; --accent-deep: #3B82F6; --accent-soft: #1E3A5F; --accent-line: #2563EB; --accent-ink: #93C5FD;
+  --ok: #6EE7B7; --ok-bg: #123B2E; --ok-line: #1F6B52; --ok-solid: #166534; --ok-solid-hover: #1B7A40;
+  --warn: #FCD34D; --warn-bg: #3A2A10; --warn-line: #7A5A1C;
+  --danger: #FCA5A5; --danger-bg: #3B1D1D; --danger-line: #7F3B3B;
+  --info: #93C5FD; --info-bg: #1E3A5F; --info-line: #2F5B92;
+  --teal: #5EEAD4; --teal-bg: #123B3A; --teal-line: #1F6B62;
+  --purple: #C4B5FD; --purple-bg: #2E2352; --purple-line: #4E3E8A;
+  --gray-bg: #334155; --gray-fg: #CBD5E1;
+  --switch-off: #475569; --switch-knob: #F1F5F9;
+  --shadow: 0 1px 2px rgba(0,0,0,.35), 0 8px 22px rgba(0,0,0,.3);
+  --shadow-pop: 0 24px 60px rgba(0,0,0,.62), 0 2px 10px rgba(0,0,0,.45);
+  --backdrop: rgba(2,6,23,.72);
+  --toast-bg: #E2E8F0; --toast-fg: #0F172A;
+  --avatar-bg: #334155; --avatar-fg: #E2E8F0;
+  --navy-chip-bg: #2A394E; --navy-chip-fg: #E2E8F0; --navy-chip-line: #475569;
+  color-scheme: dark;
+}
+
+/* ---------- 루트 · 기본 ---------- */
+.lf-exp {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 100vh;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+.lf-exp *, .lf-exp *::before, .lf-exp *::after { box-sizing: border-box; }
+.lf-exp button { font-family: inherit; cursor: pointer; color: inherit; }
+.lf-exp input, .lf-exp select, .lf-exp textarea { font-family: inherit; }
+.lf-exp a { color: inherit; text-decoration: none; }
+.lf-exp h1, .lf-exp h2, .lf-exp h3, .lf-exp p { margin: 0; }
+.lf-exp :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.lf-exp .ic { display: inline-flex; align-items: center; justify-content: center; flex: none; line-height: 0; }
+.lf-exp .ic svg { display: block; width: 1em; height: 1em; }
+.lf-exp .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- 시안 규칙(스코프 이식) ---------- */
+.lf-exp *::before, .lf-exp *::after { box-sizing: border-box;
+}
+.lf-exp [hidden] { display: none !important;
+}
+:root[data-theme="dark"] .lf-exp {
+  color-scheme: dark;
+  --bg: #0F172A; --surface: #1E293B; --surface2: #243247; --surface3: #2A394E;
+  --border: #334155; --border-strong: #475569;
+  --text: #F1F5F9; --soft: #CBD5E1; --muted: #A3B4C8; --faint: #94A3B8;
+  --navy: #34516B; --navy-deep: #22384C; --navy-soft: #2A394E; --navy-line: #475569; --on-navy: #FFFFFF;
+  --accent: #60A5FA; --accent-solid: #2563EB; --accent-deep: #3B82F6; --accent-soft: #1E3A5F; --accent-line: #2563EB; --accent-ink: #93C5FD;
+  --ok: #6EE7B7; --ok-bg: #123B2E; --ok-line: #1F6B52; --ok-solid: #166534; --ok-solid-hover: #1B7A40;
+  --warn: #FCD34D; --warn-bg: #3A2A10; --warn-line: #7A5A1C;
+  --danger: #FCA5A5; --danger-bg: #3B1D1D; --danger-line: #7F3B3B;
+  --info: #93C5FD; --info-bg: #1E3A5F; --info-line: #2F5B92;
+  --teal: #5EEAD4; --teal-bg: #123B3A; --teal-line: #1F6B62;
+  --purple: #C4B5FD; --purple-bg: #2E2352; --purple-line: #4E3E8A;
+  --gray-bg: #334155; --gray-fg: #CBD5E1;
+  --switch-off: #475569; --switch-knob: #F1F5F9;
+  --shadow: 0 1px 2px rgba(0,0,0,.35), 0 8px 22px rgba(0,0,0,.3);
+  --shadow-pop: 0 24px 60px rgba(0,0,0,.62), 0 2px 10px rgba(0,0,0,.45);
+  --backdrop: rgba(2,6,23,.72);
+  --toast-bg: #E2E8F0; --toast-fg: #0F172A;
+  --avatar-bg: #334155; --avatar-fg: #E2E8F0;
+  --navy-chip-bg: #2A394E; --navy-chip-fg: #E2E8F0; --navy-chip-line: #475569;
+}
+.lf-exp button { font-family: inherit; cursor: pointer; color: inherit;
+}
+.lf-exp input, .lf-exp select, .lf-exp textarea { font-family: inherit;
+}
+.lf-exp a { color: inherit; text-decoration: none;
+}
+.lf-exp h1, .lf-exp h2, .lf-exp h3, .lf-exp p { margin: 0;
+}
+.lf-exp :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px;
+}
+.lf-exp .ic { display: inline-flex; align-items: center; justify-content: center; flex: none; line-height: 0;
+}
+.lf-exp .ic svg { display: block; width: 1em; height: 1em;
+}
+.lf-exp .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.lf-exp .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow);
+}
+.lf-exp .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 42px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 13.5px; font-weight: 800;
+}
+.lf-exp .btn:hover { background: var(--surface3);
+}
+.lf-exp .btn .ic { font-size: 16px;
+}
+.lf-exp .btn-soft {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); font-size: 12.5px; font-weight: 800;
+}
+.lf-exp .btn-soft:hover { border-color: var(--accent); color: var(--accent-ink);
+}
+.lf-exp .icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 10px;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--soft); font-size: 12.5px; font-weight: 800;
+}
+.lf-exp .icon-btn:hover { border-color: var(--border-strong); color: var(--text);
+}
+.lf-exp .icon-btn .ic { font-size: 16px;
+}
+.lf-exp .link-btn {
+  border: 0; background: none; padding: 4px 2px; font-size: 12.5px; font-weight: 800;
+  color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px;
+}
+.lf-exp .status-badge {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap;
+  border: 1px solid transparent;
+}
+.lf-exp .status-badge .sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none;
+}
+.lf-exp .st-pending { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line);
+}
+.lf-exp .st-approved { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line);
+}
+.lf-exp .st-rejected { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line);
+}
+.lf-exp .cat-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
+  border-radius: 8px; background: var(--surface2); border: 1px solid var(--border);
+  color: var(--soft); font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .cat-chip .ic { font-size: 14px;
+}
+.lf-exp .cat-parking .ic { color: var(--info);
+}
+.lf-exp .cat-fuel .ic { color: var(--warn);
+}
+.lf-exp .cat-supply .ic { color: var(--purple);
+}
+.lf-exp .cat-meal .ic { color: var(--ok);
+}
+.lf-exp .cat-etc .ic { color: var(--teal);
+}
+.lf-exp .pay-pill {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 800; white-space: nowrap; border: 1px solid transparent;
+}
+.lf-exp .pay-corp { background: var(--navy-chip-bg); color: var(--navy-chip-fg); border-color: var(--navy-chip-line);
+}
+.lf-exp .pay-personal { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line);
+}
+.lf-exp .pay-cash { background: var(--teal-bg); color: var(--teal); border-color: var(--teal-line);
+}
+.lf-exp .avatar {
+  width: 32px; height: 32px; border-radius: 50%; background: var(--avatar-bg); color: var(--avatar-fg);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex: none;
+}
+.lf-exp .avatar.av-sm { width: 30px; height: 30px; font-size: 11.5px;
+}
+.lf-exp .mock-note { margin: 18px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.55;
+}
+.lf-exp .hint { font-size: 12px; color: var(--muted); font-weight: 600;
+}
+.lf-exp .toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(8px);
+  z-index: 400; max-width: min(540px, calc(100vw - 28px)); width: max-content;
+  padding: 11px 16px; border-radius: 12px; background: var(--toast-bg); color: var(--toast-fg);
+  font-size: 13px; font-weight: 700; line-height: 1.45; text-align: center;
+  box-shadow: var(--shadow-pop); opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none;
+}
+.lf-exp .toast.show { opacity: 1; transform: translateX(-50%) translateY(0);
+}
+.lf-exp .topbar { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.lf-exp .topbar-in { max-width: 1280px; margin: 0 auto; height: 58px; padding: 0 22px; display: flex; align-items: center; gap: 10px;
+}
+.lf-exp .brand { display: inline-flex; align-items: center; gap: 8px; flex: none;
+}
+.lf-exp .brand-logo { width: 30px; height: 30px; border-radius: 8px; display: block;
+}
+.lf-exp .brand-name { font-size: 16px; font-weight: 800; letter-spacing: -.03em; color: var(--text); white-space: nowrap;
+}
+.lf-exp .brand-sep { width: 1px; height: 18px; background: var(--border-strong); flex: none;
+}
+.lf-exp .brand-page { font-size: 15px; font-weight: 800; letter-spacing: -.02em; color: var(--text); white-space: nowrap;
+}
+.lf-exp .addon-tag {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 800; background: var(--navy-chip-bg); color: var(--navy-chip-fg);
+  border: 1px solid var(--navy-chip-line); white-space: nowrap; letter-spacing: .02em;
+}
+.lf-exp .topbar-space { flex: 1;
+}
+.lf-exp .theme-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 11px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--soft); font-size: 12.5px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .theme-btn:hover { border-color: var(--border-strong); color: var(--text);
+}
+.lf-exp .theme-btn .ic { font-size: 16px;
+}
+.lf-exp .user-chip { display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+}
+.lf-exp .user-txt { display: flex; flex-direction: column; line-height: 1.2;
+}
+.lf-exp .user-txt b { font-size: 12.5px; font-weight: 800; color: var(--text); white-space: nowrap;
+}
+.lf-exp .user-txt i { font-style: normal; font-size: 11px; color: var(--muted); white-space: nowrap;
+}
+.lf-exp .emp-wrap { max-width: 1280px; margin: 0 auto; padding: 22px 22px 48px;
+}
+.lf-exp .pg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+}
+.lf-exp .crumb { font-size: 12px; font-weight: 800; color: var(--accent-ink); letter-spacing: .02em;
+}
+.lf-exp .pg-title { font-size: 25px; font-weight: 800; letter-spacing: -.03em; line-height: 1.25; margin-top: 2px;
+}
+.lf-exp .pg-sub { font-size: 13.5px; color: var(--muted); font-weight: 600; margin-top: 4px;
+}
+.lf-exp .anchor-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--soft); font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .anchor-chip .ic { font-size: 14px; color: var(--muted);
+}
+.lf-exp .sum-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px;
+}
+.lf-exp .sum-card { padding: 13px 16px 12px; display: flex; align-items: center; gap: 12px; min-width: 0;
+}
+.lf-exp .sum-ico {
+  width: 38px; height: 38px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 19px; flex: none;
+}
+.lf-exp .sum-card.s-total .sum-ico { background: var(--accent-soft); color: var(--accent-ink);
+}
+.lf-exp .sum-card.s-ok .sum-ico { background: var(--ok-bg); color: var(--ok);
+}
+.lf-exp .sum-card.s-wait .sum-ico { background: var(--warn-bg); color: var(--warn);
+}
+.lf-exp .sum-card.s-rej .sum-ico { background: var(--danger-bg); color: var(--danger);
+}
+.lf-exp .sum-txt { min-width: 0; display: flex; flex-direction: column;
+}
+.lf-exp .sum-lbl { font-size: 12px; font-weight: 800; color: var(--soft);
+}
+.lf-exp .sum-val { font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; color: var(--text); white-space: nowrap;
+}
+.lf-exp .sum-sub { font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .emp-grid { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 16px;
+}
+.lf-exp .form-card { padding: 18px 18px 16px;
+}
+.lf-exp .card-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; letter-spacing: -.02em;
+}
+.lf-exp .card-title .ic { font-size: 18px; color: var(--navy);
+}
+:root[data-theme="dark"] .lf-exp .card-title .ic { color: var(--accent);
+}
+.lf-exp .card-title-sub { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 3px;
+}
+.lf-exp .field { margin-top: 13px;
+}
+.lf-exp .field-lbl { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 800; color: var(--soft); margin-bottom: 6px;
+}
+.lf-exp .field-lbl .opt { font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .field-lbl .cnt { font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .input {
+  width: 100%; height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 14px; font-weight: 700; outline: none;
+}
+.lf-exp .input::placeholder { color: var(--faint); font-weight: 600;
+}
+.lf-exp .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.lf-exp select.input { appearance: none; -webkit-appearance: none; padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 18px, calc(100% - 11px) 18px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+}
+.lf-exp .input.err { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg);
+}
+.lf-exp .opt-row { display: flex; flex-wrap: wrap; gap: 7px;
+}
+.lf-exp .opt-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 11px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--soft);
+  font-size: 13px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .opt-btn .ic { font-size: 15px;
+}
+.lf-exp .opt-btn:hover { border-color: var(--accent);
+}
+.lf-exp .opt-btn[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent);
+}
+.lf-exp .opt-btn[aria-checked="true"] .ic { color: var(--accent-ink);
+}
+.lf-exp .amt-wrap { position: relative;
+}
+.lf-exp .amt-wrap .input { padding-right: 34px; font-size: 19px; font-weight: 800; letter-spacing: -.01em; text-align: right;
+}
+.lf-exp .amt-wrap .suffix { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 800; color: var(--muted); pointer-events: none;
+}
+.lf-exp .attach { margin-top: 13px;
+}
+.lf-exp .rc-preview {
+  display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 14px;
+  border: 1px solid var(--border); background: var(--surface2);
+}
+.lf-exp .rc-thumb { width: 78px; height: 112px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-strong); display: block; flex: none; background: #DCD7CD;
+}
+.lf-exp .rc-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;
+}
+.lf-exp .rc-state-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: var(--ok);
+}
+.lf-exp .rc-state-tag .ic { font-size: 13px;
+}
+.lf-exp .rc-name { font-size: 13.5px; font-weight: 800; color: var(--text); line-height: 1.3;
+}
+.lf-exp .rc-file { font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.lf-exp .rc-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px;
+}
+.lf-exp .rc-mini {
+  display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 9px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--soft); font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .rc-mini:hover { border-color: var(--accent); color: var(--accent-ink);
+}
+.lf-exp .rc-mini .ic { font-size: 13px;
+}
+.lf-exp .rc-empty {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 13px 12px; border-radius: 14px;
+  border: 1.5px dashed var(--border-strong); background: var(--surface2); text-align: left; color: var(--soft);
+}
+.lf-exp .rc-empty:hover { border-color: var(--accent); background: var(--accent-soft);
+}
+.lf-exp .rc-empty .ic { font-size: 22px; color: var(--navy);
+}
+:root[data-theme="dark"] .lf-exp .rc-empty .ic { color: var(--accent);
+}
+.lf-exp .rc-empty b { display: block; font-size: 13.5px; font-weight: 800; color: var(--text);
+}
+.lf-exp .rc-empty span { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.lf-exp .form-err {
+  display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 9px 11px; border-radius: 10px;
+  background: var(--danger-bg); border: 1px solid var(--danger-line); color: var(--danger); font-size: 12.5px; font-weight: 800;
+}
+.lf-exp .form-err .ic { font-size: 15px;
+}
+.lf-exp .btn-submit {
+  width: 100%; height: 48px; margin-top: 14px; border: 0; border-radius: 13px;
+  background: var(--navy); color: #FFFFFF; font-size: 15.5px; font-weight: 800; letter-spacing: -.01em;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.lf-exp .btn-submit:hover { background: var(--navy-deep);
+}
+:root[data-theme="dark"] .lf-exp .btn-submit { background: #2563EB;
+}
+:root[data-theme="dark"] .lf-exp .btn-submit:hover { background: #1D4ED8;
+}
+.lf-exp .btn-submit .ic { font-size: 18px;
+}
+.lf-exp .form-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap;
+}
+.lf-exp .list-card { padding: 18px 18px 14px; min-width: 0;
+}
+.lf-exp .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.lf-exp .list-count { font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .my-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px;
+}
+.lf-exp .my-item {
+  width: 100%; display: flex; gap: 11px; align-items: flex-start; text-align: left;
+  padding: 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface);
+  transition: border-color .15s, box-shadow .15s;
+}
+.lf-exp .my-item:hover { border-color: var(--border-strong); box-shadow: var(--shadow);
+}
+.lf-exp .my-item.is-new { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: newFlash 1.4s ease 1;
+}
+@keyframes newFlash { 0% { background: var(--accent-soft); } 100% { background: var(--surface); } 
+}
+.lf-exp .mi-ico {
+  width: 38px; height: 38px; border-radius: 11px; background: var(--surface2); border: 1px solid var(--border);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex: none;
+}
+.lf-exp .mi-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+}
+.lf-exp .mi-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.lf-exp .mi-cat { font-size: 13.5px; font-weight: 800; color: var(--text);
+}
+.lf-exp .mi-date { font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .mi-memo { font-size: 12.5px; font-weight: 600; color: var(--soft); line-height: 1.4; word-break: break-word;
+}
+.lf-exp .mi-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px;
+}
+.lf-exp .mi-site { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .mi-site .ic { font-size: 12px;
+}
+.lf-exp .mi-reason {
+  display: flex; align-items: flex-start; gap: 5px; margin-top: 5px; padding: 6px 8px; border-radius: 8px;
+  background: var(--danger-bg); color: var(--danger); font-size: 11.5px; font-weight: 700; line-height: 1.4;
+}
+.lf-exp .mi-reason .ic { font-size: 13px; margin-top: 1px;
+}
+.lf-exp .mi-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: none;
+}
+.lf-exp .mi-amt { font-size: 15px; font-weight: 800; color: var(--text); white-space: nowrap; letter-spacing: -.01em;
+}
+.lf-exp .empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 28px 16px; gap: 4px;
+}
+.lf-exp .empty .ic { font-size: 30px; color: var(--muted);
+}
+.lf-exp .empty-title { font-size: 14.5px; font-weight: 800; color: var(--text); margin-top: 4px;
+}
+.lf-exp .empty-sub { font-size: 12.5px; font-weight: 600; color: var(--muted);
+}
+.lf-exp .empty .btn-soft { margin-top: 8px;
+}
+.lf-exp .modal-ov {
+  position: fixed; inset: 0; z-index: 300; background: var(--backdrop);
+  display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto;
+}
+.lf-exp .modal {
+  width: min(860px, 100%); max-height: calc(100vh - 40px); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow-pop);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.lf-exp .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px 12px; border-bottom: 1px solid var(--border); flex: none;
+}
+.lf-exp .modal-kicker { font-size: 11.5px; font-weight: 800; color: var(--accent-ink); letter-spacing: .02em;
+}
+.lf-exp .modal-title { font-size: 17px; font-weight: 800; letter-spacing: -.02em; line-height: 1.3;
+}
+.lf-exp .modal-x { flex: none;
+}
+.lf-exp .modal-body { padding: 16px 18px 18px; overflow-y: auto;
+}
+.lf-exp .m-grid { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 20px; align-items: start;
+}
+.lf-exp .m-receipt { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0;
+}
+.lf-exp .m-receipt img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--border-strong); box-shadow: var(--shadow);
+}
+.lf-exp .m-receipt .rc-cap { font-size: 11.5px; font-weight: 700; color: var(--muted); text-align: center;
+}
+.lf-exp .m-info { min-width: 0; display: flex; flex-direction: column; gap: 10px;
+}
+.lf-exp .m-amt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.lf-exp .m-amt { font-size: 28px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; color: var(--text); white-space: nowrap;
+}
+.lf-exp .m-kv { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 6px 10px; padding: 11px 12px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--border);
+}
+.lf-exp .m-k { font-size: 12px; font-weight: 800; color: var(--muted);
+}
+.lf-exp .m-v { font-size: 13px; font-weight: 700; color: var(--text); word-break: break-word; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.lf-exp .m-v .sub { font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.lf-exp .m-result { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 800; line-height: 1.45;
+}
+.lf-exp .m-result .ic { font-size: 16px; margin-top: 1px; flex: none;
+}
+.lf-exp .m-result.res-ok { background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok);
+}
+.lf-exp .m-result.res-rej { background: var(--danger-bg); border: 1px solid var(--danger-line); color: var(--danger);
+}
+.lf-exp .m-result.res-wait { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn);
+}
+.lf-exp .m-result b { font-weight: 800;
+}
+.lf-exp .m-actions { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--border);
+}
+.lf-exp .m-actions-lbl { font-size: 12.5px; font-weight: 800; color: var(--soft); display: flex; align-items: center; gap: 5px;
+}
+.lf-exp .m-actions-lbl .ic { font-size: 14px; color: var(--muted);
+}
+.lf-exp .rej-input {
+  width: 100%; height: 42px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; outline: none;
+}
+.lf-exp .rej-input::placeholder { color: var(--faint);
+}
+.lf-exp .rej-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.lf-exp .rej-input.err { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg);
+}
+.lf-exp .act-row { display: flex; gap: 8px;
+}
+.lf-exp .act-btn {
+  flex: 1; height: 46px; border-radius: 12px; font-size: 14.5px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+}
+.lf-exp .act-btn .ic { font-size: 17px;
+}
+.lf-exp .act-approve { border: 1px solid var(--ok-solid); background: var(--ok-solid); color: #FFFFFF;
+}
+.lf-exp .act-approve:hover { background: var(--ok-solid-hover);
+}
+.lf-exp .act-reject { border: 1px solid var(--danger-line); background: var(--surface); color: var(--danger);
+}
+.lf-exp .act-reject:hover { background: var(--danger-bg);
+}
+.lf-exp .m-foot { display: flex; justify-content: flex-end;
+}
+.lf-exp .m-foot .btn-soft { min-width: 90px;
+}
+.lf-exp .lf-as-logo { height: 60px; display: flex; align-items: center; gap: 9px; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,.08); flex: none;
+}
+.lf-exp .lf-as-logot { width: 32px; height: 32px; border-radius: 8px; display: block; flex: none; background: #FFFFFF; object-fit: contain;
+}
+.lf-exp .lf-as-logon { font-size: 16px; font-weight: 800; letter-spacing: -.03em; color: #FFFFFF; line-height: 1;
+}
+.lf-exp .lf-as-logop { font-size: 10px; font-weight: 800; color: #D7E7F6; background: rgba(255,255,255,.14); padding: 2px 6px; border-radius: 5px; letter-spacing: .02em;
+}
+.lf-exp .lf-as-co { padding: 8px 14px 4px; font-size: 11px; font-weight: 700; color: #9DB2C5;
+}
+.lf-exp .lf-as-nav { flex: 1; overflow-y: auto; padding: 6px 10px 10px;
+}
+.lf-exp .lf-as-grp { margin-bottom: 2px;
+}
+.lf-exp .lf-as-gtitle { font-size: 10px; font-weight: 800; color: #8FA6BA; padding: 9px 10px 4px; letter-spacing: .06em;
+}
+.lf-exp .lf-as-grp.is-addon .lf-as-gtitle { color: #FCD34D;
+}
+.lf-exp .lf-as-item {
+  width: 100%; height: 36px; padding: 0 10px; margin: 1px 0; border: 0; border-radius: 9px; background: transparent;
+  display: flex; align-items: center; gap: 8px; color: #C8D6E4; font-size: 13px; font-weight: 700; text-align: left;
+}
+.lf-exp .lf-as-item:hover { background: rgba(255,255,255,.07); color: #E8F0F8;
+}
+.lf-exp .lf-as-item.on { background: #EEF2F6; color: #1F3245; font-weight: 800;
+}
+.lf-exp .lf-as-item .ic { font-size: 17px; opacity: .92;
+}
+.lf-exp .lf-as-item.on .ic { opacity: 1; color: #2B4257;
+}
+.lf-exp .lf-as-lab { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lf-exp .lf-as-addon-tag {
+  flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 5px;
+  font-size: 9px; font-weight: 800; letter-spacing: .03em; background: rgba(252,211,77,.16); color: #FCD34D;
+}
+.lf-exp .lf-as-item.on .lf-as-addon-tag { background: #2B4257; color: #FFFFFF;
+}
+.lf-exp .lf-as-item.is-new { animation: asFlash .9s ease 2;
+}
+@keyframes asFlash { 0%, 100% { background: rgba(252,211,77,0); } 50% { background: rgba(252,211,77,.28); } 
+}
+.lf-exp .lf-as-user { border-top: 1px solid rgba(255,255,255,.08); padding: 10px 14px; display: flex; align-items: center; gap: 9px; flex: none;
+}
+.lf-exp .lf-as-av { width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.14); color: #E8F0F8; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; flex: none;
+}
+.lf-exp .lf-as-uinfo { min-width: 0; line-height: 1.3;
+}
+.lf-exp .lf-as-un { font-size: 12px; font-weight: 700; color: #FFFFFF;
+}
+.lf-exp .lf-as-ur { font-size: 10.5px; color: #9DB2C5;
+}
+.lf-exp .adm-main { flex: 1; min-width: 0; display: flex; flex-direction: column;
+}
+.lf-exp .adm-wrap { width: 100%; max-width: 1480px; margin: 0 auto; padding: 22px 26px 44px;
+}
+.lf-exp .pg-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.lf-exp .btn-csv {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 42px; padding: 0 15px;
+  border-radius: 11px; border: 1px solid var(--navy); background: var(--navy); color: #FFFFFF;
+  font-size: 13px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .btn-csv:hover { background: var(--navy-deep);
+}
+:root[data-theme="dark"] .lf-exp .btn-csv { background: #2563EB; border-color: #2563EB;
+}
+.lf-exp .btn-csv .ic { font-size: 16px;
+}
+.lf-exp .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px;
+}
+.lf-exp .kpi { padding: 14px 16px 13px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.lf-exp .kpi-top { display: flex; align-items: center; gap: 8px;
+}
+.lf-exp .kpi-ico { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; flex: none;
+}
+.lf-exp .kpi.k1 .kpi-ico { background: var(--accent-soft); color: var(--accent-ink);
+}
+.lf-exp .kpi.k2 .kpi-ico { background: var(--warn-bg); color: var(--warn);
+}
+.lf-exp .kpi.k3 .kpi-ico { background: var(--ok-bg); color: var(--ok);
+}
+.lf-exp .kpi.k4 .kpi-ico { background: var(--purple-bg); color: var(--purple);
+}
+.lf-exp .kpi-lbl { font-size: 12.5px; font-weight: 800; color: var(--soft);
+}
+.lf-exp .kpi-val { font-size: 25px; font-weight: 800; letter-spacing: -.03em; line-height: 1.22; margin-top: 3px; color: var(--text); white-space: nowrap;
+}
+.lf-exp .kpi-val .unit { font-size: 13px; font-weight: 700; color: var(--muted); margin-left: 3px; letter-spacing: 0;
+}
+.lf-exp .kpi-sub { font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .mix-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface3); margin-top: 8px;
+}
+.lf-exp .mix-bar i { display: block; height: 100%;
+}
+.lf-exp .mix-bar .mix-corp { background: var(--accent);
+}
+.lf-exp .mix-bar .mix-pers { background: var(--teal);
+}
+.lf-exp .mix-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 4px;
+}
+.lf-exp .mix-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.lf-exp .mix-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block;
+}
+.lf-exp .mix-legend .lg-corp { background: var(--accent);
+}
+.lf-exp .mix-legend .lg-pers { background: var(--teal);
+}
+.lf-exp .filter-card { margin-top: 14px; padding: 13px 16px; display: flex; flex-direction: column; gap: 10px;
+}
+.lf-exp .f-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.lf-exp .f-lbl { font-size: 12px; font-weight: 800; color: var(--muted); width: 34px; flex: none;
+}
+.lf-exp .mon-nav { display: inline-flex; align-items: center; gap: 6px;
+}
+.lf-exp .mon-btn {
+  width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface);
+  display: inline-flex; align-items: center; justify-content: center; color: var(--soft); font-size: 16px;
+}
+.lf-exp .mon-btn:hover { border-color: var(--accent); color: var(--accent-ink);
+}
+.lf-exp .mon-lbl { font-size: 15.5px; font-weight: 800; letter-spacing: -.02em; min-width: 104px; text-align: center; white-space: nowrap;
+}
+.lf-exp .mon-now {
+  height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface2);
+  color: var(--soft); font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .mon-now:disabled { opacity: .55; cursor: default;
+}
+.lf-exp .f-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+}
+.lf-exp .chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 11px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--soft);
+  font-size: 12.5px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .chip:hover { border-color: var(--accent);
+}
+.lf-exp .chip.on { background: var(--navy); border-color: var(--navy); color: #FFFFFF;
+}
+.lf-exp .chip .ic { font-size: 14px;
+}
+.lf-exp .chip .cnum { font-size: 11px; font-weight: 800; opacity: .85;
+}
+.lf-exp .chip.on .cnum { opacity: .95;
+}
+.lf-exp .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface3); border: 1px solid var(--border); flex-wrap: wrap;
+}
+.lf-exp .seg-btn {
+  height: 32px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--soft);
+  font-size: 12.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+}
+.lf-exp .seg-btn:hover { color: var(--text);
+}
+.lf-exp .seg-btn.on { background: var(--surface); color: var(--navy); box-shadow: var(--shadow);
+}
+:root[data-theme="dark"] .lf-exp .seg-btn.on { color: var(--text); background: var(--surface2);
+}
+.lf-exp .seg-btn .cnum { font-size: 11px; font-weight: 800; color: var(--muted);
+}
+.lf-exp .seg-btn.on .cnum { color: var(--accent-ink);
+}
+.lf-exp .list-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 0 3px;
+}
+.lf-exp .list-sum { font-size: 12.5px; font-weight: 800; color: var(--soft);
+}
+.lf-exp .list-sum b { color: var(--text);
+}
+.lf-exp .tbl-card { margin-top: 8px; overflow: hidden;
+}
+.lf-exp .tbl { width: 100%; border-collapse: collapse;
+}
+.lf-exp .tbl th {
+  text-align: left; font-size: 11.5px; font-weight: 800; color: var(--muted); padding: 11px 12px;
+  border-bottom: 1px solid var(--border); background: var(--surface2); white-space: nowrap;
+}
+.lf-exp .tbl th.th-amt, .lf-exp .tbl td.td-amt { text-align: right;
+}
+.lf-exp .tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: 13px; font-weight: 600; color: var(--soft);
+}
+.lf-exp .tbl tr:last-child td { border-bottom: 0;
+}
+.lf-exp .claim-row { cursor: pointer;
+}
+.lf-exp .claim-row:hover td { background: var(--surface2);
+}
+.lf-exp .claim-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px;
+}
+.lf-exp .td-date { font-size: 12.5px; font-weight: 800; color: var(--text); white-space: nowrap;
+}
+.lf-exp .who { display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.lf-exp .who-txt { display: flex; flex-direction: column; line-height: 1.25; min-width: 0;
+}
+.lf-exp .who-txt b { font-size: 13px; font-weight: 800; color: var(--text);
+}
+.lf-exp .who-txt span { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap;
+}
+.lf-exp .td-memo { max-width: 340px;
+}
+.lf-exp .td-memo b { display: block; font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lf-exp .td-memo span { display: flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lf-exp .td-memo span .ic { font-size: 12px; flex: none;
+}
+.lf-exp .td-memo .no-site { color: var(--faint); font-style: normal;
+}
+.lf-exp .td-amt { font-size: 13.5px; font-weight: 800; color: var(--text); white-space: nowrap;
+}
+.lf-exp .td-chev { width: 30px; color: var(--muted); text-align: right;
+}
+.lf-exp .td-chev .ic { font-size: 15px;
+}
+.lf-exp .row-new td { background: var(--accent-soft) !important;
+}
+.lf-exp .claim-cards { display: none; flex-direction: column; gap: 8px; margin-top: 8px;
+}
+.lf-exp .claim-card {
+  width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 12px;
+  border-radius: 14px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow);
+}
+.lf-exp .claim-card:hover { border-color: var(--border-strong);
+}
+.lf-exp .cc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.lf-exp .cc-mid { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.lf-exp .cc-memo { font-size: 13px; font-weight: 700; color: var(--text); line-height: 1.35; word-break: break-word;
+}
+.lf-exp .cc-bot { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.lf-exp .cc-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.lf-exp .cc-amt { font-size: 15px; font-weight: 800; color: var(--text); white-space: nowrap;
+}
+.lf-exp .cc-reason { display: flex; align-items: flex-start; gap: 5px; padding: 6px 8px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 11.5px; font-weight: 700; line-height: 1.4;
+}
+.lf-exp .cc-reason .ic { font-size: 13px; margin-top: 1px; flex: none;
+}
+.lf-exp .adm-note { margin-top: 14px;
+}
+@media (max-width: 1100px) {
+  .lf-exp .adm-wrap { padding: 16px 16px 92px;
+  }
+  .lf-exp .tbl-card { display: none;
+  }
+  .lf-exp .claim-cards { display: flex;
+  }
+  .lf-exp .pg-tools [data-toggle-theme] { display: none;
+  }
+  .lf-exp .mbar-item {
+    display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 11px; border-radius: 999px;
+    border: 0; background: transparent; color: #C8D6E4; font-size: 12px; font-weight: 800; white-space: nowrap;
+  }
+  .lf-exp .mbar-item .ic { font-size: 15px;
+  }
+  .lf-exp .mbar-item.on { background: #EEF2F6; color: #1F3245;
+  }
+}
+@media (max-width: 900px) {
+  .lf-exp .emp-grid { grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .lf-exp .topbar-in { padding: 0 14px; height: 54px; gap: 8px;
+  }
+  .lf-exp .brand-name, .lf-exp .brand-sep { display: none;
+  }
+  .lf-exp .brand-page { font-size: 14.5px;
+  }
+  .lf-exp .theme-lbl { display: none;
+  }
+  .lf-exp .theme-btn { padding: 0 9px;
+  }
+  .lf-exp .user-txt { display: none;
+  }
+  .lf-exp .emp-wrap { padding: 16px 14px 40px;
+  }
+  .lf-exp .pg-title { font-size: 22px;
+  }
+  .lf-exp .pg-sub { font-size: 12.5px;
+  }
+  .lf-exp .sum-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px;
+  }
+  .lf-exp .sum-card { padding: 11px 11px 10px; gap: 9px;
+  }
+  .lf-exp .sum-ico { width: 32px; height: 32px; font-size: 16px; border-radius: 10px;
+  }
+  .lf-exp .sum-val { font-size: 17px;
+  }
+  .lf-exp .sum-lbl { font-size: 11.5px;
+  }
+  .lf-exp .sum-sub { font-size: 10.5px;
+  }
+  .lf-exp .form-card, .lf-exp .list-card { padding: 14px 13px 13px; border-radius: 18px;
+  }
+  .lf-exp .rc-thumb { width: 66px; height: 95px;
+  }
+  .lf-exp .mi-amt { font-size: 14px;
+  }
+  .lf-exp .my-item { padding: 11px 10px; gap: 9px;
+  }
+  .lf-exp .mi-ico { width: 34px; height: 34px; font-size: 16px;
+  }
+  .lf-exp .adm-wrap { padding: 14px 12px 92px;
+  }
+  .lf-exp .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px;
+  }
+  .lf-exp .kpi { padding: 11px 11px 10px; border-radius: 16px;
+  }
+  .lf-exp .kpi-val { font-size: 19px;
+  }
+  .lf-exp .kpi-lbl { font-size: 11.5px;
+  }
+  .lf-exp .kpi-sub { font-size: 11px;
+  }
+  .lf-exp .kpi-ico { width: 26px; height: 26px; font-size: 15px;
+  }
+  .lf-exp .filter-card { padding: 11px 11px; border-radius: 16px; gap: 8px;
+  }
+  .lf-exp .f-row { gap: 6px;
+  }
+  .lf-exp .f-lbl { width: 100%;
+  }
+  .lf-exp .mon-lbl { font-size: 14.5px; min-width: 96px;
+  }
+  .lf-exp .btn-csv { width: 100%;
+  }
+  .lf-exp .pg-tools { width: 100%;
+  }
+  .lf-exp .chip { height: 32px; padding: 0 10px; font-size: 12px;
+  }
+  .lf-exp .seg { width: 100%;
+  }
+  .lf-exp .seg-btn { flex: 1; justify-content: center; padding: 0 6px; font-size: 12px;
+  }
+  .lf-exp .who-txt b { font-size: 12.5px;
+  }
+  .lf-exp .modal-ov { align-items: flex-end; padding: 0;
+  }
+  .lf-exp .modal { width: 100%; max-height: 92vh; border-radius: 22px 22px 0 0;
+  }
+  .lf-exp .modal-body { padding: 14px 14px 16px;
+  }
+  .lf-exp .m-grid { grid-template-columns: minmax(0, 1fr); gap: 14px;
+  }
+  .lf-exp .m-receipt img { max-width: 190px; width: auto; max-height: 280px;
+  }
+  .lf-exp .m-amt { font-size: 24px;
+  }
+}
+/* ============================================================
+   실앱 보정 (ADDENDUM — build_css.py 가 시안 규칙 뒤에 붙인다)
+   · 하단 플로팅 TabBar 자리(본문 아래 여백) · 애드온 OFF/로딩 안내 · 파일 입력 · 모달 이미지 상태
+   ============================================================ */
+
+/* 하단 플로팅 TabBar 자리 — 페이지 본문 아래 여백 */
+.lf-exp .emp-wrap { padding-bottom: 118px; }
+.lf-exp .adm-wrap { padding-bottom: 112px; }
+.lf-exp.exp-adm { display: block; }
+
+/* 상단바 로고 (PageTitleLogo) */
+.lf-exp .brand-logo { object-fit: contain; background: #FFFFFF; border: 1px solid var(--border); }
+
+/* 애드온 OFF · 로딩 안내 */
+.lf-exp .exp-center { min-height: 62vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 18px 110px; }
+.lf-exp .exp-notice { max-width: 520px; width: 100%; padding: 26px 22px 22px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.lf-exp .exp-notice-ic { width: 54px; height: 54px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent-ink); margin-bottom: 6px; }
+.lf-exp .exp-notice h1 { font-size: 19px; font-weight: 800; letter-spacing: -.02em; line-height: 1.3; }
+.lf-exp .exp-notice p { font-size: 13px; font-weight: 600; color: var(--soft); line-height: 1.55; }
+.lf-exp .exp-notice .exp-notice-sub { color: var(--muted); font-size: 12.5px; }
+.lf-exp .exp-notice .btn-soft { margin-top: 10px; }
+.lf-exp .exp-loading { padding: 64px 16px 110px; text-align: center; font-size: 13.5px; font-weight: 700; color: var(--muted); }
+
+/* 파일 입력 — 눈에는 안 보이지만 키보드·접근성으로는 닿는다 */
+.lf-exp .exp-file-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* 수정 모드 안내 배너 */
+.lf-exp .exp-edit-banner { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent-ink); font-size: 12.5px; font-weight: 800; line-height: 1.45; }
+.lf-exp .exp-edit-banner .ic { font-size: 15px; flex: none; }
+
+/* 청구 내역 머리 — 월 이동 */
+.lf-exp .list-head .mon-nav { gap: 4px; }
+.lf-exp .list-head .mon-btn { width: 30px; height: 30px; }
+.lf-exp .list-head .mon-lbl { min-width: 86px; font-size: 13.5px; }
+.lf-exp .list-head .mon-now { height: 30px; padding: 0 9px; }
+
+/* 영수증 모달 — 서명 URL 이미지(로딩 · 실패 상태) */
+.lf-exp .m-receipt .exp-img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--border-strong); box-shadow: var(--shadow); background: var(--surface2); object-fit: contain; }
+.lf-exp .m-receipt .exp-img-ph { width: 100%; min-height: 260px; border-radius: 12px; border: 1px dashed var(--border-strong); background: var(--surface2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 12.5px; font-weight: 700; text-align: center; padding: 14px; }
+.lf-exp .m-receipt .exp-img-ph .ic { font-size: 30px; color: var(--muted); }
+
+/* 모달 아래 버튼 줄 — 여러 개일 때 */
+.lf-exp .m-foot { gap: 6px; flex-wrap: wrap; align-items: center; }
+.lf-exp .m-foot .btn-soft.is-danger { color: var(--danger); border-color: var(--danger-line); }
+.lf-exp .m-foot .btn-soft.is-danger:hover { background: var(--danger-bg); border-color: var(--danger); }
+.lf-exp .m-foot .btn-ghost { border: 0; background: none; height: 38px; padding: 0 8px; font-size: 12.5px; font-weight: 800; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.lf-exp .m-result .sub { display: block; font-size: 11.5px; font-weight: 700; opacity: .9; margin-top: 2px; }
+
+/* 관리자 필터 첫 줄 — 월 이동(왼쪽) + 상태 탭(오른쪽) */
+.lf-exp .f-row-between { justify-content: space-between; }
+.lf-exp .pg-tools { flex-wrap: wrap; }
+.lf-exp .adm-toplink { display: inline-flex; align-items: center; gap: 5px; }
+
+/* KPI 1번 카드(총 청구액) 안의 법인/개인 비중 막대 */
+.lf-exp .kpi .mix-bar { height: 6px; margin-top: 6px; }
+.lf-exp .kpi .mix-legend { margin-top: 3px; font-size: 10.5px; }
+
+/* 모바일 — 표 대신 카드(시안의 1100px 분기 유지) + 하단 여백 */
+@media (max-width: 640px) {
+  .lf-exp .emp-wrap { padding-bottom: 108px; }
+  .lf-exp .adm-wrap { padding-bottom: 104px; }
+  .lf-exp .list-head { gap: 6px; }
+  .lf-exp .sum-card { align-items: center; }
+  .lf-exp .card-title { font-size: 15px; }
+}
+
+/* 영수증 미리보기 자리 — 수정 모드의 기존 영수증(썸네일 대신 아이콘) */
+.lf-exp .rc-thumb-ph { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.lf-exp .rc-thumb-ph .ic { font-size: 22px; }
+
+/* 관리자 모바일 상단 띠 (시안 .adm-mtop 대응 · 1100px 미만에서만 — 그 위엔 관리자 사이드바가 있다) */
+.lf-exp .exp-adm-top { display: none; }
+@media (max-width: 1100px) {
+  .lf-exp .exp-adm-top {
+    display: flex; align-items: center; gap: 8px; height: 54px; padding: 0 14px; position: sticky; top: 0; z-index: 30;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .lf-exp .exp-adm-top .brand-name { font-size: 15px; }
+  .lf-exp .exp-adm-top .brand-page { font-size: 14px; }
+}
+
+/* ── 전체메뉴 애드온 타일: 현재 페이지(활성)일 때 글자·아이콘 대비 보정 ──
+   lf-tileaddon(연한 파랑 바탕) + lf-on(흰 글씨)이 겹치면 흰 글씨가 연한 바탕 위에서 안 보인다 */
+.lf-exp .lf-adtile.lf-tileaddon.lf-on { background: #2563EB; border-color: #2563EB; color: #FFFFFF; }
+.lf-exp .lf-adtile.lf-tileaddon.lf-on .lf-adbic { background: rgba(255,255,255,.2); color: #FFFFFF; }
+.lf-exp .lf-adtile.lf-tileaddon.lf-on .lf-adbl { color: #FFFFFF; }
+:root[data-theme="dark"] .lf-exp .lf-adtile.lf-tileaddon.lf-on { background: #1E3A5F; border-color: #2563EB; color: #F1F5F9; }
+:root[data-theme="dark"] .lf-exp .lf-adtile.lf-tileaddon.lf-on .lf-adbic { background: rgba(30,41,59,.18); color: #F1F5F9; }
+:root[data-theme="dark"] .lf-exp .lf-adtile.lf-tileaddon.lf-on .lf-adbl { color: #F1F5F9; }

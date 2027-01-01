@@ -783,6 +783,11 @@
 }
 .lf-as-item.on .lf-as-addon-tag { background: #2B4257; color: #FFFFFF; }
 .lf-adtile.lf-tileaddon { border-color: #2563EB; background: var(--lf-accent-soft); color: var(--lf-tonal-text); font-weight: 800; }
+/* 활성(현재 페이지) 애드온 타일 — lf-tileaddon 연한 바탕 위 흰 글씨가 되는 것 보정 */
+.lf-att .lf-adtile.lf-tileaddon.lf-on { background: #2563EB; border-color: #2563EB; color: #FFFFFF; }
+.lf-att .lf-adtile.lf-tileaddon.lf-on .lf-adbic { background: rgba(255,255,255,.2); color: #FFFFFF; }
+.lf-att .lf-adtile.lf-tileaddon.lf-on .lf-adbl { color: #FFFFFF; }
+:root[data-theme="dark"] .lf-att .lf-adtile.lf-tileaddon.lf-on { background: #1E3A5F; border-color: #2563EB; color: #F1F5F9; }
 .lf-adtile .lf-att-new {
   position: absolute; top: 4px; right: 4px; font-size: 8px; font-weight: 800; letter-spacing: .02em;
   padding: 1px 4px; border-radius: 4px; background: #2563EB; color: #FFFFFF; line-height: 1.3;

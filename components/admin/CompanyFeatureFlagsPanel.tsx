@@ -217,6 +217,51 @@ export default function CompanyFeatureFlagsPanel({
           </div>
         </div>
 
+        {/* 전용 메뉴 애드온 · 현장 경비·영수증 (기본 OFF · companies.feature_flags.addons.expense) */}
+        <div className={`ops-attaddon${draft.addons.expense ? ' is-on' : ''}`} data-testid="addon-expense-card" style={{ marginTop: 10 }}>
+          <div className="ops-attaddon-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="ops-attaddon-kicker">전용 메뉴 애드온 · 기본 OFF</div>
+              <h4 className="ops-attaddon-title">
+                <span className="ops-swic"><AdminIcon name="receipt" size={17} /></span>
+                현장 경비·영수증
+              </h4>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.addons.expense}
+              aria-label={`${company.name} 현장 경비·영수증 애드온 ${draft.addons.expense ? '끄기' : '켜기'}`}
+              className="ops-sw ops-sw-lg"
+              data-testid="flag-addon-expense"
+              onClick={() => setDraft((d) => ({ ...d, addons: { ...d.addons, expense: !d.addons.expense } }))}
+            >
+              <span />
+            </button>
+          </div>
+          <p className="ops-attaddon-desc">
+            팀원이 영수증 사진 한 장과 함께 주차비·주유비·소모품·식대를 청구하면, 관리자가 영수증을 보고 승인·반려하고 월별 정산을 CSV로 받습니다.
+          </p>
+          <ul className="ops-attaddon-feats">
+            <li><AdminIcon name="check" size={13} /><span>팀원: 영수증 사진 첨부(미리보기) · 항목 5종 · 결제수단 3종 · 현장 연결 · 대기 중 수정/취소</span></li>
+            <li><AdminIcon name="check" size={13} /><span>관리자: 영수증 확대 모달 · 승인/반려(사유 필수) · 월·팀·항목·상태 필터 · 월별 정산 CSV</span></li>
+            <li><AdminIcon name="check" size={13} /><span>영수증 사진은 비공개 저장소(expense-receipts) — 회사·본인(관리자는 회사 전체)만 보기</span></li>
+          </ul>
+          <div className="ops-attaddon-state">
+            <span className={`ops-attaddon-pill${draft.addons.expense ? ' is-on' : ''}`} data-testid="flag-addon-expense-state">
+              {draft.addons.expense ? 'ON' : 'OFF'}
+            </span>
+            <span className="ops-attaddon-state-txt">
+              {draft.addons.expense
+                ? `${company.name}에 적용 예정 — [저장]을 누르면 이 회사 관리자 사이드바·팀원 전체메뉴에 경비·영수증 메뉴가 붙어요`
+                : `${company.name}에는 꺼져 있음 (기본값 OFF) — 켠 회사만 사이드바·전체메뉴에 경비·영수증 메뉴가 붙어요`}
+            </span>
+          </div>
+          <div className="ops-attaddon-meta">
+            저장 위치 <code>companies.feature_flags.addons.expense</code> · 기본값 OFF · 출퇴근 관리 스위치와 서로 덮어쓰지 않고 함께 보존됩니다
+          </div>
+        </div>
+
         <div className="ops-flag-cols">
           <div className="ops-flag-col">
             <div className="ops-flag-colh">

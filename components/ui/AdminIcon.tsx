@@ -69,6 +69,9 @@ const IC = {
   download: <><path d="M12 4.5v10M8 10.7l4 4 4-4M5 19.5h14" /></>,
   pin: <><path d="M12 20.6s6.1-5.4 6.1-10.2a6.1 6.1 0 1 0-12.2 0c0 4.8 6.1 10.2 6.1 10.2z" /><circle cx="12" cy="10.2" r="2.1" /></>,
   info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v4.8M12 7.8v.4" /></>,
+  // 현장 경비·영수증 애드온 — 추가만 함(기존 화면 영향 0)
+  receipt: <><path d="M6 3.5h12v17l-2.4-1.6-2.4 1.6-2.4-1.6L8.4 20.5 6 18.9z" /><path d="M9 8.2h6M9 11.8h6M9 15.2h3.6" /></>,
+  wallet: <><path d="M4 7.5a2 2 0 0 1 2-2h11v3" /><rect x="4" y="7.5" width="16" height="11.5" rx="2" /><path d="M16 13.2h1.5" /></>,
 } as const satisfies Record<string, ReactNode>;
 
 export type AdminIconName = keyof typeof IC;
