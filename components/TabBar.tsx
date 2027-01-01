@@ -102,6 +102,16 @@ const TBM_ADDON_TABS: { member: Tab; admin: Tab } = {
 };
 
 // ─────────────────────────────────────────────
+// 전용 메뉴 애드온 · 근무표 · 숙직표 (companies.feature_flags.addons.dutyRoster === true 일 때만 노출)
+//   · 기본값 없음 / false(OFF) → 기존 회사는 메뉴 변화 0
+//   · 팀원: /duty (오늘·내일 당직·숙직자 · 내 근무 · 교대 요청) · 관리자: /duty/admin (근무표 관리)
+// ─────────────────────────────────────────────
+const DUTY_ADDON_TABS: { member: Tab; admin: Tab } = {
+  member: { key: "duty", path: "/duty", icon: AIcon.calendar, label: "근무표" },
+  admin: { key: "duty", path: "/duty/admin", icon: AIcon.calendar, label: "근무표·숙직표" },
+};
+
+// ─────────────────────────────────────────────
 // 개인 계정 메뉴 (1인 작업공간 — 휴가·팀원·관리자 대시보드 없음)
 //   회사 메뉴(TABS)에서 휴가신청을 빼고, 라벨 3개를 개인용으로 바꾸고, 설정을 더한다.
 // ─────────────────────────────────────────────
@@ -320,6 +330,7 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
   );
   // 전용 메뉴 애드온(관리자 사이드바) — 스위치가 ON 인 것만, TBM 일지 → 경비·영수증 → 출퇴근 순. OFF 면 빈 배열(기존과 동일)
   const addonSideItems: Tab[] = [
+    ...(flags?.addons?.dutyRoster === true ? [DUTY_ADDON_TABS.admin] : []),
     ...(flags?.addons?.tbm === true ? [TBM_ADDON_TABS.admin] : []),
     ...(flags?.addons?.expense === true ? [EXPENSE_ADDON_TABS.admin] : []),
     ...(flags?.addons?.attendance === true ? [ATTENDANCE_ADDON_TABS.admin] : []),
@@ -376,7 +387,7 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
             })}
           </div>
         ))}
-        {/* 전용 메뉴 애드온 — 회사 스위치(addons.tbm · addons.expense · addons.attendance)가 ON 일 때만 (각각 독립) */}
+        {/* 전용 메뉴 애드온 — 회사 스위치(addons.dutyRoster · addons.tbm · addons.expense · addons.attendance)가 ON 일 때만 (각각 독립) */}
         {addonSideItems.length > 0 && (
           <div className="lf-as-grp is-addon">
             {!mini && <div className="lf-as-gtitle is-addon">애드온</div>}
@@ -498,7 +509,7 @@ function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] 
     .map((g) => ({ id: g.id, name: g.name, items: g.keys.map((k) => byKey.get(k)).filter(Boolean) as Tab[] }))
     .filter((g) => g.items.length > 0);
   // 전용 메뉴 애드온(TBM 일지 · 경비·영수증 · 출퇴근) — 켜진 회사만 맨 앞 '애드온' 그룹에 붙는다(TBM → 경비 → 출퇴근 순)
-  const addonItems = [byKey.get("tbm"), byKey.get("expense"), byKey.get("attendance")].filter(Boolean) as Tab[];
+  const addonItems = [byKey.get("duty"), byKey.get("tbm"), byKey.get("expense"), byKey.get("attendance")].filter(Boolean) as Tab[];
   if (addonItems.length > 0) groups.unshift({ id: "addon", name: "애드온", items: addonItems });
   return groups;
 }
@@ -509,6 +520,7 @@ function BottomTabBar({ active, mode, flags }: { active: string; mode: AccountMo
   // 전용 메뉴 애드온(TBM 일지 · 경비·영수증 · 출퇴근) — 스위치가 true 일 때만 전체메뉴 맨 앞에 추가(개인 계정 제외)
   //  · 셋 다 OFF 면 baseTabs 배열을 그대로 넘긴다(기존 화면 변화 0)
   const addonTabs: Tab[] = mode === "personal" ? [] : [
+    ...(flags?.addons?.dutyRoster === true ? [mode === "company_admin" ? DUTY_ADDON_TABS.admin : DUTY_ADDON_TABS.member] : []),
     ...(flags?.addons?.tbm === true ? [mode === "company_admin" ? TBM_ADDON_TABS.admin : TBM_ADDON_TABS.member] : []),
     ...(flags?.addons?.expense === true ? [mode === "company_admin" ? EXPENSE_ADDON_TABS.admin : EXPENSE_ADDON_TABS.member] : []),
     ...(flags?.addons?.attendance === true ? [mode === "company_admin" ? ATTENDANCE_ADDON_TABS.admin : ATTENDANCE_ADDON_TABS.member] : []),
@@ -686,7 +698,7 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
                   {g.items.map((t) => {
                     const on = t.key === active;
                     const fault = t.key === "fault";
-                    const addon = t.key === "attendance" || t.key === "expense" || t.key === "tbm";
+                    const addon = t.key === "attendance" || t.key === "expense" || t.key === "tbm" || t.key === "duty";
                     return (
                       <button
                         key={t.key}

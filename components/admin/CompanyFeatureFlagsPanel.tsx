@@ -307,6 +307,52 @@ export default function CompanyFeatureFlagsPanel({
           </div>
         </div>
 
+        {/* 전용 메뉴 애드온 · 근무표 · 숙직표 (기본 OFF · companies.feature_flags.addons.dutyRoster) */}
+        <div className={`ops-attaddon${draft.addons.dutyRoster ? ' is-on' : ''}`} data-testid="addon-duty-card" style={{ marginTop: 10 }}>
+          <div className="ops-attaddon-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="ops-attaddon-kicker">전용 메뉴 애드온 · 기본 OFF</div>
+              <h4 className="ops-attaddon-title">
+                <span className="ops-swic"><AdminIcon name="calendar" size={17} /></span>
+                근무표·숙직표 관리
+              </h4>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.addons.dutyRoster}
+              aria-label={`${company.name} 근무표·숙직표 관리 애드온 ${draft.addons.dutyRoster ? '끄기' : '켜기'}`}
+              className="ops-sw ops-sw-lg"
+              data-testid="flag-addon-duty"
+              onClick={() => setDraft((d) => ({ ...d, addons: { ...d.addons, dutyRoster: !d.addons.dutyRoster } }))}
+            >
+              <span />
+            </button>
+          </div>
+          <p className="ops-attaddon-desc">
+            팀원은 오늘·내일 당직·숙직자에게 바로 전화하거나 고장을 접수하고, 내 근무 날짜를 눌러 맞교대·대타를 요청합니다. 관리자는 월간 근무표를 자동 순번으로 채우고 연차 충돌을 확인하며, 근무시간 외·주말/공휴일 고장을 당직·숙직자에게 자동 배정합니다.
+          </p>
+          <ul className="ops-attaddon-feats">
+            <li><AdminIcon name="check" size={13} /><span>팀원: 오늘·내일 당직·숙직자 카드(전화·고장접수) · 내 근무 · 전체 근무표 · 교대 요청</span></li>
+            <li><AdminIcon name="check" size={13} /><span>맞교대·대타 요청 → 상대 수락 → (즉시 자동 반영 또는 관리자 승인) → 양쪽 근무표·오늘 카드 즉시 갱신</span></li>
+            <li><AdminIcon name="check" size={13} /><span>관리자: 월간 달력 ↔ 매트릭스 · 자동 순번 채우기(연차 회피) · 표 인쇄·PDF · 밴드 공지 문구 복사</span></li>
+            <li><AdminIcon name="check" size={13} /><span>고장 자동 배정: 평일 근무시간 외·주말/공휴일 → 그날 당직·숙직자 (스위치 1개 · 기본 ON)</span></li>
+          </ul>
+          <div className="ops-attaddon-state">
+            <span className={`ops-attaddon-pill${draft.addons.dutyRoster ? ' is-on' : ''}`} data-testid="flag-addon-duty-state">
+              {draft.addons.dutyRoster ? 'ON' : 'OFF'}
+            </span>
+            <span className="ops-attaddon-state-txt">
+              {draft.addons.dutyRoster
+                ? `${company.name}에 적용 예정 — [저장]을 누르면 이 회사 관리자 사이드바·팀원 전체메뉴에 근무표·숙직표 메뉴가 붙어요`
+                : `${company.name}에는 꺼져 있음 (기본값 OFF) — 켠 회사만 사이드바·전체메뉴에 근무표·숙직표 메뉴가 붙어요`}
+            </span>
+          </div>
+          <div className="ops-attaddon-meta">
+            저장 위치 <code>companies.feature_flags.addons.dutyRoster</code> · 기본값 OFF · 출퇴근·경비·TBM 스위치와 서로 덮어쓰지 않고 함께 보존됩니다
+          </div>
+        </div>
+
         <div className="ops-flag-cols">
           <div className="ops-flag-col">
             <div className="ops-flag-colh">

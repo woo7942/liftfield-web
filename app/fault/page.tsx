@@ -465,9 +465,29 @@ export default function FaultPage() {
       }
 
       // ── 알림 수신 대상 결정 ──
-      const recipients = pickMembers
+      let recipients = pickMembers
         ? users.filter(u => selectedMemberIds.includes(u.id))
         : users.filter(u => u.team === siteTeam);
+      let autoDutyLabel = '';
+      // 근무표·숙직표 애드온(기본 OFF) — 평일 근무시간 외·주말/공휴일이면 그날 당직·숙직자에게 자동 배정.
+      //  · 애드온 OFF 회사 · 규칙 OFF · 평일 근무시간 → RPC 가 0행을 돌려주므로 기존 팀 알림 그대로(변경 0)
+      //  · 수신자를 직접 고른 경우(pickMembers)는 그 선택을 존중한다
+      if (!pickMembers && userInfo?.company_id) {
+        try {
+          const { data: rx, error: rxErr } = await supabase.rpc('lf_resolve_fault_recipients', {
+            p_company_id: userInfo.company_id,
+            p_at: now,
+          });
+          if (!rxErr && Array.isArray(rx) && rx.length > 0) {
+            const ids = new Set(rx.map((x: any) => String(x.user_id || x.userId || '')));
+            const picked = users.filter((u: any) => ids.has(String(u.id)));
+            if (picked.length > 0) {
+              recipients = picked;
+              autoDutyLabel = rx.map((x: any) => `${x.shift === 'night' ? '숙직' : '당직'} ${x.user_name || ''}`.trim()).join(' · ');
+            }
+          }
+        } catch { /* 애드온 미적용·함수 없음 → 기존 팀 알림 유지 */ }
+      }
 
       await sendFaultPush(recipients, form.siteName, form.hogiNo, form.content);
 
@@ -477,7 +497,9 @@ export default function FaultPage() {
       toast.success(
         pickMembers
           ? `고장신고가 접수되었습니다! 선택하신 팀원 ${recipients.length}명에게 알림이 전송됩니다.`
-          : '고장신고가 접수되었습니다! 해당 팀 전체에게 알림이 전송됩니다.'
+          : autoDutyLabel
+            ? `근무시간 외 고장접수 — 오늘 ${autoDutyLabel}에게 자동 배정 알림을 전송했습니다.`
+            : '고장신고가 접수되었습니다! 해당 팀 전체에게 알림이 전송됩니다.'
       );
     } catch (e: any) {
       toast.error('오류: ' + e.message);

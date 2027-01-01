@@ -4,11 +4,11 @@
 //
 //  구조: { hiddenMenus?: string[], customAddonEnabled?: boolean, customMenus?: { id, label }[],
 //          addons?: { attendance?: boolean, expense?: boolean, tbm?: boolean } }
-//   · null · 빈 객체 · 키 없음 → 기본 메뉴 10종 전부 ON · 전용 메뉴 애드온 OFF · 출퇴근 관리 OFF · 현장 경비 OFF · TBM 일지 OFF
+//   · null · 빈 객체 · 키 없음 → 기본 메뉴 10종 전부 ON · 전용 메뉴 애드온 OFF · 출퇴근 관리 OFF · 현장 경비 OFF · TBM 일지 OFF · 근무표·숙직표 OFF
 //     (기존 회사 사용자 화면은 100% 그대로 — 숨김 메뉴가 있을 때만 TabBar 가 그 항목을 뺀다)
-//   · addons.attendance / addons.expense / addons.tbm 는 회사별 전용 메뉴 애드온 스위치 — 기본값 없음/ false(OFF).
+//   · addons.attendance / addons.expense / addons.tbm / addons.dutyRoster 는 회사별 전용 메뉴 애드온 스위치 — 기본값 없음/ false(OFF).
 //     운영자 콘솔(/admin)에서 명시적으로 켠 회사만 사이드바·전체메뉴에 그 메뉴가 붙는다.
-//     세 스위치는 서로 독립 — 한쪽을 저장해도 다른 쪽 값은 그대로 보존된다.
+//     네 스위치는 서로 독립 — 한쪽을 저장해도 다른 쪽 값은 그대로 보존된다.
 //   · 숨김 판정은 hiddenMenus 에 '담긴 항목만 숨김' (화이트리스트 밖 값은 무시)
 //   · DB 저장·검증은 supabase/migration_company_feature_flags.sql 의
 //     lf_admin_update_company_feature_flags RPC 가 담당한다(클라이언트는 읽기·표시만).
@@ -68,6 +68,8 @@ export interface CompanyAddonFlags {
   expense?: boolean;
   /** 안전교육 · TBM 일지 + 서명 전용 메뉴 애드온 — 기본 OFF (true 일 때만 노출) */
   tbm?: boolean;
+  /** 근무표 · 숙직표 (초심플 고장 자동 배정판) 전용 메뉴 애드온 — 기본 OFF (true 일 때만 노출) */
+  dutyRoster?: boolean;
 }
 
 export interface CompanyFeatureFlags {
@@ -81,7 +83,7 @@ export interface NormalizedFeatureFlags {
   hiddenMenus: BaseMenuKey[];
   customAddonEnabled: boolean;
   customMenus: CustomMenu[];
-  addons: { attendance: boolean; expense: boolean; tbm: boolean };
+  addons: { attendance: boolean; expense: boolean; tbm: boolean; dutyRoster: boolean };
 }
 
 export const MAX_CUSTOM_MENUS = 20;
@@ -91,7 +93,7 @@ export const EMPTY_FLAGS: NormalizedFeatureFlags = {
   hiddenMenus: [],
   customAddonEnabled: false,
   customMenus: [],
-  addons: { attendance: false, expense: false, tbm: false },
+  addons: { attendance: false, expense: false, tbm: false, dutyRoster: false },
 };
 
 function isBaseMenuKey(v: unknown): v is BaseMenuKey {
@@ -105,7 +107,7 @@ export function normalizeFeatureFlags(raw: unknown): NormalizedFeatureFlags {
     try { obj = JSON.parse(raw); } catch { obj = null; }
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    return { hiddenMenus: [], customAddonEnabled: false, customMenus: [], addons: { attendance: false, expense: false, tbm: false } };
+    return { hiddenMenus: [], customAddonEnabled: false, customMenus: [], addons: { attendance: false, expense: false, tbm: false, dutyRoster: false } };
   }
 
   const hidden: BaseMenuKey[] = [];
@@ -134,6 +136,7 @@ export function normalizeFeatureFlags(raw: unknown): NormalizedFeatureFlags {
     attendance: rawAddons.attendance === true,
     expense: rawAddons.expense === true,
     tbm: rawAddons.tbm === true,
+    dutyRoster: rawAddons.dutyRoster === true,
   };
 
   return {
@@ -182,6 +185,7 @@ export function sameFeatureFlags(a: unknown, b: unknown): boolean {
     d: na.addons.attendance,
     e: na.addons.expense,
     f: na.addons.tbm,
+    g: na.addons.dutyRoster,
   }) === JSON.stringify({
     h: [...nb.hiddenMenus].sort(),
     a: nb.customAddonEnabled,
@@ -189,6 +193,7 @@ export function sameFeatureFlags(a: unknown, b: unknown): boolean {
     d: nb.addons.attendance,
     e: nb.addons.expense,
     f: nb.addons.tbm,
+    g: nb.addons.dutyRoster,
   });
 }
 
@@ -198,6 +203,6 @@ export function toFlagsPayload(f: NormalizedFeatureFlags): CompanyFeatureFlags {
     hiddenMenus: [...f.hiddenMenus],
     customAddonEnabled: !!f.customAddonEnabled,
     customMenus: f.customMenus.map((m) => ({ id: m.id, label: m.label })),
-    addons: { attendance: f.addons.attendance === true, expense: f.addons.expense === true, tbm: f.addons.tbm === true },
+    addons: { attendance: f.addons.attendance === true, expense: f.addons.expense === true, tbm: f.addons.tbm === true, dutyRoster: f.addons.dutyRoster === true },
   };
 }
