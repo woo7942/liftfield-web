@@ -152,6 +152,14 @@ export function isAddonEnabled(key: keyof CompanyAddonFlags, flags: unknown): bo
   return normalizeFeatureFlags(flags).addons[key] === true;
 }
 
+/** 실제로 구현된 전용 메뉴 애드온 4종 중 켜진 개수 (0~4) — 운영자 콘솔 표시용 */
+export function enabledAddonCount(flags: unknown): number {
+  const a = normalizeFeatureFlags(flags).addons;
+  return [a.attendance, a.expense, a.tbm, a.dutyRoster].filter(Boolean).length;
+}
+
+export const ADDON_KEYS: (keyof CompanyAddonFlags)[] = ['attendance', 'expense', 'tbm', 'dutyRoster'];
+
 /** 기본 메뉴 스위치가 켜져 있는지 (hiddenMenus 에 없으면 ON) */
 export function isBaseMenuEnabled(key: BaseMenuKey, flags: unknown): boolean {
   return !normalizeFeatureFlags(flags).hiddenMenus.includes(key);

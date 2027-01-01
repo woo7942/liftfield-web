@@ -5,7 +5,9 @@
 // '회사별 전용 메뉴 · 기능 스위치' 패널 — companies.feature_flags(JSONB)
 //   기준 시안: work/ui-audit/operator-console-mockup/mock.js › menuPanel()
 //
-//  · 회사 칩으로 회사를 고르고, 기본 메뉴 10종 ON/OFF + 전용 커스텀 메뉴 애드온(마스터 스위치·목록·추가/삭제)
+//  · 회사 칩으로 회사를 고르고, 기본 메뉴 10종 ON/OFF + 전용 메뉴 애드온 4종(출퇴근 · 경비·영수증 · TBM 일지 · 근무표·숙직표) 스위치
+//  · (없애기) 예전 '전용 커스텀 메뉴 애드온' 박스(마스터 스위치·메뉴 이름 입력칸)는 앱에 실제 메뉴 렌더러가 없어 화면에서 뺐다
+//    — DB JSON 의 기존 customAddonEnabled · customMenus 값은 그대로 보존해 다른 곳에서 읽어도 손상되지 않는다
 //  · [저장] → 사유 입력 다이얼로그(2자 이상) → lf_admin_update_company_feature_flags RPC
 //      (서버가 super_admin 확인 · 사유 검증 · admin_audit_logs 에 before/after 기록)
 //  · 저장 전까지는 이 화면의 '초안'만 바뀐다 — 실제 회사 화면(TabBar)은 [저장] 이후에만 바뀐다
@@ -17,7 +19,7 @@ import AdminIcon from '@/components/ui/AdminIcon';
 import { useToast } from '@/components/ui/UiFeedbackProvider';
 import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
 import {
-  BASE_MENUS, MAX_CUSTOM_LABEL, MAX_CUSTOM_MENUS,
+  BASE_MENUS, enabledAddonCount,
   normalizeFeatureFlags, sameFeatureFlags, toFlagsPayload,
   type BaseMenuKey, type NormalizedFeatureFlags,
 } from '@/lib/featureFlags';
@@ -53,13 +55,11 @@ export default function CompanyFeatureFlagsPanel({
   );
   const savedKey = JSON.stringify(savedFlags);
   const [draft, setDraft] = useState<NormalizedFeatureFlags>(savedFlags);
-  const [addonName, setAddonName] = useState('');
   const [saving, setSaving] = useState(false);
 
   // 회사를 바꾸거나 저장된 값이 갱신되면 초안을 저장값으로 되돌린다
   useEffect(() => {
     setDraft(savedFlags);
-    setAddonName('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company?.id, savedKey]);
 
@@ -88,27 +88,12 @@ export default function CompanyFeatureFlagsPanel({
     });
   };
 
-  const addCustomMenu = () => {
-    const label = addonName.trim().slice(0, MAX_CUSTOM_LABEL);
-    if (!label) { toast.info('추가할 전용 메뉴 이름을 입력해 주세요.'); return; }
-    if (!draft.customAddonEnabled) { toast.info('먼저 [전용 메뉴 애드온 사용]을 켜 주세요.'); return; }
-    if (draft.customMenus.length >= MAX_CUSTOM_MENUS) { toast.info(`전용 메뉴는 최대 ${MAX_CUSTOM_MENUS}개까지 붙일 수 있어요.`); return; }
-    if (draft.customMenus.some((m) => m.label === label)) { toast.info('같은 이름의 전용 메뉴가 이미 있어요.'); return; }
-    const id = `menu-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-    setDraft((d) => ({ ...d, customMenus: [...d.customMenus, { id, label }] }));
-    setAddonName('');
-  };
-
-  const removeCustomMenu = (id: string) => {
-    setDraft((d) => ({ ...d, customMenus: d.customMenus.filter((m) => m.id !== id) }));
-  };
-
   const save = async () => {
     if (!canSave) return;
     const reason = await reasonDlg.ask({
       title: `"${company.name}" 메뉴 설정을 저장할까요?`,
       targetLabel: company.name,
-      description: '기본 메뉴 ON/OFF와 전용 메뉴 애드온을 저장해요. 이 회사 사용자 화면에만 적용되고, 변경은 사유와 함께 감사 로그에 기록돼요.',
+      description: '기본 메뉴 ON/OFF와 전용 메뉴 애드온(출퇴근 · 경비·영수증 · TBM 일지 · 근무표·숙직표) 스위치를 저장해요. 이 회사 사용자 화면에만 적용되고, 변경은 사유와 함께 감사 로그에 기록돼요.',
       confirmLabel: '저장',
       requireReason: true,
     });
@@ -141,7 +126,7 @@ export default function CompanyFeatureFlagsPanel({
       </div>
       <div className="lf-p12-card-b ops-flag-b">
         <p className="ops-flag-hint">
-          회사마다 쓰는 메뉴가 다릅니다. 기본 메뉴는 켜고 끄고, 그 회사만의 전용 메뉴는 애드온으로 붙입니다.
+          회사마다 쓰는 메뉴가 다릅니다. 기본 메뉴는 켜고 끄고, 그 회사만의 전용 메뉴 애드온은 아래 스위치로 켜고 끕니다.
           모든 변경은 사유와 함께 감사 로그에 기록됩니다.
         </p>
 
@@ -157,7 +142,7 @@ export default function CompanyFeatureFlagsPanel({
                 data-testid={`flag-company-${c.id}`}
                 onClick={() => onSelect(c.id)}
               >
-                {c.name} <span className="n">전용 {f.customMenus.length}</span>
+                {c.name} <span className="n">애드온 {enabledAddonCount(f)}/4</span>
               </button>
             );
           })}
@@ -383,81 +368,6 @@ export default function CompanyFeatureFlagsPanel({
             </div>
           </div>
 
-          <div className="ops-flag-col">
-            <div className="ops-flag-colh">
-              <b>전용 커스텀 메뉴 애드온</b>
-              <span>이 회사만 보임</span>
-            </div>
-            <div className="ops-swrow is-master">
-              <span className="ops-swic"><AdminIcon name="plug" size={16} /></span>
-              <div className="ops-swtxt"><b>전용 메뉴 애드온 사용</b><span>켜면 이 회사 관리자 화면에만 전용 메뉴가 붙습니다</span></div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.customAddonEnabled}
-                aria-label={`${company.name} 전용 메뉴 애드온 사용 ${draft.customAddonEnabled ? '끄기' : '켜기'}`}
-                className="ops-sw"
-                data-testid="flag-addon-master"
-                onClick={() => setDraft((d) => ({ ...d, customAddonEnabled: !d.customAddonEnabled }))}
-              >
-                <span />
-              </button>
-            </div>
-
-            <div className={`ops-addonlist${draft.customAddonEnabled ? '' : ' is-off'}`}>
-              {draft.customMenus.length === 0 ? (
-                <div className="ops-addonempty">
-                  {draft.customAddonEnabled
-                    ? '아직 전용 메뉴가 없어요. 아래에서 추가해 보세요.'
-                    : '전용 메뉴 애드온이 꺼져 있어요. 위 스위치를 켜면 붙일 수 있어요.'}
-                </div>
-              ) : draft.customMenus.map((m) => (
-                <div className="ops-addonitem" key={m.id}>
-                  <AdminIcon name="plug" size={15} />
-                  <b>{m.label}</b>
-                  <span className="lf-p12-tag is-ok ops-tag-teal">전용</span>
-                  <button
-                    type="button"
-                    className="ops-addondel"
-                    aria-label={`${m.label} 삭제`}
-                    data-testid="flag-addon-del"
-                    onClick={() => removeCustomMenu(m.id)}
-                  >
-                    <AdminIcon name="x" size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="ops-addonform">
-              <input
-                id="addonName"
-                className="lf-p12-inp"
-                type="text"
-                value={addonName}
-                maxLength={MAX_CUSTOM_LABEL}
-                onChange={(e) => setAddonName(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomMenu(); } }}
-                placeholder="예) 주차장 순찰 체크표"
-                aria-label="추가할 전용 메뉴 이름"
-                data-testid="flag-addon-input"
-                disabled={!draft.customAddonEnabled}
-              />
-              <button
-                type="button"
-                className="lf-p12-b is-sec is-sm"
-                data-testid="flag-addon-add"
-                disabled={!draft.customAddonEnabled}
-                onClick={addCustomMenu}
-              >
-                <AdminIcon name="plus" size={15} />
-                <span>전용 메뉴 추가</span>
-              </button>
-            </div>
-            <p className="ops-flag-hint">
-              추가한 전용 메뉴는 이 회사 관리자 화면에만 보이고, 다른 회사에는 나타나지 않습니다.
-            </p>
-          </div>
         </div>
 
         <div className="ops-flag-foot">

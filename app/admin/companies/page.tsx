@@ -7,7 +7,7 @@ import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import AdminIcon from '@/components/ui/AdminIcon';
 import OperatorShell from '@/components/admin/OperatorShell';
 import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDialog';
-import { isSubscriptionExpired, daysUntil } from '@/lib/subscription';
+import { isSubscriptionExpired, daysUntil, representativeAdmin } from '@/lib/subscription';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
@@ -129,7 +129,11 @@ export default function AdminCompaniesPage() {
         if (u.role === 'admin') acc[cid].admin = u;
         return acc;
       }, {})
-  ).filter(c =>
+  ).map(c => {
+    // 회사 대표 관리자(created_at 가장 이른 admin) 기준 — get_company_subscription 과 같은 규칙
+    const rep = representativeAdmin(users, c.company_id);
+    return rep ? { ...c, admin: rep } : c;
+  }).filter(c =>
     !search ||
     c.company_name.toLowerCase().includes(search.toLowerCase()) ||
     c.company_id.toLowerCase().includes(search.toLowerCase())

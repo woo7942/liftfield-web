@@ -19,6 +19,7 @@ import PageTitleLogo from '@/components/PageTitleLogo';
 import { useToast } from '@/components/ui/UiFeedbackProvider';
 import { holidayOf } from '@/lib/korean-holidays';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
+import { useUniformChips } from '@/lib/useUniformChips';
 import {
   computeDayBadges, datesOfMonth, dowOf, durDisplay, durMinutes, downloadCsv, isLateClockIn, isoAddDays,
   kstDateStr, kstHM, labelFull, leaveOfDay, toCsv, ymAdd, ymLabel, ymOf,
@@ -40,7 +41,7 @@ interface DayRow {
   rec: AttendanceRecord | null;
 }
 interface MonthRow {
-  member: Member; present: number; direct: number; late: number; leave: number; half: number; miss: number; rate: number;
+  member: Member; present: number; direct: number; late: number; leave: number; half: number; miss: number; denom: number; rate: number;
 }
 
 const STATUSES = ['전체', '정상', '직출·직퇴', '지각', '연차·휴가', '미체크'] as const;
@@ -210,6 +211,8 @@ export default function AttendanceAdminPage() {
   }, [siteCoords]);
 
   // ─── 일별 계산 ───
+  //   · 주말·공휴일에도 근무가 있는 회사라(보스: "근무가 있기 때문에 주말·공휴일 다 상관없어 우린") 휴무일 빈 화면으로 숨기지 않는다
+  //     → 실제 출근 기록(또는 승인 휴가)이 있는 팀원만 그대로 표시하고, 기록 없는 팀원은 '미체크'로 세지 않는다
   const dailyData = useMemo(() => {
     const dow = dowOf(date);
     const hol = holidayOf(date);
@@ -218,21 +221,23 @@ export default function AttendanceAdminPage() {
     const recByUser: Record<string, AttendanceRecord> = {};
     for (const r of dailyRecords) if (r.work_date === date) recByUser[r.user_id] = r;
 
-    const teamRows: DayRow[] = members
-      .filter((m) => team === '전체' || m.team === team)
-      .map((m) => {
-        const rec = recByUser[m.id] || null;
-        const lv = leaveOfDay(leaves, m.id, date);
-        if (lv && lv.type !== '반차') return { member: m, kind: 'leave' as const, badges: ['연차'], rec: null };
-        if (rec && rec.clock_in_at) {
-          const badges = [...computeDayBadges({
-            clockInAt: rec.clock_in_at, clockOutAt: rec.clock_out_at, inIsDirect: rec.in_is_direct, outIsDirect: rec.out_is_direct,
-          }), ...(lv && lv.type === '반차' ? ['반차'] : [])];
-          return { member: m, kind: 'work' as const, badges, rec };
-        }
-        if (lv) return { member: m, kind: 'leave' as const, badges: ['반차'], rec: null };
-        return { member: m, kind: 'miss' as const, badges: ['미체크'], rec: null };
-      });
+    const teamRows: DayRow[] = [];
+    for (const m of members) {
+      if (team !== '전체' && m.team !== team) continue;
+      const rec = recByUser[m.id] || null;
+      const lv = leaveOfDay(leaves, m.id, date);
+      if (lv && lv.type !== '반차') { teamRows.push({ member: m, kind: 'leave', badges: ['연차'], rec: null }); continue; }
+      if (rec && rec.clock_in_at) {
+        const badges = [...computeDayBadges({
+          clockInAt: rec.clock_in_at, clockOutAt: rec.clock_out_at, inIsDirect: rec.in_is_direct, outIsDirect: rec.out_is_direct,
+        }), ...(lv && lv.type === '반차' ? ['반차'] : [])];
+        teamRows.push({ member: m, kind: 'work', badges, rec });
+        continue;
+      }
+      if (lv) { teamRows.push({ member: m, kind: 'leave', badges: ['반차'], rec: null }); continue; }
+      if (off) continue; // 주말·공휴일: 기록 없는 팀원은 근무 대상이 아니므로 미체크로 세지 않는다
+      teamRows.push({ member: m, kind: 'miss', badges: ['미체크'], rec: null });
+    }
 
     const st = { total: teamRows.length, present: 0, direct: 0, directIn: 0, directOut: 0, leave: 0, half: 0, late: 0, miss: 0 };
     for (const r of teamRows) {
@@ -246,21 +251,31 @@ export default function AttendanceAdminPage() {
       if (has('미체크')) st.miss++;
     }
     const filtered = teamRows.filter((r) => matchStatus(r, status));
-    return { off, weekend, hol, teamRows, filtered, st, total: st.total };
+    const offLabel = off ? (hol ? hol.name : weekend ? (dow === 6 ? '토요일' : '일요일') : '') : '';
+    return { off, weekend, hol, offLabel, teamRows, filtered, st, total: st.total };
   }, [date, dailyRecords, members, leaves, team, status]);
 
   // ─── 월별 계산 ───
+  //   · 기본 근무일 = 평일(월~금) · 법정공휴일 제외 · 오늘까지만(미래 날짜는 미체크로 세지 않는다)
+  //   · 주말·공휴일이라도 실제 출근 기록이 있는 날은 그 달 근무일로 함께 집계한다(해당 근무자만 분모에 포함 · 기록 없는 팀원은 미체크 아님)
   const monthlyData = useMemo(() => {
     const todayS = kstDateStr(new Date());
     const allDays = datesOfMonth(month);
-    // 근무일 = 평일(월~금) · 법정공휴일 제외 · 오늘까지만 집계(미래 날짜는 미체크로 세지 않는다)
-    const workdays = allDays.filter((ds) => dowOf(ds) % 6 !== 0 && !holidayOf(ds) && ds <= todayS);
+    const baseDays = allDays.filter((ds) => dowOf(ds) % 6 !== 0 && !holidayOf(ds) && ds <= todayS);
+    const baseSet = new Set(baseDays);
     const recByKey: Record<string, AttendanceRecord> = {};
     for (const r of monthRecords) recByKey[`${r.user_id}|${r.work_date}`] = r;
+    const extraSet = new Set<string>();
+    for (const r of monthRecords) {
+      const ds = r.work_date;
+      if (!ds || baseSet.has(ds) || !ds.startsWith(month) || ds > todayS) continue;
+      if (r.clock_in_at) extraSet.add(ds);
+    }
+    const extraDays = Array.from(extraSet).sort();
     const teamRows = members.filter((m) => team === '전체' || m.team === team);
     const rows: MonthRow[] = teamRows.map((m) => {
       let present = 0, direct = 0, late = 0, leave = 0, half = 0, miss = 0;
-      for (const ds of workdays) {
+      for (const ds of baseDays) {
         const rec = recByKey[`${m.id}|${ds}`];
         const lv = leaveOfDay(leaves, m.id, ds);
         if (lv && lv.type !== '반차') { leave++; continue; }
@@ -275,16 +290,29 @@ export default function AttendanceAdminPage() {
           miss++;
         }
       }
-      const denom = workdays.length - leave;
+      let denom = baseDays.length - leave;
+      for (const ds of extraDays) {
+        const rec = recByKey[`${m.id}|${ds}`];
+        if (!rec || !rec.clock_in_at) continue;
+        present++; denom++;
+        if (rec.in_is_direct || rec.out_is_direct) direct++;
+        if (isLateClockIn(rec.clock_in_at)) late++;
+        const lv = leaveOfDay(leaves, m.id, ds);
+        if (lv && lv.type === '반차') half++;
+      }
       const rate = denom > 0 ? Math.round((present / denom) * 100) : 0;
-      return { member: m, present, direct, late, leave, half, miss, rate };
+      return { member: m, present, direct, late, leave, half, miss, denom, rate };
     });
-    const tot = { workdays: workdays.length, present: 0, direct: 0, late: 0, leave: 0, half: 0, miss: 0 };
+    const workdays = baseDays.length + extraDays.length;
+    const tot = { workdays, present: 0, direct: 0, late: 0, leave: 0, half: 0, miss: 0 };
     for (const r of rows) { tot.present += r.present; tot.direct += r.direct; tot.late += r.late; tot.leave += r.leave; tot.half += r.half; tot.miss += r.miss; }
-    const denom = tot.workdays * rows.length - tot.leave;
-    const totalRate = denom > 0 ? Math.round((tot.present / denom) * 100) : 0;
-    return { workdays: workdays.length, rows, tot, totalRate };
+    const denomSum = rows.reduce((a, r) => a + r.denom, 0);
+    const totalRate = denomSum > 0 ? Math.round((tot.present / denomSum) * 100) : 0;
+    return { workdays, baseWorkdays: baseDays.length, extraWorkdays: extraDays.length, rows, tot, denomSum, totalRate };
   }, [month, monthRecords, members, leaves, team]);
+
+  // 필터 칩(팀 · 상태) — 글자 길이와 상관없이 같은 폭으로 칼각 정렬
+  const chipRef = useUniformChips<HTMLDivElement>([phase, teamNames.join('|'), tab, team, status, dailyData.off]);
 
   // ─── 날짜 · 월 이동 ───
   const goDate = (ds: string) => { setDate(ds); setMonth(ymOf(ds)); };
@@ -294,7 +322,6 @@ export default function AttendanceAdminPage() {
   // ─── CSV 다운로드 (실제 파일) ───
   const onCsv = () => {
     if (tab === 'daily') {
-      if (dailyData.off) { toast.info('휴무일은 내려받을 출퇴근 기록이 없어요.'); return; }
       const rows: unknown[][] = [[
         '날짜', '팀', '이름', '상태', '출근', '퇴근', '근무시간',
         '출근 위치', '출근 거리(m)', '출근 판정', '출근 직출', '퇴근 위치', '퇴근 거리(m)', '퇴근 판정', '퇴근 직퇴', '메모',
@@ -320,7 +347,7 @@ export default function AttendanceAdminPage() {
     } else {
       const rows: unknown[][] = [['월', '팀', '이름', '출근(일)', '직출·직퇴(건)', '지각(일)', '연차·반차(일)', '미체크(일)', '출근율(%)']];
       for (const r of monthlyData.rows) {
-        rows.push([month, r.member.team, r.member.name, r.present, r.direct, r.late, r.leave + r.half, r.miss, r.rate]);
+        rows.push([month, r.member.team, r.member.name, r.present, r.direct, r.late, r.leave + r.half, r.miss, r.denom > 0 ? r.rate : '']);
       }
       rows.push(['합계', '', `${monthlyData.rows.length}명`, monthlyData.tot.present, monthlyData.tot.direct, monthlyData.tot.late,
         monthlyData.tot.leave + monthlyData.tot.half, monthlyData.tot.miss, monthlyData.totalRate]);
@@ -376,15 +403,15 @@ export default function AttendanceAdminPage() {
         return [
           { cls: 'k1', ico: AttArrowIn(17), lbl: '출근 완료', val: t.present, unit: '일', sub: `출근율 ${monthlyData.totalRate}%`, bar: monthlyData.totalRate },
           { cls: 'k2', ico: AttSwap(17), lbl: '직출·직퇴', val: t.direct, unit: '건', sub: '직출·직퇴 기록 합계', bar: t.present ? (t.direct / t.present) * 100 : 0 },
-          { cls: 'k3', ico: AttCalendar(17), lbl: '연차·휴가', val: t.leave + t.half, unit: '일', sub: `연차 ${t.leave} · 반차 ${t.half}`, bar: t.workdays * n ? ((t.leave + t.half) / (t.workdays * n)) * 100 : 0 },
+          { cls: 'k3', ico: AttCalendar(17), lbl: '연차·휴가', val: t.leave + t.half, unit: '일', sub: `연차 ${t.leave} · 반차 ${t.half}`, bar: monthlyData.denomSum ? ((t.leave + t.half) / monthlyData.denomSum) * 100 : 0 },
           { cls: 'k4', ico: AttAlert(17), lbl: '미체크·지각', val: t.late + t.miss, unit: '일', sub: `지각 ${t.late} · 미체크 ${t.miss}`, bar: t.present ? ((t.late + t.miss) / t.present) * 100 : 0 },
         ];
       })();
 
   const kpiTitle = daily ? `${labelFull(date)} 기준` : `${ymLabel(month)} 누계`;
   const kpiScope = daily
-    ? `${team} · ${dailyData.total}명`
-    : `${team} · ${monthlyData.rows.length}명 · 근무일 ${monthlyData.workdays}일`;
+    ? `${team} · ${dailyData.total}명${dailyData.off ? ` · ${dailyData.offLabel} 근무 기록` : ''}`
+    : `${team} · ${monthlyData.rows.length}명 · 근무일 ${monthlyData.workdays}일${monthlyData.extraWorkdays ? `(휴일 출근 ${monthlyData.extraWorkdays}일 포함)` : ''}`;
 
   const teamCount = (t: string) => (t === '전체' ? members.length : members.filter((m) => m.team === t).length);
 
@@ -403,17 +430,13 @@ export default function AttendanceAdminPage() {
       </header>
 
       <main className="att-adm-body">
-        {!(daily && dailyData.off) && (
-          <>
-            <div className="kpi-scope">
-              <b>{kpiTitle}</b>
-              <span>{kpiScope}</span>
-            </div>
-            <div className="kpi-grid" data-testid="att-kpi">
-              {kpiCards.map((k) => <KpiCard key={k.cls} k={k} />)}
-            </div>
-          </>
-        )}
+        <div className="kpi-scope">
+          <b>{kpiTitle}</b>
+          <span>{kpiScope}</span>
+        </div>
+        <div className="kpi-grid" data-testid="att-kpi">
+          {kpiCards.map((k) => <KpiCard key={k.cls} k={k} />)}
+        </div>
 
         <section className="att-card att-adm-tools" aria-label="조회 조건">
           <div className="tools-row1">
@@ -427,6 +450,7 @@ export default function AttendanceAdminPage() {
                 <button type="button" className="sq-btn" aria-label="이전 날짜" onClick={() => shiftDate(-1)}>{AttChevL(16)}</button>
                 <label className="date-wrap" title="날짜 선택">
                   <span className="date-txt">{labelFull(date)}</span>
+                  {dailyData.offLabel && <span className="date-aux" data-testid="att-off-tag">{dailyData.offLabel}</span>}
                   {AttCalendar(15)}
                   <input type="date" className="date-in" value={date} aria-label="조회 날짜"
                     onChange={(e) => { const v = e.target.value; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) goDate(v); }} />
@@ -444,7 +468,7 @@ export default function AttendanceAdminPage() {
             <div className="tools-sp" />
           </div>
 
-          <div className="filters">
+          <div className="filters" ref={chipRef}>
             <div className="frow">
               <span className="flbl">팀</span>
               <div className="chips" role="group" aria-label="팀 필터" data-testid="att-team-chips">
@@ -470,11 +494,10 @@ export default function AttendanceAdminPage() {
           <div className="tools-row2">
             <span className="result-count" data-testid="att-count">
               {daily ? (
-                dailyData.off ? (
-                  <><b>{labelFull(date)}</b> · {dailyData.hol ? '공휴일 휴무' : '주말 휴무'}</>
-                ) : (
-                  <>표시 <b>{dailyData.filtered.length}명</b> · 전체 {dailyData.total}명{status !== '전체' ? <> · 상태 <b>{status}</b></> : null}</>
-                )
+                <>
+                  표시 <b>{dailyData.filtered.length}명</b> · 전체 {dailyData.total}명{status !== '전체' ? <> · 상태 <b>{status}</b></> : null}
+                  {dailyData.off ? <> · <b>{dailyData.offLabel}</b> 근무 기록</> : null}
+                </>
               ) : (
                 <><b>{ymLabel(month)}</b> 누계 · {monthlyData.rows.length}명 · 팀 필터만 적용</>
               )}
@@ -487,11 +510,11 @@ export default function AttendanceAdminPage() {
           <section aria-label="일별 출퇴근 현황" style={{ marginTop: 14 }}>
             {dailyLoading && !dailyRecords.length ? (
               <div className="att-card att-loading-inline" role="status">불러오는 중…</div>
-            ) : dailyData.off ? (
-              <div className="att-card empty-state" data-testid="att-daily-off">
+            ) : dailyData.filtered.length === 0 && dailyData.off && dailyData.teamRows.length === 0 && status === '전체' ? (
+              <div className="att-card empty-state" data-testid="att-daily-offempty">
                 <span className="empty-ico" aria-hidden="true">{AttCalendar(30)}</span>
-                <div className="empty-title">{dailyData.hol ? `${dailyData.hol.name} · 휴무일이에요` : '주말 · 휴무일이에요'}</div>
-                <div className="empty-sub">선택한 날짜({labelFull(date)})에는 출퇴근 집계가 없어요. 날짜를 옮기거나 ‘오늘’을 눌러 보세요.</div>
+                <div className="empty-title">{dailyData.offLabel} · 출근 기록이 없어요</div>
+                <div className="empty-sub">{labelFull(date)}에는 아직 출근 기록이 없어요. 주말·공휴일에도 출근 기록이 있으면 이 화면에 그대로 표시돼요.</div>
               </div>
             ) : dailyData.filtered.length === 0 ? (
               <div className="att-card empty-state" data-testid="att-daily-empty">
@@ -620,10 +643,12 @@ export default function AttendanceAdminPage() {
                             <td className={`num${lv ? '' : ' zero'}`}>{lv}</td>
                             <td className={`num${r.miss ? '' : ' zero'}`}>{r.miss}</td>
                             <td>
-                              <div className={`rate${r.rate < 90 ? ' low' : ''}`}>
-                                <b>{r.rate}%</b>
-                                <span className="rate-bar"><i style={{ width: `${Math.min(100, r.rate)}%` }} /></span>
-                              </div>
+                              {r.denom > 0 ? (
+                                <div className={`rate${r.rate < 90 ? ' low' : ''}`}>
+                                  <b>{r.rate}%</b>
+                                  <span className="rate-bar"><i style={{ width: `${Math.min(100, r.rate)}%` }} /></span>
+                                </div>
+                              ) : <span className="cell-dash">—</span>}
                             </td>
                           </tr>
                         );
@@ -660,7 +685,7 @@ export default function AttendanceAdminPage() {
                           <div className="msum-cell"><b>{r.late}일</b><span>지각</span></div>
                           <div className="msum-cell"><b>{lv}일</b><span>연차·반차</span></div>
                           <div className="msum-cell"><b>{r.miss}일</b><span>미체크</span></div>
-                          <div className="msum-cell rate-cell"><b>{r.rate}%</b><span>출근율</span></div>
+                          <div className="msum-cell rate-cell"><b>{r.denom > 0 ? `${r.rate}%` : '—'}</b><span>출근율</span></div>
                         </div>
                       </div>
                     );

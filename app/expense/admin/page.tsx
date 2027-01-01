@@ -19,6 +19,7 @@ import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { useToast } from '@/components/ui/UiFeedbackProvider';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
+import { useUniformChips } from '@/lib/useUniformChips';
 import {
   EXPENSE_CATEGORIES, EXPENSE_RECEIPT_BUCKET, EXPENSE_REJECT_MAX,
   buildExpenseCsvRows, catOf, dateFull, dateKo, dateShort, downloadCsv, expenseCsvFilename, expenseDbError,
@@ -318,6 +319,9 @@ export default function ExpenseAdminPage() {
     toast.success(`엑셀(CSV) 다운로드 — ${me.companyName} · ${ymLabel(ym)} · ${view.length}건 · ${won(total)}`);
   };
 
+  // 필터 칩(팀 · 항목) — 글자 길이·아이콘 유무와 상관없이 같은 폭으로 칼각 정렬 (상태 seg 는 CSS grid 로 같은 폭)
+  const chipRef = useUniformChips<HTMLElement>([phase, teamOptions.join('|'), team, cat, status, ym]);
+
   // ─── 렌더: 로딩 ───
   if (phase === 'loading') {
     return (
@@ -442,7 +446,7 @@ export default function ExpenseAdminPage() {
           </div>
         </section>
 
-        <section className="card filter-card" aria-label="월 이동과 필터">
+        <section className="card filter-card" aria-label="월 이동과 필터" ref={chipRef}>
           <div className="f-row f-row-between">
             <div className="mon-nav" role="group" aria-label="월 이동">
               <button type="button" className="mon-btn" id="monPrev" aria-label="이전 달" data-testid="exp-mon-prev" onClick={() => setYm(ymAdd(ym, -1))}>

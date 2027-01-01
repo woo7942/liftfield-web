@@ -61,3 +61,82 @@ export function nextMaxMembers(plan: string, selected: number, prev?: number | n
   if (plan === 'company') return selected && selected >= 1 ? selected : 5;
   return prev && prev >= 1 ? prev : (selected && selected >= 1 ? selected : 5);
 }
+
+// ─────────────────────────────────────────────────────────────
+// 회사 소속 멤버의 구독 = 회사 구독 통일 (2027-01-01 · 보스: "전호준도 회사소속이니까 회사 구독날짜를 따라가야하잖아")
+//   · 회사 소속 일반 멤버(account_type='company' · company_id 있음 · role='admin' 아님 · super_admin 아님)는
+//     자기 users.subscription_* 행 대신 그 회사 대표 관리자(admin) 행의 구독 플랜·상태·만료일을 따른다.
+//   · '대표 관리자' 기준은 DB RPC get_company_subscription 과 같은 규칙:
+//     company_id 같은 role='admin' 중 created_at 오름차순(없는 행은 뒤) · id 오름차순 첫 행.
+//   · 이 파일은 순수 함수만 둔다(DB·네트워크 없음) — 운영자 콘솔 표시·판정에만 쓴다.
+// ─────────────────────────────────────────────────────────────
+
+export interface SubCarrierFields {
+  id: string;
+  name?: string | null;
+  role?: string | null;
+  company_id?: string | null;
+  created_at?: string | null;
+  super_admin?: boolean | null;
+  account_type?: string | null;
+  subscription_plan?: string | null;
+  subscription_status?: string | null;
+  subscription_end_date?: string | null;
+  max_members?: number | null;
+  data_deletion_at?: string | null;
+}
+
+/** 회사 대표 관리자 — get_company_subscription RPC 와 같은 규칙 (created_at 오름차순 · nulls last · id 오름차순) */
+export function representativeAdmin<T extends SubCarrierFields>(users: T[], companyId?: string | null): T | null {
+  if (!companyId || companyId === '__system__') return null;
+  const admins = users.filter((u) => u && u.company_id === companyId && u.role === 'admin' && !u.super_admin);
+  if (!admins.length) return null;
+  admins.sort((a, b) => {
+    const ca = String(a.created_at || '');
+    const cb = String(b.created_at || '');
+    if (ca !== cb) { if (!ca) return 1; if (!cb) return -1; return ca < cb ? -1 : 1; }
+    return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+  });
+  return admins[0];
+}
+
+/** 회사 소속 일반 멤버인가 (계정 유형 company · company_id 있음 · 관리자/super_admin 아님) */
+export function isCompanyMember(u: SubCarrierFields): boolean {
+  if (u.super_admin) return false;
+  if (u.role === 'admin') return false;
+  if (!u.company_id || u.company_id === '__system__') return false;
+  if (u.account_type && u.account_type !== 'company') return false;
+  return true;
+}
+
+export interface EffectiveSubscription {
+  /** self = 본인 행 기준 · company = 회사 대표 관리자 행 기준(회사 소속 일반 멤버) */
+  source: 'self' | 'company';
+  /** 기준이 되는 행의 id (본인 또는 회사 대표 관리자) */
+  carrierId: string;
+  carrierName: string;
+  subscription_plan?: string | null;
+  subscription_status?: string | null;
+  subscription_end_date?: string | null;
+  max_members?: number | null;
+  data_deletion_at?: string | null;
+}
+
+/** 운영자 콘솔 표시·판정용 '실제 적용 구독' — 회사 소속 일반 멤버는 회사(대표 관리자) 구독을 따른다 */
+export function effectiveSubscription<T extends SubCarrierFields>(u: T, all: T[]): EffectiveSubscription {
+  const self: EffectiveSubscription = {
+    source: 'self', carrierId: u.id, carrierName: String(u.name || ''),
+    subscription_plan: u.subscription_plan ?? null, subscription_status: u.subscription_status ?? null,
+    subscription_end_date: u.subscription_end_date ?? null, max_members: u.max_members ?? null,
+    data_deletion_at: u.data_deletion_at ?? null,
+  };
+  if (!isCompanyMember(u)) return self;
+  const rep = representativeAdmin(all, u.company_id);
+  if (!rep) return self; // 대표 관리자 행이 없으면 기존처럼 본인 행으로 (안전 폴백)
+  return {
+    source: 'company', carrierId: rep.id, carrierName: String(rep.name || ''),
+    subscription_plan: rep.subscription_plan ?? null, subscription_status: rep.subscription_status ?? null,
+    subscription_end_date: rep.subscription_end_date ?? null, max_members: rep.max_members ?? null,
+    data_deletion_at: rep.data_deletion_at ?? null,
+  };
+}

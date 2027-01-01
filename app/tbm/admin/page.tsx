@@ -19,6 +19,7 @@ import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { useToast } from '@/components/ui/UiFeedbackProvider';
 import { normalizeFeatureFlags } from '@/lib/featureFlags';
+import { useUniformChips } from '@/lib/useUniformChips';
 import {
   TBM_BUCKET, TBM_CHECK_ITEMS, TBM_SIGNED_URL_TTL,
   buildTbmPrintDetailHtml, buildTbmPrintListHtml, checkedCount, checksOf, dateLabel, dateShort, deriveStatus,
@@ -360,6 +361,9 @@ export default function TbmAdminPage() {
     }
   };
 
+  // 필터 칩(팀 · 상태) — 글자 길이와 상관없이 같은 폭으로 칼각 정렬
+  const chipRef = useUniformChips<HTMLDivElement>([phase, teamOptions.join('|'), team, status, ym]);
+
   // ─── 렌더: 로딩 ───
   if (phase === 'loading') {
     return (
@@ -472,7 +476,7 @@ export default function TbmAdminPage() {
               </div>
               <div className="tools-sp" />
             </div>
-            <div className="filters">
+            <div className="filters" ref={chipRef}>
               <div className="frow">
                 <span className="flbl">팀</span>
                 <div className="chips" role="group" aria-label="팀 필터" data-testid="tbm-team-chips">

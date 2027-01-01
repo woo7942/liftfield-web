@@ -169,7 +169,7 @@
   font-size: 10.5px; font-weight: 800; background: var(--navy-chip-bg); color: var(--navy-chip-fg);
   border: 1px solid var(--navy-chip-line); white-space: nowrap; letter-spacing: .02em;
 }
-.lf-duty .seg { display: inline-flex; background: var(--surface3); border-radius: 12px; padding: 3px; gap: 2px;
+.lf-duty .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: center; background: var(--surface3); border-radius: 12px; padding: 3px; gap: 2px;
 }
 .lf-duty .seg button {
   height: 36px; padding: 0 15px; border: 0; border-radius: 9px; background: transparent;

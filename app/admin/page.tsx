@@ -10,8 +10,8 @@ import { useAdminReason, adminRpcError } from '@/components/admin/AdminReasonDia
 import OperatorShell, { isOperatorViewKey, type OperatorViewKey } from '@/components/admin/OperatorShell';
 import CompanyFeatureFlagsPanel from '@/components/admin/CompanyFeatureFlagsPanel';
 import OperatorApiMonitor from '@/components/admin/OperatorApiMonitor';
-import { normalizeFeatureFlags, type NormalizedFeatureFlags } from '@/lib/featureFlags';
-import { createdFromKind, isSubscriptionExpired, daysUntil, endOfKstDayIso, maxMemberOptions, nextMaxMembers } from '@/lib/subscription';
+import { normalizeFeatureFlags, enabledAddonCount, type NormalizedFeatureFlags } from '@/lib/featureFlags';
+import { createdFromKind, isSubscriptionExpired, daysUntil, endOfKstDayIso, maxMemberOptions, nextMaxMembers, effectiveSubscription, representativeAdmin } from '@/lib/subscription';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 
@@ -36,6 +36,7 @@ interface UserDoc {
   subscription_end_date?: string;
   max_members?: number;
   data_deletion_at?: string;
+  account_type?: string;
 }
 
 interface QnaDoc {
@@ -224,9 +225,17 @@ export default function AdminPage() {
     }
   };
 
+  // ── 구독 표시·판정 통일 (보스: "전호준도 회사소속이니까 회사 구독날짜를 따라가야하잖아") ──
+  //    회사 소속 일반 멤버는 자기 users.subscription_* 대신 그 회사 대표 관리자(admin 행 · get_company_subscription 규칙)의 구독을 따른다
+  const subOf = (u: UserDoc) => effectiveSubscription(u, users);
+  const expiredOf = (u: UserDoc) => {
+    const s = subOf(u);
+    return s.subscription_status === 'expired' || isSubscriptionExpired(s.subscription_end_date);
+  };
+
   // ── 필터된 유저 ──
   const filteredUsers = users.filter(u => {
-    const matchPlan = planFilter === '전체' || u.subscription_plan === planFilter;
+    const matchPlan = planFilter === '전체' || subOf(u).subscription_plan === planFilter;
     const matchSearch = !searchText ||
       u.name.includes(searchText) ||
       u.email.includes(searchText) ||
@@ -237,7 +246,7 @@ export default function AdminPage() {
   // ── Company 목록 ──
   const companies = Object.values(
     users
-      .filter(u => u.company_id && u.subscription_plan === 'company' && !u.super_admin)
+      .filter(u => u.company_id && subOf(u).subscription_plan === 'company' && !u.super_admin)
       .reduce<Record<string, { company_id: string; company_name: string; members: UserDoc[]; admin?: UserDoc }>>((acc, u) => {
         const cid = u.company_id!;
         if (!acc[cid]) acc[cid] = { company_id: cid, company_name: u.company_display_name || cid, members: [] };
@@ -252,12 +261,11 @@ export default function AdminPage() {
   //  · 만료 기준은 isSubscriptionExpired(KST 그날 23:59:59 까지 유효) 하나로 통일
   //  · 가입경로는 createdFromKind('web_signup' 포함) 로 셈 → 앱%+웹%=100%
   const realUsers = users.filter(u => !u.super_admin);
-  const expiredOf = (u: UserDoc) => isSubscriptionExpired(u.subscription_end_date);
   const stats = {
     total:       realUsers.length,
-    trial:       realUsers.filter(u => u.subscription_plan === 'trial').length,
-    pro:         realUsers.filter(u => u.subscription_plan === 'pro').length,
-    company:     realUsers.filter(u => u.subscription_plan === 'company').length,
+    trial:       realUsers.filter(u => subOf(u).subscription_plan === 'trial').length,
+    pro:         realUsers.filter(u => subOf(u).subscription_plan === 'pro').length,
+    company:     realUsers.filter(u => subOf(u).subscription_plan === 'company').length,
     expired:     realUsers.filter(expiredOf).length,
     fromWeb:     realUsers.filter(u => createdFromKind(u.created_from) === 'web').length,
     fromApp:     realUsers.filter(u => createdFromKind(u.created_from) === 'app').length,
@@ -267,10 +275,11 @@ export default function AdminPage() {
   // ── 구독 수정 열기 ──
   const openEditUser = (u: UserDoc) => {
     setEditUser(u);
-    setEditPlan(u.subscription_plan || 'trial');
-    setEditStatus(u.subscription_status || 'active');
-    setEditEndDate(u.subscription_end_date ? u.subscription_end_date.split('T')[0] : '');
-    setEditMaxMembers(u.max_members || 5);
+    const s = subOf(u);
+    setEditPlan(s.subscription_plan || 'trial');
+    setEditStatus(s.subscription_status || 'active');
+    setEditEndDate(s.subscription_end_date ? s.subscription_end_date.split('T')[0] : '');
+    setEditMaxMembers(s.max_members || 5);
   };
 
   // ── 구독 저장 (P1-1: 사유 필수 래퍼 RPC) ──
@@ -522,12 +531,15 @@ export default function AdminPage() {
         countOf('fault_reports', (q) => q.neq('status', '완료')),
       ]);
       const now = new Date();
-      // 만료 기준은 lib/subscription 하나로 통일 (KST 그날 23:59:59 까지 유효)
+      // 만료 기준은 lib/subscription 하나로 통일 (KST 그날 23:59:59 까지 유효) · 회사 소속 멤버는 회사 구독 기준
       const expSoon = users.filter((u) => {
-        const d = daysUntil(u.subscription_end_date, now);
+        const d = daysUntil(subOf(u).subscription_end_date, now);
         return d !== null && d > 0 && d <= 14;
       }).length;
-      const expired = users.filter((u) => isSubscriptionExpired(u.subscription_end_date, now) && u.subscription_plan !== 'expired').length;
+      const expired = users.filter((u) => {
+        const s = subOf(u);
+        return isSubscriptionExpired(s.subscription_end_date, now) && s.subscription_plan !== 'expired';
+      }).length;
 
       setHealth([
         { label: '전체 현장 / 승강기', value: `${sites.length.toLocaleString()} / ${elevs.length.toLocaleString()}`, level: 'ok', hint: '모든 회사 합계' },
@@ -674,13 +686,17 @@ export default function AdminPage() {
   };
 
   // 모든 회사 목록 (플랜 상관없이 company_id 기준 — SuperAdmin 제외)
+  //  · adminUser = 그 회사 '대표 관리자' (created_at 가장 이른 admin · get_company_subscription 과 같은 규칙)
   const allCompanies = Object.values(users.filter(u => !u.super_admin).reduce<Record<string, { id: string; name: string; count: number; admin?: string; adminUser?: UserDoc }>>((acc, u) => {
     if (!u.company_id) return acc;
     const c = acc[u.company_id] || (acc[u.company_id] = { id: u.company_id, name: u.company_display_name || u.company_id, count: 0 });
     c.count++;
     if (u.role === 'admin' && !c.admin) { c.admin = u.name; c.adminUser = u; }
     return acc;
-  }, {})).sort((a, b) => b.count - a.count);
+  }, {})).map((c) => {
+    const rep = representativeAdmin(users, c.id);
+    return rep ? { ...c, admin: rep.name, adminUser: rep } : c;
+  }).sort((a, b) => b.count - a.count);
 
   // 회사 단위 현황 (관리자 행의 구독 상태 기준 — /admin/companies 와 같은 규칙)
   const companyStats = (() => {
@@ -725,7 +741,7 @@ export default function AdminPage() {
     const d = new Date();
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} KST`;
   })();
-  const expSoonCnt = users.filter((u) => { const d = daysUntil(u.subscription_end_date); return d !== null && d > 0 && d <= 14; }).length;
+  const expSoonCnt = users.filter((u) => { const d = daysUntil(subOf(u).subscription_end_date); return d !== null && d > 0 && d <= 14; }).length;
   const auditActionLabel: Record<string, string> = {
     'impersonation.start': '대리접속 시작', 'impersonation.end': '대리접속 종료', 'impersonation.expire': '대리접속 만료',
     'subscription.update': '구독 수정', 'company.subscription_activate': '결제완료(1년)', 'company.trial_extend': '체험 연장',
@@ -784,10 +800,12 @@ export default function AdminPage() {
   );
   const statusOf = (u: UserDoc) => {
     if (u.status === 'suspended') return { label: '정지', tone: 'danger' };
+    const s = subOf(u);
+    if (s.subscription_status === 'cancelled') return { label: '정지', tone: 'danger' };
     if (expiredOf(u)) return { label: '만료', tone: 'warn' };
     return { label: '정상', tone: 'ok' };
   };
-  const planOf = (u: UserDoc) => PLAN_META[u.subscription_plan || 'trial'] || PLAN_META.trial;
+  const planOf = (u: UserDoc) => PLAN_META[subOf(u).subscription_plan || 'trial'] || PLAN_META.trial;
 
   return (
     <>
@@ -870,8 +888,9 @@ export default function AdminPage() {
                       {filteredUsers.map(u => {
                         const plan = planOf(u);
                         const st = statusOf(u);
+                        const sub = subOf(u);
                         return (
-                          <tr key={u.id}>
+                          <tr key={u.id} data-sub={sub.source}>
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <span className={`lf-p12-avatar${u.super_admin ? ' is-gold' : ''}`}>
@@ -893,10 +912,11 @@ export default function AdminPage() {
                               </span>
                             </td>
                             <td className="lf-p12-small">{formatDate(u.created_at)}</td>
-                            <td className="lf-p12-small">
+                            <td className="lf-p12-small" data-testid={`user-end-${u.id}`} data-sub={sub.source}>
                               {expiredOf(u)
-                                ? <b style={{ color: 'var(--lf-danger-text)' }}>{formatDate(u.subscription_end_date)}</b>
-                                : formatDate(u.subscription_end_date)}
+                                ? <b style={{ color: 'var(--lf-danger-text)' }}>{formatDate(sub.subscription_end_date)}</b>
+                                : formatDate(sub.subscription_end_date)}
+                              {sub.source === 'company' && <div style={{ fontSize: 11, color: 'var(--lf-muted)', fontWeight: 600 }}>회사 구독 따름</div>}
                             </td>
                           </tr>
                         );
@@ -908,8 +928,9 @@ export default function AdminPage() {
                   {filteredUsers.map(u => {
                     const plan = planOf(u);
                     const st = statusOf(u);
+                    const sub = subOf(u);
                     return (
-                      <div className="lf-p12-mcard" key={u.id}>
+                      <div className="lf-p12-mcard" key={u.id} data-sub={sub.source} data-uid={u.id}>
                         <div className="lf-p12-mcard-top">
                           <span className={`lf-p12-avatar${u.super_admin ? ' is-gold' : ''}`}>
                             {u.super_admin ? <AdminIcon name="crown" size={14} /> : (u.name || '?').charAt(0)}
@@ -929,8 +950,9 @@ export default function AdminPage() {
                         </div>
                         <div className="lf-p12-mcard-kv">
                           <span>가입 <b>{formatDate(u.created_at)}</b></span>
-                          <span>만료 <b>{formatDate(u.subscription_end_date)}</b></span>
+                          <span data-testid={`user-m-end-${u.id}`} data-sub={sub.source}>만료 <b>{formatDate(sub.subscription_end_date)}</b></span>
                           {u.company_display_name && <span>{u.company_display_name}</span>}
+                          {sub.source === 'company' && <span>회사 구독 따름</span>}
                         </div>
                       </div>
                     );
@@ -993,7 +1015,7 @@ export default function AdminPage() {
                         <span>멤버 <b>{c.count}</b>명</span>
                         {a?.subscription_end_date && <span>만료일 <b>{formatDate(a.subscription_end_date)}</b></span>}
                         {a?.max_members != null && <span>최대 <b>{a.max_members}</b>명</span>}
-                        <span>메뉴 <b>기본 {onCnt}/10</b> · 전용 {f.customMenus.length}</span>
+                        <span>메뉴 <b>기본 {onCnt}/10</b> · 애드온 <b>{enabledAddonCount(f)}/4</b></span>
                       </div>
                       <div className="lf-p12-co-acts">
                         <button type="button" className="lf-p12-b is-pri is-sm" data-testid={`co-view-${c.id}`} onClick={() => viewAsCompany(c.id, c.name)}>
@@ -1055,25 +1077,32 @@ export default function AdminPage() {
                   <tbody>
                     {users.map(u => {
                       const plan = planOf(u);
-                      const planKey = u.subscription_plan || 'trial';
-                      const active = u.subscription_status === 'active' && !expiredOf(u);
+                      const sub = subOf(u);
+                      const viaCompany = sub.source === 'company';
+                      const planKey = sub.subscription_plan || 'trial';
+                      const active = (sub.subscription_status || 'active') === 'active' && !expiredOf(u);
                       return (
-                        <tr key={u.id}>
+                        <tr key={u.id} data-sub={sub.source} data-testid={`sub-row-${u.id}`}>
                           <td className="t-name">{u.name}</td>
                           <td>{u.email}</td>
                           <td><span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span></td>
                           <td><span className={`lf-p12-tag is-${active ? 'ok' : 'danger'}`}>{active ? '활성' : '비활성'}</span></td>
-                          <td className="lf-p12-small">
+                          <td className="lf-p12-small" data-testid={`sub-end-${u.id}`}>
                             {active
-                              ? formatDate(u.subscription_end_date)
-                              : <b style={{ color: 'var(--lf-danger-text)' }}>{formatDate(u.subscription_end_date)}</b>}
+                              ? formatDate(sub.subscription_end_date)
+                              : <b style={{ color: 'var(--lf-danger-text)' }}>{formatDate(sub.subscription_end_date)}</b>}
+                            {viaCompany && <div style={{ fontSize: 11, color: 'var(--lf-muted)', fontWeight: 600 }}>회사({sub.carrierName}) 구독 따름</div>}
                           </td>
-                          <td className="lf-p12-small">{planKey === 'company' ? `${u.max_members || 1}명` : '-'}</td>
+                          <td className="lf-p12-small">{planKey === 'company' ? `${sub.max_members || 1}명` : '-'}</td>
                           <td>
-                            <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openEditUser(u)}>
-                              <AdminIcon name="pencil" size={14} />
-                              <span>수정</span>
-                            </button>
+                            {viaCompany ? (
+                              <span className="lf-p12-tag is-neutral" data-testid={`sub-locked-${u.id}`} title="회사 소속 멤버는 회사(대표 관리자) 구독을 따릅니다">회사 구독 따름</span>
+                            ) : (
+                              <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openEditUser(u)}>
+                                <AdminIcon name="pencil" size={14} />
+                                <span>수정</span>
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1084,10 +1113,12 @@ export default function AdminPage() {
               <div className="lf-p12-mcards">
                 {users.map(u => {
                   const plan = planOf(u);
-                  const planKey = u.subscription_plan || 'trial';
-                  const active = u.subscription_status === 'active' && !expiredOf(u);
+                  const sub = subOf(u);
+                  const viaCompany = sub.source === 'company';
+                  const planKey = sub.subscription_plan || 'trial';
+                  const active = (sub.subscription_status || 'active') === 'active' && !expiredOf(u);
                   return (
-                    <div className="lf-p12-mcard" key={u.id}>
+                    <div className="lf-p12-mcard" key={u.id} data-sub={sub.source} data-uid={u.id} data-testid={`sub-card-${u.id}`}>
                       <div className="lf-p12-mcard-top">
                         <div className="lf-p12-mcard-main">
                           <div className="lf-p12-mcard-name">{u.name}</div>
@@ -1097,16 +1128,21 @@ export default function AdminPage() {
                       </div>
                       <div className="lf-p12-mcard-tags">
                         <span className={`lf-p12-tag is-${plan.tone}`}>{plan.label}</span>
+                        {viaCompany && <span className="lf-p12-tag is-neutral">회사 구독 따름</span>}
                       </div>
                       <div className="lf-p12-mcard-kv">
-                        <span>만료 <b>{formatDate(u.subscription_end_date)}</b></span>
-                        {planKey === 'company' && <span>최대 <b>{u.max_members || 1}명</b></span>}
+                        <span>만료 <b>{formatDate(sub.subscription_end_date)}</b></span>
+                        {planKey === 'company' && <span>최대 <b>{sub.max_members || 1}명</b></span>}
                       </div>
                       <div className="lf-p12-mcard-act">
-                        <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openEditUser(u)}>
-                          <AdminIcon name="pencil" size={14} />
-                          <span>구독 수정</span>
-                        </button>
+                        {viaCompany ? (
+                          <span className="lf-p12-tag is-neutral">회사 구독 따름</span>
+                        ) : (
+                          <button type="button" className="lf-p12-b is-tonal is-sm" onClick={() => openEditUser(u)}>
+                            <AdminIcon name="pencil" size={14} />
+                            <span>구독 수정</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1844,7 +1880,8 @@ export default function AdminPage() {
                 </div>
               </div>
               <p className="lf-p12-small lf-p12-muted" style={{ fontWeight: 600 }}>
-                {(PLAN_META[manageUser.subscription_plan || 'trial'] || PLAN_META.trial).label} · {manageUser.role === 'admin' ? '관리자' : '멤버'}
+                {(PLAN_META[subOf(manageUser).subscription_plan || 'trial'] || PLAN_META.trial).label} · {manageUser.role === 'admin' ? '관리자' : '멤버'}
+                {subOf(manageUser).source === 'company' ? ` · 회사(${subOf(manageUser).carrierName}) 구독 따름` : ''}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <button

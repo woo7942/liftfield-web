@@ -471,6 +471,11 @@
 .lf-att .date-wrap:hover { border-color: var(--accent); }
 .lf-att .date-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .lf-att .date-txt { flex: none; font-size: 13px; font-weight: 800; color: var(--text); white-space: nowrap; letter-spacing: -.01em; }
+.lf-att .date-aux {
+  flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; line-height: 1; white-space: nowrap; letter-spacing: .01em;
+  background: var(--navy-chip-bg); color: var(--navy-chip-fg); border: 1px solid var(--navy-chip-line);
+}
 .lf-att .date-wrap .ic { font-size: 15px; color: var(--muted); }
 .lf-att .date-in {
   position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; margin: 0;
@@ -488,9 +493,11 @@
 .lf-att .flbl { flex: none; width: 34px; font-size: 12px; font-weight: 800; color: var(--muted); padding-top: 7px; }
 .lf-att .chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .lf-att .chip {
-  display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 11px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface2); color: var(--soft);
   font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  /* 팀·상태 필터 칩 폭을 글자 길이와 무관하게 칼각으로 맞춘다 — useUniformChips 가 --chip-w 를 넣는다 */
+  flex: 0 0 auto; width: var(--chip-w, auto); max-width: 100%; font-variant-numeric: tabular-nums;
 }
 .lf-att .chip:hover { border-color: var(--border-strong); color: var(--text); }
 .lf-att .chip[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #FFFFFF; font-weight: 800; }

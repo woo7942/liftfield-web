@@ -689,9 +689,11 @@
 .lf-exp .f-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
 }
 .lf-exp .chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 11px; border-radius: 999px;
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--soft);
   font-size: 12.5px; font-weight: 800; white-space: nowrap;
+  /* 팀·항목 필터 칩 폭을 글자 길이·아이콘 유무와 무관하게 칼각으로 맞춘다 — useUniformChips 가 --chip-w 를 넣는다 */
+  flex: 0 0 auto; width: var(--chip-w, auto); max-width: 100%; font-variant-numeric: tabular-nums;
 }
 .lf-exp .chip:hover { border-color: var(--accent);
 }
@@ -703,11 +705,12 @@
 }
 .lf-exp .chip.on .cnum { opacity: .95;
 }
-.lf-exp .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface3); border: 1px solid var(--border); flex-wrap: wrap;
+.lf-exp .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: center; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface3); border: 1px solid var(--border);
 }
 .lf-exp .seg-btn {
   height: 32px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--soft);
-  font-size: 12.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12.5px; font-weight: 800; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 0;
 }
 .lf-exp .seg-btn:hover { color: var(--text);
 }

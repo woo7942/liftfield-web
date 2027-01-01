@@ -632,9 +632,11 @@
 .lf-tbm .chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0;
 }
 .lf-tbm .chip {
-  display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 11px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface2); color: var(--soft);
   font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  /* 팀·상태 필터 칩 폭을 글자 길이와 무관하게 칼각으로 맞춘다 — useUniformChips 가 --chip-w 를 넣는다 */
+  flex: 0 0 auto; width: var(--chip-w, auto); max-width: 100%; font-variant-numeric: tabular-nums;
 }
 .lf-tbm .chip:hover { border-color: var(--border-strong); color: var(--text);
 }
