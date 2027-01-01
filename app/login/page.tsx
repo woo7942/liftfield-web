@@ -152,8 +152,14 @@ function LoginContent() {
       // 개인 계정 판별 (account_type 컬럼이 아직 없으면 'company' 로 본다)
       const isPersonal = accountTypeOf(userData) === 'personal';
 
-      // ── 회사(테넌트) 구독/체험 상태 확인 — 개인은 회사 체험/구독 게이트를 건너뛴다 ──
-      if (!isPersonal) {
+      // 설정 › 현장 편의 › 기본 시작 화면 (저장값이 없으면 기존 흐름 '/dashboard' 그대로)
+      const redirectUrl = redirectParam || pickStartPage('/dashboard');
+
+      // ── 구독/체험 상태 확인 ──
+      //  · 회사 계정: 회사 대표 관리자 기준(get_company_subscription)
+      //  · 개인 계정: 개인 워크스페이스의 14일 체험 만료일 기준 (77단계 — subscription_end_date)
+      //    단, 초대코드로 회사 합류(/join)하러 가는 경우에는 막지 않는다 — 합류하면 회사 구독을 따른다
+      if (!isPersonal || !redirectUrl.startsWith('/join')) {
         const gate = await checkTenantGate(userData.company_id, userData.super_admin === true);
         if (!gate.ok) {
           setFormError(gate.message);
@@ -169,9 +175,7 @@ function LoginContent() {
       const isAdmin = userData.role === 'admin';
       const isMember = userData.role === 'member';
 
-      // 설정 › 현장 편의 › 기본 시작 화면 (저장값이 없으면 기존 흐름 '/dashboard' 그대로)
       // P2 보안 수정(2026-12-31): 내부 경로('/'로 시작, '//'·'\'·'://' 없음)만 허용 — 오픈 리다이렉트 차단
-      const redirectUrl = redirectParam || pickStartPage('/dashboard');
       if (redirectUrl.startsWith('/join')) {
         router.push(redirectUrl);
         return;

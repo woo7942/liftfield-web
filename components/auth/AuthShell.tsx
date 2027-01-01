@@ -53,7 +53,7 @@ const INTRO_TABS: IntroTab[] = [
   { id: 'quote',      label: '견적서',     tag: '견적서',   line1: '자재 신청 → A4 견적서 PDF',                   line2: '품목·수량 자동 계산 · 홈택스 엑셀 일괄' },
   { id: 'error',      label: '에러검색',   tag: '에러검색', line1: '1007 · 승강로 도어 인터록 스위치 접점 불량',  line2: '9개 제조사 124기종 에러코드 수록' },
   { id: 'manual',     label: '매뉴얼',     tag: '매뉴얼',   line1: '제조사 → 기종 → 매뉴얼 3단계 조회',           line2: '현장에서 폰으로 바로 여는 회로도·점검표' },
-  { id: 'addon',      label: '애드온 4종', tag: '애드온 4종', line1: '경비·영수증(무료 OCR) · 출퇴근(GPS)',        line2: 'TBM 서명 · 근무표·숙직표 — 회사별 ON/OFF' },
+  { id: 'addon',      label: '유료 옵션 4종', tag: '유료 선택 옵션 4종', line1: '경비·영수증(무료 OCR) · 출퇴근(GPS)',        line2: 'TBM 서명 · 근무표 — 추가 요금 · 전용 메뉴 맞춤 제작(별도 협의)' },
 ];
 
 const INTRO_ROTATE_MS = 4000;
@@ -179,8 +179,8 @@ export default function AuthShell({ children, toast = '' }: { children: ReactNod
               <div className="k">넘기면 자동으로 표시</div>
             </div>
             <div className="bp-stat">
-              <div className="v">애드온 ON/OFF</div>
-              <div className="k">출퇴근·경비·TBM·숙직표</div>
+              <div className="v">유료 선택 옵션 <small>4종</small></div>
+              <div className="k">추가 요금 · 전용 메뉴 맞춤 제작(별도 협의)</div>
             </div>
           </div>
 

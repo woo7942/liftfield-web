@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { isMissingAccountTypeColumn } from '@/lib/account';
+import { newTrialEnd, newDataDeletionAt } from '@/lib/trial';
 
 interface OnboardingMeta {
   name?: string;
@@ -10,8 +11,10 @@ interface OnboardingMeta {
   agree_marketing?: boolean;
 }
 
-const TRIAL_DAYS = 15;
-const GRACE_DAYS = 90; // 체험 종료 후 데이터가 보존되는 유예 기간(관리자 수동 확인 전까지 삭제하지 않음)
+// 체험 기간 정책(2027-01-02 · 77단계): 개인 14일 · 회사 30일 — lib/trial.ts
+//  · 개인: subscription_plan='personal' · subscription_end_date = now + 14일
+//  · 회사: subscription_plan='trial'    · subscription_end_date = now + 30일 · data_deletion_at = 체험종료 + 90일
+//  · 기존 회원의 만료일은 이 코드가 건드리지 않는다(신규 INSERT 시에만 기록)
 
 export async function completeOnboarding(uid: string, email: string, meta: OnboardingMeta) {
   const { data: existing } = await supabase
@@ -50,6 +53,7 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
   //    role='admin' 은 "내 워크스페이스 전체의 주인"이라는 뜻 (회사 전용 화면은 account_type 으로 막는다).
   if (meta.pending_account_type === 'personal') {
     const workspaceId = crypto.randomUUID();
+    const personalTrialEndsAt = newTrialEnd('personal');
     const personalRow: Record<string, any> = {
       id: uid,
       email,
@@ -66,6 +70,7 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
       subscription_plan: 'personal',
       subscription_status: 'active',
       subscription: 'personal',
+      subscription_end_date: personalTrialEndsAt.toISOString(),
       max_members: 1,
       joined_at: now,
       created_at: now,
@@ -95,8 +100,8 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
   }
 
   const newCompanyId = crypto.randomUUID();
-  const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-  const dataDeletionAt = new Date(trialEndsAt.getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000);
+  const trialEndsAt = newTrialEnd('company');
+  const dataDeletionAt = newDataDeletionAt(trialEndsAt);
 
   // 관리자 계정 생성 — 체험/구독 상태는 users 테이블 한 곳에서만 관리
   const { error: insertError } = await supabase.from('users').insert({

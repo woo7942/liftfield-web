@@ -23,21 +23,36 @@ export async function checkTenantGate(
   const endDate = admin.subscription_end_date ? new Date(admin.subscription_end_date) : null;
   const deletionAt = admin.data_deletion_at ? new Date(admin.data_deletion_at) : null;
   const now = new Date();
+  // 개인 계정(14일 체험)도 같은 게이트를 탄다 — subscription_plan='personal' · subscription_end_date 로 판정 (77단계)
+  const isPersonalPlan = plan === 'personal';
 
   if (status === 'cancelled') {
-    return { ok: false, message: '이 회사는 이용이 정지됐어요. 관리자에게 문의해주세요.' };
+    return {
+      ok: false,
+      message: isPersonalPlan
+        ? '이 계정은 이용이 정지됐어요. 문의해주세요.'
+        : '이 회사는 이용이 정지됐어요. 관리자에게 문의해주세요.',
+    };
   }
 
   const isExpired = endDate ? endDate < now : false;
 
   if (status === 'active' && !isExpired) {
-    if (plan === 'trial' && endDate) {
+    if ((plan === 'trial' || isPersonalPlan) && endDate) {
       const daysLeft = Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
       if (daysLeft <= 5) {
         return { ok: true, banner: `무료 체험 ${daysLeft}일 남았어요. 곧 만료돼요!` };
       }
     }
     return { ok: true };
+  }
+
+  // 개인 계정 체험 만료 — 회사 계정과 다른 안내 문구
+  if (isPersonalPlan) {
+    return {
+      ok: false,
+      message: '개인 계정 무료 체험(14일)이 종료됐어요. 유료 구독으로 전환하시면 계속 이용할 수 있어요.\n요금은 이용 유형에 맞춰 별도로 안내해 드립니다.',
+    };
   }
 
   // 체험/구독이 만료된 상태
