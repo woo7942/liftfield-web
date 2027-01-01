@@ -212,21 +212,71 @@ function useAccountInfo(): AccountInfo | null {
 
 // 회사별 전용 메뉴·기능 스위치(companies.feature_flags) — 회사 사용자 메뉴 필터
 //  · null · 빈 값 · 컬럼/행 없음 → 기본값(숨김 0) → 기존과 100% 똑같이 모든 메뉴가 보인다
+//  · 2027-01-01(64단계): 휴대폰에서 애드온 메뉴가 사라져 보이던 문제 대비 —
+//    ① 성공한 값을 회사별로 localStorage 에 캐시(다음 진입·오프라인에서도 즉시 표시)
+//    ② 일시적 실패는 짧은 백오프로 최대 3회 재시도
+//    ③ 탭으로 돌아오거나(visibilitychange·focus) 네트워크가 복구되면(online) 다시 조회
+//    (flags 조회는 한 번뿐이고 실패·지연 시 재로그인/새로고침 전까지 애드온 메뉴가 빠지던 문제)
+const FLAGS_CACHE_PREFIX = "lf_company_flags_v2:";
+
+function readFlagsCache(companyId: string): NormalizedFeatureFlags | null {
+  try {
+    const raw = localStorage.getItem(FLAGS_CACHE_PREFIX + companyId);
+    if (!raw) return null;
+    return normalizeFeatureFlags(JSON.parse(raw));
+  } catch { return null; }
+}
+function writeFlagsCache(companyId: string, f: NormalizedFeatureFlags) {
+  try { localStorage.setItem(FLAGS_CACHE_PREFIX + companyId, JSON.stringify(f)); } catch { /* 저장 불가(사생활 모드 등) — 무시 */ }
+}
+
 function useCompanyFlags(companyId: string | null | undefined): NormalizedFeatureFlags | null {
   const [flags, setFlags] = useState<NormalizedFeatureFlags | null>(null);
+  const lastAt = useRef(0);
   useEffect(() => {
     if (!companyId) { setFlags(null); return; }
     let alive = true;
-    (async () => {
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cached = readFlagsCache(companyId);
+    setFlags(cached); // 캐시가 있으면 먼저 그려 애드온 메뉴 깜빡임·누락을 막는다
+
+    const load = async () => {
+      attempt += 1;
+      lastAt.current = Date.now();
       try {
         const { data: co, error } = await supabase.from("companies").select("feature_flags").eq("id", companyId).maybeSingle();
-        if (error || !co) { if (alive) setFlags(null); return; }
-        if (alive) setFlags(normalizeFeatureFlags((co as { feature_flags?: unknown }).feature_flags));
+        if (!alive) return;
+        if (error) throw error;
+        if (!co) { if (!cached) setFlags(null); return; } // 회사 행 없음(__system__ 등) → 기본값 유지
+        const next = normalizeFeatureFlags((co as { feature_flags?: unknown }).feature_flags);
+        writeFlagsCache(companyId, next);
+        attempt = 0;
+        setFlags(next);
       } catch {
-        if (alive) setFlags(null);
+        if (!alive) return;
+        if (attempt < 3) timer = setTimeout(load, attempt === 1 ? 900 : 2500);
       }
-    })();
-    return () => { alive = false; };
+    };
+    load();
+
+    // 탭 복귀·포커스·온라인 복구 시 다시 확인 (짧은 간격의 중복 호출은 묶는다)
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - lastAt.current < 4000) return;
+      attempt = 0;
+      load();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+    };
   }, [companyId]);
   return flags;
 }
