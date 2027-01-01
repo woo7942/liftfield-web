@@ -2,9 +2,12 @@
 // ─────────────────────────────────────────────────────────────
 // 회사별 전용 메뉴 · 기능 스위치 — companies.feature_flags(JSONB) 해석 헬퍼
 //
-//  구조: { hiddenMenus?: string[], customAddonEnabled?: boolean, customMenus?: { id, label }[] }
-//   · null · 빈 객체 · 키 없음 → 기본 메뉴 10종 전부 ON · 전용 메뉴 애드온 OFF
+//  구조: { hiddenMenus?: string[], customAddonEnabled?: boolean, customMenus?: { id, label }[],
+//          addons?: { attendance?: boolean } }
+//   · null · 빈 객체 · 키 없음 → 기본 메뉴 10종 전부 ON · 전용 메뉴 애드온 OFF · 출퇴근 관리 OFF
 //     (기존 회사 사용자 화면은 100% 그대로 — 숨김 메뉴가 있을 때만 TabBar 가 그 항목을 뺀다)
+//   · addons.attendance 는 회사별 '출퇴근 관리' 전용 메뉴 애드온 스위치 — 기본값 없음/ false(OFF).
+//     운영자 콘솔(/admin)에서 명시적으로 켠 회사만 사이드바·전체메뉴에 출퇴근 메뉴가 붙는다.
 //   · 숨김 판정은 hiddenMenus 에 '담긴 항목만 숨김' (화이트리스트 밖 값은 무시)
 //   · DB 저장·검증은 supabase/migration_company_feature_flags.sql 의
 //     lf_admin_update_company_feature_flags RPC 가 담당한다(클라이언트는 읽기·표시만).
@@ -57,16 +60,23 @@ export interface CustomMenu {
   label: string;
 }
 
+export interface CompanyAddonFlags {
+  /** 출퇴근 관리 전용 메뉴 애드온 — 기본 OFF (true 일 때만 노출) */
+  attendance?: boolean;
+}
+
 export interface CompanyFeatureFlags {
   hiddenMenus?: string[];
   customAddonEnabled?: boolean;
   customMenus?: CustomMenu[];
+  addons?: CompanyAddonFlags;
 }
 
 export interface NormalizedFeatureFlags {
   hiddenMenus: BaseMenuKey[];
   customAddonEnabled: boolean;
   customMenus: CustomMenu[];
+  addons: { attendance: boolean };
 }
 
 export const MAX_CUSTOM_MENUS = 20;
@@ -76,6 +86,7 @@ export const EMPTY_FLAGS: NormalizedFeatureFlags = {
   hiddenMenus: [],
   customAddonEnabled: false,
   customMenus: [],
+  addons: { attendance: false },
 };
 
 function isBaseMenuKey(v: unknown): v is BaseMenuKey {
@@ -89,7 +100,7 @@ export function normalizeFeatureFlags(raw: unknown): NormalizedFeatureFlags {
     try { obj = JSON.parse(raw); } catch { obj = null; }
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    return { hiddenMenus: [], customAddonEnabled: false, customMenus: [] };
+    return { hiddenMenus: [], customAddonEnabled: false, customMenus: [], addons: { attendance: false } };
   }
 
   const hidden: BaseMenuKey[] = [];
@@ -112,11 +123,22 @@ export function normalizeFeatureFlags(raw: unknown): NormalizedFeatureFlags {
     }
   }
 
+  const addons = {
+    // JSON boolean true 만 ON — 그 밖의 값(누락·문자열·숫자)은 전부 OFF
+    attendance: !!obj.addons && typeof obj.addons === 'object' && !Array.isArray(obj.addons) && obj.addons.attendance === true,
+  };
+
   return {
     hiddenMenus: hidden,
     customAddonEnabled: obj.customAddonEnabled === true,
     customMenus,
+    addons,
   };
+}
+
+/** 전용 메뉴 애드온이 이 회사에서 켜져 있는지 (기본 OFF) */
+export function isAddonEnabled(key: keyof CompanyAddonFlags, flags: unknown): boolean {
+  return normalizeFeatureFlags(flags).addons[key] === true;
 }
 
 /** 기본 메뉴 스위치가 켜져 있는지 (hiddenMenus 에 없으면 ON) */
@@ -149,10 +171,12 @@ export function sameFeatureFlags(a: unknown, b: unknown): boolean {
     h: [...na.hiddenMenus].sort(),
     a: na.customAddonEnabled,
     c: na.customMenus.map((m) => `${m.id}:${m.label}`),
+    d: na.addons.attendance,
   }) === JSON.stringify({
     h: [...nb.hiddenMenus].sort(),
     a: nb.customAddonEnabled,
     c: nb.customMenus.map((m) => `${m.id}:${m.label}`),
+    d: nb.addons.attendance,
   });
 }
 
@@ -162,5 +186,6 @@ export function toFlagsPayload(f: NormalizedFeatureFlags): CompanyFeatureFlags {
     hiddenMenus: [...f.hiddenMenus],
     customAddonEnabled: !!f.customAddonEnabled,
     customMenus: f.customMenus.map((m) => ({ id: m.id, label: m.label })),
+    addons: { attendance: f.addons.attendance === true },
   };
 }

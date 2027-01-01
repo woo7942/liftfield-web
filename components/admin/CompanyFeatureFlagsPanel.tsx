@@ -172,6 +172,51 @@ export default function CompanyFeatureFlagsPanel({
           </div>
         )}
 
+        {/* 전용 메뉴 애드온 · 출퇴근 관리 (기본 OFF · companies.feature_flags.addons.attendance) */}
+        <div className={`ops-attaddon${draft.addons.attendance ? ' is-on' : ''}`} data-testid="addon-attendance-card">
+          <div className="ops-attaddon-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="ops-attaddon-kicker">전용 메뉴 애드온 · 기본 OFF</div>
+              <h4 className="ops-attaddon-title">
+                <span className="ops-swic"><AdminIcon name="clock" size={17} /></span>
+                출퇴근 관리
+              </h4>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.addons.attendance}
+              aria-label={`${company.name} 출퇴근 관리 애드온 ${draft.addons.attendance ? '끄기' : '켜기'}`}
+              className="ops-sw ops-sw-lg"
+              data-testid="flag-addon-attendance"
+              onClick={() => setDraft((d) => ({ ...d, addons: { ...d.addons, attendance: !d.addons.attendance } }))}
+            >
+              <span />
+            </button>
+          </div>
+          <p className="ops-attaddon-desc">
+            팀원이 하루 두 번(출근·퇴근) 버튼을 누르면 시각과 GPS 위치가 기록되고, 관리자는 팀별 일별·월별 현황과 지도 핀으로 확인합니다.
+          </p>
+          <ul className="ops-attaddon-feats">
+            <li><AdminIcon name="check" size={13} /><span>팀원: 큰 출근/퇴근 버튼 · 직출·직퇴 · 한 줄 메모 · 위치는 한 줄, 누르면 미니 지도 핀</span></li>
+            <li><AdminIcon name="check" size={13} /><span>관리자: 일별·월별 현황 · 지각/미체크 자동 판정 · 팀·상태 필터 · 엑셀(CSV)</span></li>
+            <li><AdminIcon name="check" size={13} /><span>연차·휴가 연동: 휴가인 날은 미체크 대신 ‘연차’ 배지로 표시</span></li>
+          </ul>
+          <div className="ops-attaddon-state">
+            <span className={`ops-attaddon-pill${draft.addons.attendance ? ' is-on' : ''}`} data-testid="flag-addon-attendance-state">
+              {draft.addons.attendance ? 'ON' : 'OFF'}
+            </span>
+            <span className="ops-attaddon-state-txt">
+              {draft.addons.attendance
+                ? `${company.name}에 적용 예정 — [저장]을 누르면 이 회사 관리자 사이드바·팀원 전체메뉴에 출퇴근 메뉴가 붙어요`
+                : `${company.name}에는 꺼져 있음 (기본값 OFF) — 켠 회사만 사이드바·전체메뉴에 출퇴근 메뉴가 붙어요`}
+            </span>
+          </div>
+          <div className="ops-attaddon-meta">
+            저장 위치 <code>companies.feature_flags.addons.attendance</code> · 기본값 OFF · 모든 변경은 사유와 함께 감사 로그에 기록됩니다
+          </div>
+        </div>
+
         <div className="ops-flag-cols">
           <div className="ops-flag-col">
             <div className="ops-flag-colh">

@@ -62,6 +62,13 @@ const IC = {
   moon: <><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></>,
   plug: <><path d="M9 3v5M15 3v5" /><path d="M6 8h12v3a6 6 0 0 1-12 0z" /><path d="M12 17v4" /></>,
   menu: <><path d="M4 6.5h16M4 12h16M4 17.5h16" /></>,
+  // 출퇴근 관리 애드온 — 추가만 함(기존 화면 영향 0)
+  arrowin: <><path d="M12 4.5v10.5M7.6 10.7L12 15.1l4.4-4.4M5 20h14" /></>,
+  arrowout: <><path d="M12 15V4.5M7.6 8.8L12 4.4l4.4 4.4M5 20h14" /></>,
+  swap: <><path d="M4.5 8.5h13M14.5 5.5l3 3-3 3M19.5 15.5h-13M9.5 12.5l-3 3 3 3" /></>,
+  download: <><path d="M12 4.5v10M8 10.7l4 4 4-4M5 19.5h14" /></>,
+  pin: <><path d="M12 20.6s6.1-5.4 6.1-10.2a6.1 6.1 0 1 0-12.2 0c0 4.8 6.1 10.2 6.1 10.2z" /><circle cx="12" cy="10.2" r="2.1" /></>,
+  info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v4.8M12 7.8v.4" /></>,
 } as const satisfies Record<string, ReactNode>;
 
 export type AdminIconName = keyof typeof IC;

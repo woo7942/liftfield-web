@@ -27,6 +27,7 @@ const AIcon = {
   users: svg(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M17 14.5c2.3 0 4 1.5 4.5 4" /></>),
   search: svg(<><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></>),
   userPlus: svg(<><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c.8-3.5 3.4-5.5 6.5-5.5 1.6 0 3 .5 4.1 1.4" /><path d="M19 14v6M16 17h6" /></>),
+  clock: svg(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.2V12l3.2 2" /></>),
 };
 
 const DocsIcon = (s: number) => (
@@ -66,6 +67,16 @@ const ADMIN_ONLY: Tab[] = [
 // 관리자는 '홈'을 누르면 운영 대시보드로 이동
 const ADMIN_PATH_OVERRIDE: Record<string, string> = {
   home: "/dashboard",   // 관리자 홈
+};
+
+// ─────────────────────────────────────────────
+// 전용 메뉴 애드온 · 출퇴근 관리 (companies.feature_flags.addons.attendance === true 일 때만 노출)
+//   · 기본값 없음 / false(OFF) → 기존 회사는 메뉴 변화 0
+//   · 팀원: /attendance (내 출퇴근) · 관리자: /attendance/admin (출퇴근 현황)
+// ─────────────────────────────────────────────
+const ATTENDANCE_ADDON_TABS: { member: Tab; admin: Tab } = {
+  member: { key: "attendance", path: "/attendance", icon: AIcon.clock, label: "출퇴근" },
+  admin: { key: "attendance", path: "/attendance/admin", icon: AIcon.clock, label: "출퇴근 관리" },
 };
 
 // ─────────────────────────────────────────────
@@ -337,6 +348,26 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
             })}
           </div>
         ))}
+        {/* 전용 메뉴 애드온 — 회사 스위치(addons.attendance)가 ON 일 때만 */}
+        {flags?.addons?.attendance === true && (() => {
+          const t = ATTENDANCE_ADDON_TABS.admin;
+          const on = active === t.key;
+          return (
+            <div className="lf-as-grp is-addon">
+              {!mini && <div className="lf-as-gtitle is-addon">애드온</div>}
+              <div
+                title={t.label}
+                onClick={() => goTab(t.path)}
+                className={`lf-as-item${on ? " on" : ""}${mini ? " is-mini" : ""}`}
+                data-key="attendance"
+              >
+                {t.icon(19)}
+                {!mini && <span className="lf-as-lab">{t.label}</span>}
+                {!mini && <span className="lf-as-addon-tag">ADD-ON</span>}
+              </div>
+            </div>
+          );
+        })()}
         {/* 개발자(슈퍼어드민) 전용 */}
         {isSuper && (
           <div className="lf-as-grp" style={{ marginTop: 8 }}>
@@ -433,14 +464,22 @@ function tabsFor(mode: AccountMode): Tab[] {
 // 현재 계정의 메뉴를 3그룹으로 묶는다 (없는 메뉴는 자동 제외, 모든 메뉴가 정확히 한 그룹에 들어감)
 function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] {
   const byKey = new Map(tabs.map((t) => [t.key, t]));
-  return AD_GROUPS
+  const groups = AD_GROUPS
     .map((g) => ({ id: g.id, name: g.name, items: g.keys.map((k) => byKey.get(k)).filter(Boolean) as Tab[] }))
     .filter((g) => g.items.length > 0);
+  // 전용 메뉴 애드온(출퇴근) — 켜진 회사만 맨 앞 '애드온' 그룹에 붙는다
+  const addon = byKey.get("attendance");
+  if (addon) groups.unshift({ id: "addon", name: "애드온", items: [addon] });
+  return groups;
 }
 
 function BottomTabBar({ active, mode, flags }: { active: string; mode: AccountMode; flags: NormalizedFeatureFlags | null }) {
   // 회사별 스위치(feature_flags.hiddenMenus)에 포함된 메뉴만 숨긴다 — null/미설정이면 원본 그대로
-  const tabs = filterTabsByFlags(tabsFor(mode), flags);
+  const baseTabs = filterTabsByFlags(tabsFor(mode), flags);
+  // 전용 메뉴 애드온(출퇴근) — addons.attendance === true 일 때만 전체메뉴에 추가(개인 계정 제외)
+  const tabs = flags?.addons?.attendance === true && mode !== "personal"
+    ? [...baseTabs, mode === "company_admin" ? ATTENDANCE_ADDON_TABS.admin : ATTENDANCE_ADDON_TABS.member]
+    : baseTabs;
   // 폭과 무관하게 항상 AD-1(5자리 플로팅 알약 + 전체메뉴 시트) — 가운데 정렬은 globals.css(.lf-adwrap)
   return <AdCompactBar active={active} tabs={tabs} mode={mode} />;
 }
@@ -613,6 +652,7 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
                   {g.items.map((t) => {
                     const on = t.key === active;
                     const fault = t.key === "fault";
+                    const addon = t.key === "attendance";
                     return (
                       <button
                         key={t.key}
@@ -620,11 +660,12 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
                         data-key={t.key}
                         title={t.label}
                         aria-current={on ? "page" : undefined}
-                        className={`lf-adtile${fault ? " lf-tilefault" : ""}${on ? " lf-on" : ""}`}
+                        className={`lf-adtile${fault ? " lf-tilefault" : ""}${addon ? " lf-tileaddon" : ""}${on ? " lf-on" : ""}`}
                         onClick={() => go(t.path)}
                       >
                         <span className="lf-adbic">{t.icon(17)}</span>
                         <span className="lf-adbl">{t.label}</span>
+                        {addon && <span className="lf-att-new" aria-hidden="true">NEW</span>}
                       </button>
                     );
                   })}
