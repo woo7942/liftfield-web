@@ -1061,6 +1061,32 @@
   .lf-exp .ocr-txt b { font-size: 12px; }
   .lf-exp .ocr-txt i { font-size: 11px; }
 }
+/* 88단계 — 스캔 결과의 시간·카드번호·가게명 칩 (메모 칸은 비워 둔다) */
+.lf-exp .ocr-chips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--accent-line);
+}
+.lf-exp .ocr-chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 8px;
+  border-radius: 8px; border: 1px solid var(--accent-line); background: var(--card, #FFFFFF);
+  max-width: 100%;
+}
+.lf-exp .ocr-chip i {
+  font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--soft); white-space: nowrap;
+}
+.lf-exp .ocr-chip b {
+  font-size: 12px; font-weight: 800; color: var(--text); letter-spacing: .01em;
+  overflow-wrap: anywhere; line-height: 1.3;
+}
+.lf-exp .ocr-chip-add {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 2px 9px;
+  border-radius: 8px; border: 1px solid var(--accent); background: var(--card, #FFFFFF);
+  color: var(--accent-ink); font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap;
+}
+.lf-exp .ocr-chip-add:hover { background: var(--accent-soft); }
+.lf-exp .ocr-chip-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-theme="dark"] .lf-exp .ocr-chip,
+:root[data-theme="dark"] .lf-exp .ocr-chip-add { background: rgba(15, 23, 42, .55); }
 
 /* ---------- 관리자 전용 삭제(65단계) — 경비 청구 행 · 상세 모달 ---------- */
 .lf-exp .td-chev.td-act { width: auto; }
