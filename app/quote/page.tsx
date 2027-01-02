@@ -19,6 +19,7 @@ import { isMissingColumnError } from '@/lib/hometax-excel';
 import { buildQuoteFileName } from '@/lib/quote-filename';
 import { useBackClose } from '@/lib/useBackClose';
 import { notifyStatusChange } from '@/lib/statusPush';
+import { validateCompanyAssetBlob, buildCompanyAssetPath, COMPANY_ASSET_BUCKET } from '@/lib/companyAssets';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 
 
@@ -670,13 +671,17 @@ ${docHTML}
 
   const uploadCompanyImage = async (file: File, kind: 'logo' | 'stamp') => {
     const setUploading = kind === 'logo' ? setLogoUploading : setStampUploading;
+    // 102단계 P2-4 — 업로드 전 검증(JPG·PNG·WebP 만 · 5MB 이하 · 매직바이트) + UUID 난수 파일명
+    const companyId = String(userInfo?.company_id || '').trim();
+    if (!companyId) { toast.error('회사 정보를 불러온 뒤 다시 시도해 주세요.'); return; }
+    const v = await validateCompanyAssetBlob(file);
+    if (!v.ok) { toast.error(v.error); return; }
     setUploading(true);
     try {
-      const ext = file.name.split('.').pop();
-      const path = `${userInfo.company_id}/${kind}-${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage.from('company-assets').upload(path, file, { upsert: true });
+      const path = buildCompanyAssetPath(companyId, kind, v.mime);
+      const { error: uploadError } = await supabase.storage.from(COMPANY_ASSET_BUCKET).upload(path, file, { upsert: true, contentType: v.mime });
       if (uploadError) throw uploadError;
-      const { data: urlData } = supabase.storage.from('company-assets').getPublicUrl(path);
+      const { data: urlData } = supabase.storage.from(COMPANY_ASSET_BUCKET).getPublicUrl(path);
       setCompanyForm((prev: any) => ({ ...prev, [kind === 'logo' ? 'logo_image_url' : 'stamp_image_url']: urlData.publicUrl }));
     } catch (e: any) {
       toast.error('업로드 실패: ' + e.message);

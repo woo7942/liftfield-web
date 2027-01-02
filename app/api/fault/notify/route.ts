@@ -11,6 +11,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/api-auth';
 import { sendPushToUsers } from '@/lib/sendPush';
 import { resolveFaultNotifyPlan, type FaultNotifyPlan } from '@/lib/faultNotify';
+import { sanitizePushText } from '@/lib/pushGuard';
+import { hitPushRateLimit } from '@/lib/pushRateLimit';
+import { resolvePickedFaultTargets } from '@/lib/pushRecipients';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -60,17 +63,27 @@ export async function POST(req: NextRequest) {
     const auth = await requireApiUser(req);
     if (!auth.ok) return auth.response;
 
+    // 102단계 P2-3 — 푸시 발송 레이트리밋(팀원 분 3·일 20 / 관리자 분 20·일 200 · /api/push/send 와 같은 사용자 카운터)
+    const rl = await hitPushRateLimit(auth.supabaseAdmin, auth.userId, auth);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: '알림을 너무 많이 보냈습니다. 잠시 후 다시 시도해 주세요.', code: 'push_rate_limited', reason: rl.reason },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec), 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: '잘못된 요청입니다.' }, { status: 400 });
     }
-    const siteName = String((body as any).siteName ?? '').trim().slice(0, SITE_MAX);
-    const hogiNo = String((body as any).hogiNo ?? '').trim().slice(0, HOGI_MAX);
-    const content = String((body as any).content ?? '').trim().slice(0, CONTENT_MAX);
+    // 제어문자(줄바꿈 등) 제거 — 템플릿 제목·본문 줄바꿈 위조 차단
+    const siteName = sanitizePushText((body as any).siteName).slice(0, SITE_MAX);
+    const hogiNo = sanitizePushText((body as any).hogiNo).slice(0, HOGI_MAX);
+    const content = sanitizePushText((body as any).content).slice(0, CONTENT_MAX);
     if (!siteName || !hogiNo || !content) {
       return NextResponse.json({ error: '필수 파라미터 누락' }, { status: 400 });
     }
-    const team = String((body as any).team ?? '').trim().slice(0, TEAM_MAX);
+    const team = sanitizePushText((body as any).team).slice(0, TEAM_MAX);
     const rawIds: unknown[] = Array.isArray((body as any).userIds) ? (body as any).userIds : [];
     const pickedIds = Array.from(new Set(
       rawIds.filter((v): v is string => typeof v === 'string' && !!v.trim()).map((v) => v.trim())
@@ -86,28 +99,12 @@ export async function POST(req: NextRequest) {
     let names = '';
 
     if (pickedIds.length > 0) {
-      // 팀원 고르기 — 같은 회사 가입자인지 확인
-      const { data, error } = await auth.supabaseAdmin
-        .from('users')
-        .select('id, name, team, is_active, deleted_at')
-        .eq('company_id', auth.companyId)
-        .in('id', pickedIds);
-      if (error) {
-        console.error('[fault/notify] 팀원 조회 실패:', error);
-        return NextResponse.json({ error: '발송 대상 확인에 실패했습니다.' }, { status: 500 });
+      // 팀원 고르기 — 같은 회사 · 활성 · 미삭제 회원만. 하나라도 타사·비활성이면 아무에게도 보내지 않고 403 (102단계)
+      const picked = await resolvePickedFaultTargets(auth.supabaseAdmin, auth.companyId, pickedIds);
+      if (!picked.ok) {
+        return NextResponse.json({ error: picked.error }, { status: picked.status });
       }
-      const valid = ((data || []) as any[]).filter((u) => u && u.is_active !== false && !u.deleted_at);
-      const byId = new Map(valid.map((u) => [String(u.id), u]));
-      for (const id of pickedIds) {
-        const u = byId.get(id);
-        if (u) targets.push({ id, name: String(u.name || ''), team: String(u.team || ''), label: '' });
-      }
-      if (targets.length === 0) {
-        return NextResponse.json(
-          { error: '발송 권한이 없는 대상자입니다. 같은 회사 소속 직원에게만 알림을 보낼 수 있습니다.' },
-          { status: 403 }
-        );
-      }
+      targets = picked.targets;
       mode = 'picked';
       names = targets.map((t) => t.name).join(' · ');
       summary = `${targets.length}명`;

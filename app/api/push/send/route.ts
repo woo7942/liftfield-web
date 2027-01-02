@@ -2,30 +2,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendPushToUsers } from "@/lib/sendPush";
 import { requireApiUser } from "@/lib/api-auth";
+import {
+  authorizePushSend,
+  isInternalPushUrl,
+  sanitizePushText,
+  PUSH_TITLE_MAX,
+  PUSH_BODY_MAX,
+  PUSH_TAG_MAX,
+} from "@/lib/pushGuard";
+import { hitPushRateLimit } from "@/lib/pushRateLimit";
+import { verifyCompanyRecipients } from "@/lib/pushRecipients";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-// P2 보안 수정(2026-12-31): 알림 payload 길이·대상 수·링크 검증
+// 102단계 P2-3 — 웹푸시 스푸핑·스팸 방지
+//  · 로그인(requireApiUser: 미토큰 401 · suspended 403) + 같은 회사 수신자만(타사 id 포함 시 403 · 발송 0)
+//  · 링크는 내부 상대경로(/fault · /material · /quote · /my-leave …)만
+//  · 팀원은 업무 템플릿(고장 접수 · 자재 수령/교체완료)만 — 임의 제목·전체 공지는 관리자만
+//  · 사용자당 레이트리밋(팀원 분 3·일 20 / 관리자 분 20·일 200) — DB 원자적 카운터
 const MAX_USER_IDS = 150;
-const TITLE_MAX = 80;
-const BODY_MAX = 300;
-const TAG_MAX = 120;
-const INTERNAL_URL_RE = /^\/[A-Za-z0-9/_\-.?=&%#]*$/;
-
-/** 알림 클릭 시 이동할 링크는 내부 상대경로(/...)만 허용 — 외부 스킴·//·\ 차단 */
-function isInternalPushUrl(v: string): boolean {
-  if (!v || v.length > 300) return false;
-  if (!v.startsWith('/') || v.startsWith('//')) return false;
-  if (v.includes('\\') || v.includes('://')) return false;
-  return INTERNAL_URL_RE.test(v);
-}
 
 export async function POST(req: NextRequest) {
   try {
-    // 1) 로그인 세션 + 소속 회사 확인 (무토큰·타사 계정 → 401)
+    // 1) 로그인 세션 + 소속 회사 확인 (무토큰·정지 계정·타사 계정 → 401/403)
     const auth = await requireApiUser(req);
     if (!auth.ok) return auth.response;
+
+    // 2) 레이트리밋 — 도배·반복 발송 차단(원자적 DB 카운터 · 실패 시 메모리 폴백)
+    const rl = await hitPushRateLimit(auth.supabaseAdmin, auth.userId, auth);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "알림을 너무 많이 보냈습니다. 잠시 후 다시 시도해 주세요.", code: "push_rate_limited", reason: rl.reason },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec), "Cache-Control": "no-store" } }
+      );
+    }
 
     const body = await req.json().catch(() => null);
     if (!body) {
@@ -46,15 +57,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `한 번에 최대 ${MAX_USER_IDS}명까지 발송할 수 있습니다.` }, { status: 400 });
     }
 
-    // P2 보안 수정: 링크는 내부 상대경로만 · 제목/본문/태그는 과도한 길이 차단(truncate)
-    const safeUrl = typeof url === "string" ? url.trim() : "";
-    if (!isInternalPushUrl(safeUrl)) {
+    // 3) 링크 검증 — 같은 오리진 상대경로만(javascript: · 외부 도메인 · // · .. · 공백/줄바꿈 차단)
+    const rawUrl = typeof url === "string" ? url : "";
+    if (!isInternalPushUrl(rawUrl)) {
       return NextResponse.json({ error: "알림 링크(url)는 내부 경로(/...)만 사용할 수 있습니다." }, { status: 400 });
     }
-    const safeTitle = String(title).trim().slice(0, TITLE_MAX);
-    const safeBody = String(message).trim().slice(0, BODY_MAX);
+    const safeUrl = rawUrl.trim();
+
+    // 4) 제목/본문 정제(제어문자 제거 후 길이 제한)
+    const safeTitle = sanitizePushText(title).slice(0, PUSH_TITLE_MAX);
+    const safeBody = sanitizePushText(message).slice(0, PUSH_BODY_MAX);
     if (!safeTitle || !safeBody) {
       return NextResponse.json({ error: "필수 파라미터 누락" }, { status: 400 });
+    }
+
+    // 5) 역할/업무별 발송 권한 — 팀원은 실제 UI 흐름의 업무 템플릿만, 임의 제목·공지는 관리자만
+    const policy = authorizePushSend({ role: auth.role, isSuperAdmin: auth.isSuperAdmin }, safeTitle, safeUrl);
+    if (!policy.allowed) {
+      return NextResponse.json(
+        { error: "이 알림은 관리자만 발송할 수 있습니다.", code: "push_template_forbidden" },
+        { status: 403 }
+      );
     }
 
     const requestedIds = Array.from(
@@ -68,37 +91,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "발송 대상이 없습니다." }, { status: 400 });
     }
 
-    // 2) 호출자 본인의 company_id 에 속한 사용자만 발송 허용 (타사 userId 필터링·차단)
-    const { data: companyUsers, error: lookupError } = await auth.supabaseAdmin
-      .from("users")
-      .select("id")
-      .eq("company_id", auth.companyId)
-      .in("id", requestedIds);
-
-    if (lookupError) {
-      console.error("push send 대상 조회 실패:", lookupError);
-      return NextResponse.json({ error: "발송 대상 확인에 실패했습니다." }, { status: 500 });
+    // 6) 같은 회사 수신자만 — 타사 id 가 하나라도 있으면 아무에게도 보내지 않고 403
+    const recipients = await verifyCompanyRecipients(auth.supabaseAdmin, auth.companyId, requestedIds);
+    if (!recipients.ok) {
+      return NextResponse.json({ error: recipients.error }, { status: recipients.status });
     }
 
-    const allowedSet = new Set((companyUsers || []).map((u: any) => String(u.id)));
-    const allowedIds = requestedIds.filter((id) => allowedSet.has(id));
-    const blockedCount = requestedIds.length - allowedIds.length;
-
-    if (allowedIds.length === 0) {
-      return NextResponse.json(
-        { error: "발송 권한이 없는 대상자입니다. 같은 회사 소속 직원에게만 알림을 보낼 수 있습니다." },
-        { status: 403 }
-      );
-    }
-
-    const result = await sendPushToUsers(allowedIds, {
+    const safeTag = typeof tag === "string" && tag.trim() ? sanitizePushText(tag).slice(0, PUSH_TAG_MAX) : "";
+    const result = await sendPushToUsers(recipients.ids, {
       title: safeTitle,
       body: safeBody,
       url: safeUrl,
-      ...(typeof tag === "string" && tag.trim() ? { tag: tag.trim().slice(0, TAG_MAX) } : {}),
+      ...(safeTag ? { tag: safeTag } : {}),
     });
 
-    return NextResponse.json({ ok: true, ...result, blocked: blockedCount });
+    return NextResponse.json({ ok: true, ...result, template: policy.template });
   } catch (err: any) {
     console.error("push send route error:", err);
     return NextResponse.json({ error: err?.message || "push send failed" }, { status: 500 });

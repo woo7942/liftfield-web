@@ -19,6 +19,7 @@ import { useBackClose } from '@/lib/useBackClose';
 import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import { compressImageForUpload } from '@/lib/docs-image';
+import { validateCompanyAssetBlob, buildReplacementPhotoPath, COMPANY_ASSET_BUCKET } from '@/lib/companyAssets';
 import './home-history.css';
 
 // ── 타입 ─────────────────────────────────────
@@ -787,16 +788,21 @@ export default function HomeHistoryFlow({ variant }: Props) {
         /* 99단계 — 업로드 전 공용 사진 압축(lib/docs-image.ts: 긴 변 1280px · WebP 우선/JPEG 0.78 · EXIF 회전 ·
            ≤250KB 통과 · 실패 시 원본 fallback). 미리보기(FileReader 원본)는 그대로. */
         const up = await compressImageForUpload(recPhotoFile);
-        const rawExt = (recPhotoFile.name.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const ext = up.ext || (rawExt && rawExt !== 'jpeg' ? rawExt : 'jpg') || 'jpg';
-        const path = `${viewer.company_id}/part-replacements/${elev.elevator_no}_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('company-assets')
-          .upload(path, up.blob, { upsert: false, contentType: up.mime || recPhotoFile.type || undefined });
-        if (upErr) {
-          console.warn('[home-history] 사진 업로드 실패:', upErr.message);
-          toast('사진 업로드에 실패해 사진 없이 저장해요');
+        // 102단계 P2-4 — 최종 업로드본 검증(JPG·PNG·WebP 만 · 5MB 이하 · 매직바이트) + UUID 난수 파일명
+        const v = await validateCompanyAssetBlob(up.blob as any);
+        if (!v.ok) {
+          console.warn('[home-history] 사진 검증 실패:', v.error);
+          toast(v.error || 'JPG · PNG · WebP 이미지만 첨부할 수 있어요');
         } else {
-          photoPath = path;
+          const path = buildReplacementPhotoPath(viewer.company_id, elev.elevator_no, v.mime);
+          const { error: upErr } = await supabase.storage.from(COMPANY_ASSET_BUCKET)
+            .upload(path, up.blob, { upsert: false, contentType: v.mime });
+          if (upErr) {
+            console.warn('[home-history] 사진 업로드 실패:', upErr.message);
+            toast('사진 업로드에 실패해 사진 없이 저장해요');
+          } else {
+            photoPath = path;
+          }
         }
       } catch (e: any) {
         console.warn('[home-history] 사진 업로드 오류:', e?.message || e);
