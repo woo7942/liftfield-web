@@ -5,10 +5,12 @@
 //  · delete:permanent 는 "잠금 고정" — 어떤 키에도 저장·발급할 수 없다(이중 차단).
 //  · Phase 1 공개 도구 11개(D-4) — 쓰기 도구 = faults.create · faults.update_status ·
 //    inspections.complete · materials.request (구독/체험 만료 시 403 subscription_inactive_readonly).
-//  · Phase 2: 현장 키 격리 완결(고정 7 Scope) · 관리자 운영 도구(검사일정·지적·견적·연차·자재조회·현장메모·주간요약)
+//  · Phase 2: 현장 키 격리 완결 · 관리자 운영 도구(검사일정·지적·견적·연차·자재조회·현장메모·주간요약)
 //    · dry_run=true 미리보기(api_previews · TTL 10분) → POST /previews/{id}/commit
 //    · 감사 이력(GET /audit) · 되돌리기(POST /audit/{logId}/undo)
-//  · delete:permanent 는 TOOL_SCOPES 에 없고 서버 허용 목록에도 없다(영구 삭제 도구 없음).
+//  · Phase 3(96단계): 각종서류 3종(자재교체 사진철·고장처리 보고서·부품 교체 소견서) — docs:read · docs:write
+//    (현장 키 고정 Scope 9종 = 기존 7종 + docs:read · docs:write · 관리자 키는 docs:read 신규 기본 ON · docs:write 직접 켜기)
+//  · delete:permanent 는 TOOL_SCOPES 에 없고 서버 허용 목록에도 없다(영구 삭제 도구 없음 · site_documents 도 DELETE 도구 없음).
 // ─────────────────────────────────────────────────────────────
 
 export type KeyRole = 'admin' | 'field';
@@ -27,7 +29,7 @@ export type ScopeDef = {
   phase: 1 | 2 | 3;
 };
 
-export const SCOPE_GROUPS = ['현장·호기', '고장', '점검', '검사·지적', '견적', '자재·연차', '요약', '파괴적 작업'] as const;
+export const SCOPE_GROUPS = ['현장·호기', '고장', '점검', '검사·지적', '견적', '자재·연차', '요약', '각종서류', '파괴적 작업'] as const;
 
 export const ADMIN_SCOPES: ScopeDef[] = [
   { key: 'sites:read', group: '현장·호기', label: '현장 검색·조회', desc: '현장 검색과 상세(호기·최근 고장·현관 비밀번호) 조회', adminDefault: true, field: true, phase: 1 },
@@ -48,6 +50,8 @@ export const ADMIN_SCOPES: ScopeDef[] = [
   { key: 'leave:read', group: '자재·연차', label: '연차 조회', desc: '연차 신청·사용 내역 조회', adminDefault: false, field: false, phase: 2 },
   { key: 'leave:write', group: '자재·연차', label: '연차 신청', desc: '연차 신청 등록', adminDefault: false, field: false, phase: 2 },
   { key: 'summary:read', group: '요약', label: '아침·주간 요약', desc: '아침 요약(오늘 점검·미처리 고장·검사 D-3) · 주간 운영 요약', adminDefault: true, field: false, phase: 1 },
+  { key: 'docs:read', group: '각종서류', label: '각종서류 조회', desc: '자재교체 사진철 · 고장처리 보고서 · 부품 교체 소견서 목록·상세 조회', adminDefault: true, field: true, phase: 3 },
+  { key: 'docs:write', group: '각종서류', label: '각종서류 초안·수정', desc: '사진철·보고서·소견서 생성·수정(텍스트만 · 사진은 웹에서 · dry_run 미리보기 · 영구 삭제 없음)', adminDefault: false, field: true, phase: 3 },
   { key: 'delete:permanent', group: '파괴적 작업', label: '영구 삭제 (잠금)', desc: '어떤 키에도 열 수 없음', adminDefault: false, field: false, locked: true, phase: 3 },
 ];
 
@@ -55,7 +59,7 @@ export const ADMIN_SCOPE_KEYS: string[] = ADMIN_SCOPES.map((s) => s.key);
 export const LOCKED_SCOPES: string[] = ADMIN_SCOPES.filter((s) => s.locked).map((s) => s.key);
 /** 관리자 키 기본 4종(시안 유지) */
 export const ADMIN_DEFAULT_SCOPES: string[] = ADMIN_SCOPES.filter((s) => s.adminDefault).map((s) => s.key);
-/** 현장 키 고정 7종 — 이 목록 밖 Scope 는 현장 키에 저장·발급할 수 없다 */
+/** 현장 키 고정 9종 — 이 목록 밖 Scope 는 현장 키에 저장·발급할 수 없다 */
 export const FIELD_SCOPES: string[] = ADMIN_SCOPES.filter((s) => s.field).map((s) => s.key);
 
 /** 공개 도구( /api/ext/v1/* ) + Phase 2 커밋·감사 도구 */
@@ -185,6 +189,24 @@ export const TOOL_SCOPES: Record<string, ToolDef> = {
   'audit.undo': {
     name: 'audit.undo', method: 'POST', path: '/audit/{logId}/undo', scope: '', write: true, fieldAllowed: false,
     description: '되돌리기 — snapshot_before 복원 (그 뒤 변경이 있으면 409 충돌)', phase: 2,
+  },
+
+  // ── Phase 3 (96단계) ────────────────────────────────────
+  'docs.list': {
+    name: 'docs.list', method: 'GET', path: '/docs', scope: 'docs:read', write: false, fieldAllowed: true,
+    description: '각종서류 목록 — 자재교체 사진철·고장처리 보고서·부품 교체 소견서 (type·site_id·q·from·to·limit · 현장 키는 본인 팀 문서만)', phase: 3,
+  },
+  'docs.get': {
+    name: 'docs.get', method: 'GET', path: '/docs/{id}', scope: 'docs:read', write: false, fieldAllowed: true,
+    description: '각종서류 상세 — 텍스트(data)와 사진 칸 메타데이터(photos: label·fit·pos·has_photo) · 사진 원본은 비공개 Storage(웹 화면)', phase: 3,
+  },
+  'docs.create': {
+    name: 'docs.create', method: 'POST', path: '/docs', scope: 'docs:write', write: true, fieldAllowed: true, dryRun: true,
+    description: '각종서류 생성 — 사진철/보고서/소견서 텍스트 초안 저장 (사진 파일은 API 로 올리지 않음 · dry_run=true 미리보기)', phase: 3,
+  },
+  'docs.update': {
+    name: 'docs.update', method: 'PATCH', path: '/docs/{id}', scope: 'docs:write', write: true, fieldAllowed: true, dryRun: true, undoable: true,
+    description: '각종서류 수정 — 텍스트·현장 정보 (dry_run=true 미리보기 · 되돌리기 가능 · 삭제 도구 없음)', phase: 3,
   },
 };
 

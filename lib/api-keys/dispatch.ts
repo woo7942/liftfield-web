@@ -40,6 +40,7 @@ import {
   handleAuditUndo,
 } from './handlers-phase2';
 import { handlePreviewCommit } from './previews';
+import { handleDocsList, handleDocsGet, handleDocsCreate, handleDocsUpdate } from './handlers-docs';
 
 const PATH_PARAM_KEY: Record<string, string> = {
   'sites.get': 'siteId',
@@ -50,6 +51,8 @@ const PATH_PARAM_KEY: Record<string, string> = {
   'quotes.approve': 'id',
   'previews.commit': 'id',
   'audit.undo': 'logId',
+  'docs.get': 'id',
+  'docs.update': 'id',
 };
 
 function asArgs(input: unknown): Record<string, any> {
@@ -118,6 +121,11 @@ export async function dispatchToolCall(ctx: ExtCtx, toolName: string, rawArgs: u
     case 'previews.commit': return handlePreviewCommit(ctx, pathId(toolName, args));
     case 'audit.list': return handleAuditList(ctx, req);
     case 'audit.undo': return handleAuditUndo(ctx, pathId(toolName, args));
+    // ── Phase 3 (96단계) ─────────────────────────────────────
+    case 'docs.list': return handleDocsList(ctx, req);
+    case 'docs.get': return handleDocsGet(ctx, pathId(toolName, args));
+    case 'docs.create': return handleDocsCreate(ctx, req);
+    case 'docs.update': return handleDocsUpdate(ctx, pathId(toolName, args), req);
     default: return fail(404, 'not_found');
   }
 }
@@ -135,7 +143,7 @@ export function toolInputSchema(tool: ToolDef): Record<string, unknown> {
     required.push('elevatorId');
   }
   if (tool.path.includes('{id}')) {
-    props.id = { type: 'string', description: tool.name === 'previews.commit' ? '미리보기 ID (dry_run 응답의 preview.id)' : tool.name === 'quotes.approve' ? '견적 ID' : tool.name === 'defects.update_status' ? '지적사항 행 ID' : '대상 ID' };
+    props.id = { type: 'string', description: tool.name === 'previews.commit' ? '미리보기 ID (dry_run 응답의 preview.id)' : tool.name === 'quotes.approve' ? '견적 ID' : tool.name === 'defects.update_status' ? '지적사항 행 ID' : (tool.name === 'docs.get' || tool.name === 'docs.update') ? '문서 ID (docs.list 의 docs[].id)' : '대상 ID' };
     required.push('id');
   }
   if (tool.path.includes('{logId}')) {

@@ -222,6 +222,8 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
   }, [secret]);
 
   const adminScopeOpts = data?.scopes_options?.admin || [];
+  // 현장 키 고정 Scope 수 — scopes_options.field 는 서버 FIELD_SCOPES(96단계 9종) 그대로
+  const fieldScopeCount = data?.scopes_options?.field?.length || 0;
   // MCP 엔드포인트는 지금 보고 있는 사이트 origin 기준으로 표시·복사한다(운영 https://liftfield.co.kr · 로컬 검증 포함).
   const mcpUrl = whData ? `${typeof window !== "undefined" ? window.location.origin : new URL(whData.mcp_endpoint).origin}/api/ext/v1/mcp` : "";
   const memberChoices = useMemo(
@@ -733,7 +735,7 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
           )}
           {issueRole === "field" && (
             <p className="lf-ak-hint" style={{ marginTop: 10 }}>
-              현장 키는 고정 7종(현장·호기 조회, 고장 조회/접수/상태, 점검 대기/완료, 자재 신청)만 가지며 본인 팀 데이터만 열려요.
+              현장 키는 고정 {fieldScopeCount || 9}종(현장·호기 조회, 고장 조회/접수/상태, 점검 대기/완료, 자재 신청, 각종서류 조회·초안/수정)만 가지며 본인 팀 데이터만 열려요.
               타 팀·타 회사 대상은 404, 관리자 도구(검사일정·지적·견적·연차·자재조회·주간요약·현장 메모·감사/되돌리기)는 403 으로 막혀요.
               쓰기 도구는 <code>dry_run=true</code> 미리보기 → 확정(10분 안 · 1회용)으로 쓸 수 있어요.
             </p>
@@ -846,7 +848,7 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
                         </div>
                       </>
                     ) : (
-                      <p className="lf-ak-hint" style={{ marginTop: 10 }}>현장 키 권한은 고정 7종이에요.</p>
+                      <p className="lf-ak-hint" style={{ marginTop: 10 }}>현장 키 권한은 고정 {fieldScopeCount || 9}종이에요.</p>
                     )}
 
                     <div className="lf-ak-edit-actions">

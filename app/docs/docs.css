@@ -681,3 +681,18 @@ table.doc-info th, table.doc-info td {
 :root[data-theme="dark"] .docsRoot .ts-x:active {background: #334155;}
 :root[data-theme="dark"] .docsRoot .tm-item:active {background: #2A394E;}
 :root[data-theme="dark"] .docsRoot .tm-go {color: #94A3B8;}
+
+/* ═══════════ [lf-docs-sync-96] 서버 동기화 이관 안내 배너 ═══════════ */
+.docsRoot .syncbar {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #eef6ff; border: 1px solid #cfe3ff; color: #1d4ed8; border-radius: 12px; padding: 10px 14px; margin: 0 0 14px; font-size: 12.5px; line-height: 1.55;}
+.docsRoot .syncbar b {color: #1e3a8a;}
+.docsRoot .syncbar .syncbar-tx {flex: 1 1 240px; min-width: 0;}
+.docsRoot .syncbar .syncbar-tx span {color: #3b6bc4;}
+.docsRoot .syncbar button.syncbar-btn {flex: none; border: 0; border-radius: 9px; background: #2563eb; color: #fff; font-size: 12.5px; font-weight: 700; padding: 9px 14px; cursor: pointer; white-space: nowrap;}
+.docsRoot .syncbar button.syncbar-btn:disabled {opacity: .65; cursor: default;}
+:root[data-theme="dark"] .docsRoot .syncbar {background: #172554; border-color: #1e3a8a; color: #bfdbfe;}
+:root[data-theme="dark"] .docsRoot .syncbar b {color: #dbeafe;}
+:root[data-theme="dark"] .docsRoot .syncbar .syncbar-tx span {color: #93b4f5;}
+@media (max-width: 860px) {
+  .docsRoot .syncbar {align-items: flex-start;}
+  .docsRoot .syncbar button.syncbar-btn {width: 100%; white-space: normal;}
+}

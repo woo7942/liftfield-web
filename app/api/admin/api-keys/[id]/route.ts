@@ -1,5 +1,5 @@
 // PATCH /api/admin/api-keys/{id} — 이름 · Scope · 만료일 변경·연장 (키 원문 변경 없음 · 같은 회사만)
-//  · 관리자 키는 소유자 본인(또는 super_admin)만 수정 · 현장 키는 회사 관리자 누구나(Scope 는 고정 7종)
+//  · 관리자 키는 소유자 본인(또는 super_admin)만 수정 · 현장 키는 회사 관리자 누구나(Scope 는 고정)
 //  · expires_in_days = 지금부터 N일로 덮어쓰기 / extend_days = 남은 만료일 위에 N일 누적(이미 만료면 지금부터 · 최대 3,650일)
 import { NextRequest } from 'next/server';
 import { requireCompanyAdmin, adminError, presentKey, daysFromNowIso, keyStatus, type ApiKeyRowView } from '@/lib/api-keys/admin';
@@ -52,7 +52,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     upd.scopes = sc;
   }
   if (cur.role === 'field') {
-    // 현장 키 Scope 는 고정 7종 — 늘리거나 줄일 수 없다
+    // 현장 키 Scope 는 고정 — 늘리거나 줄일 수 없다
     const fixed: Record<string, boolean> = {};
     for (const k of FIELD_SCOPES) fixed[k] = true;
     if (body.scopes !== undefined) {
@@ -63,7 +63,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           : [];
       const sameSet = reqList.length === FIELD_SCOPES.length && FIELD_SCOPES.every((k) => reqList.includes(k));
       if (!sameSet) {
-        return adminError(422, 'scope_fixed', '현장 키 Scope 는 고정 7종이라 바꿀 수 없어요.');
+        return adminError(422, 'scope_fixed', `현장 키 Scope 는 고정 ${FIELD_SCOPES.length}종이라 바꿀 수 없어요.`);
       }
     }
     upd.scopes = fixed;

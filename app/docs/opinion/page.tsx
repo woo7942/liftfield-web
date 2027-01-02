@@ -3,7 +3,7 @@
 /* 소견서 — /docs/opinion
    부품의 교체주기·점검 포인트를 현장에서 바로 확인하고,
    부품 사진 2장 + 소견을 적어 저장한 뒤 A4 PDF로 출력한다.
-   사진과 소견은 내 PC(IndexedDB)에만 저장된다. */
+   사진과 소견은 내 PC(IndexedDB)에 저장되고, 로그인 상태면 회사 서버(site_documents)에도 함께 저장된다. */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import '../docs.css';
@@ -19,6 +19,11 @@ import { PARTS as PARTS_DATA } from './opinion-data';
 import { loadDocs, saveDoc, removeDoc, readImage, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
 import { exportOpinionPDF } from '@/lib/opinion-pdf';
 import { lookupInstallDate, type InstallCandidate } from '@/lib/opinion-install-date';
+import DocsSyncBanner from '@/components/docs/DocsSyncBanner';
+import {
+  getDocsSyncUser, loadServerDocs, mergeDocs, saveDocToServer, deleteDocOnServer,
+  hydrateDocPhotos, migrateLocalDocsToServer, type DocsSyncUser,
+} from '@/lib/docs-sync';
 
 /* ───────── 타입 ───────── */
 type Part = {
@@ -710,6 +715,12 @@ export default function OpinionPage() {
   const [head, setHead] = useState({ site: '', dong: '', ho: '', author: '', date: todayStr() });
   const [zoom, setZoom] = useState('');
   const [saved, setSaved] = useState<Doc[]>([]);
+  /* 96단계 — 서버 동기화 (로그인 계정 · 회사 전용 site_documents) · 로컬(IndexedDB) 은 항상 캐시로 유지 */
+  const [syncUser, setSyncUser] = useState<DocsSyncUser | null>(null);
+  const [serverReady, setServerReady] = useState(false);
+  const [localOnly, setLocalOnly] = useState<Doc[]>([]);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
   const [printTarget, setPrintTarget] = useState<any>(null);
   const [busy, setBusy] = useState('');
   const [toast, setToast] = useState('');
@@ -730,7 +741,18 @@ export default function OpinionPage() {
     } catch (e) { /* 무시 */ }
     (async () => {
       const all = await loadDocs();
-      setSaved(all.filter((d) => d.type === 'opinion'));
+      const localOpinions = all.filter((d) => d.type === 'opinion');
+      setSaved(localOpinions);
+      const user = await getDocsSyncUser();
+      setSyncUser(user);
+      if (!user) return;
+      const srv = await loadServerDocs(user);
+      if (srv.ok) {
+        setServerReady(true);
+        const merged = mergeDocs(localOpinions, srv.docs.filter((d) => d.type === 'opinion'));
+        setSaved(merged.docs);
+        setLocalOnly(merged.localOnly);
+      }
     })();
   }, []);
 
@@ -866,7 +888,15 @@ export default function OpinionPage() {
 
   const refreshSaved = async () => {
     const all2 = await loadDocs();
-    setSaved(all2.filter((d) => d.type === 'opinion'));
+    const localOpinions = all2.filter((d) => d.type === 'opinion');
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (!user) { setSaved(localOpinions); return; }
+    const srv = await loadServerDocs(user);
+    if (!srv.ok) { setServerReady(false); setSaved(localOpinions); return; }
+    const merged = mergeDocs(localOpinions, srv.docs.filter((d) => d.type === 'opinion'));
+    setServerReady(true);
+    setSaved(merged.docs);
+    setLocalOnly(merged.localOnly);
   };
 
   /* 저장 — 부품·사진 2장·소견·현장 정보를 한 건으로 */
@@ -897,16 +927,30 @@ export default function OpinionPage() {
       evalData: loadEval(current.id),
     };
     const ok = await saveDoc(d);
+    let syncNote = '';
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (ok && user) {
+      try {
+        const r = await saveDocToServer(d, user);
+        if (r.ok && r.doc) await saveDoc(r.doc);
+        else syncNote = ' (서버 동기화 실패 — 이 PC에만 저장됨)';
+      } catch (e) {
+        syncNote = ' (서버 동기화 실패 — 이 PC에만 저장됨)';
+      }
+    }
     await refreshSaved();
     setBusy('');
-    notify(ok ? '소견서를 저장했습니다 · ' + docTitle(d) : '저장하지 못했습니다.');
+    notify(ok ? '소견서를 저장했습니다' + syncNote + ' · ' + docTitle(d) : '저장하지 못했습니다.');
   };
 
   /* 출력 — 화면 밖 A4 1장을 렌더해 PDF로. 저장본과 지금 화면 모두 같은 모양으로 만든다 */
-  const print = async (src?: Doc) => {
+  const print = async (srcIn?: Doc) => {
+    let src = srcIn;
     let shot: any;
     if (src) {
-      const part = PART_ALL.find((p) => p.id === src.partId) || null;
+      /* 서버에서 받은 소견서는 사진 원본을 Storage 에서 내려받아 채운 뒤 출력한다 */
+      try { src = await hydrateDocPhotos(src); } catch (e) { /* 사진 없이 진행 */ }
+      const part = PART_ALL.find((p) => p.id === src!.partId) || null;
       if (!part) { notify('부품 정보를 찾지 못했습니다. 소견서를 다시 저장해 주세요.'); return; }
       const map: Record<string, string> = {};
       (src.photos || []).forEach((ph: any, i: number) => { if (ph.src) map[part.id + '-' + i] = ph.src; });
@@ -943,8 +987,10 @@ export default function OpinionPage() {
     setPrintTarget(null);
   };
 
-  /* 저장한 소견서 다시 열기 */
-  const reopen = (d: Doc) => {
+  /* 저장한 소견서 다시 열기 — 서버에서 받은 소견서는 사진 원본을 내려받아 채운 뒤 연다 */
+  const reopen = async (dIn: Doc) => {
+    let d = dIn;
+    try { d = await hydrateDocPhotos(dIn); } catch (e) { /* 사진 없이 열기 */ }
     const part = PART_ALL.find((p) => p.id === d.partId);
     if (part) {
       setKind(d.partKind === 's' ? 'escalator' : 'elevator');
@@ -969,9 +1015,43 @@ export default function OpinionPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
+    /* 로그인 상태면 서버(소프트 삭제)를 먼저 — 서버 삭제가 실패하면 문서를 남긴다 */
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (user) {
+      try {
+        const r = await deleteDocOnServer(d.id, user);
+        if (!r.ok) { notify('서버에서 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+      } catch (e) {
+        notify('서버에서 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'); return;
+      }
+    }
     await removeDoc(d.id, 'opinion');
     await refreshSaved();
     notify('삭제했습니다.');
+  };
+
+  /* 내 PC 저장본 → 서버로 올리기 (id 중복 방지 · 로컬 저장본은 지우지 않는다) */
+  const migrate = async () => {
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (!user) return;
+    const all2 = await loadDocs();
+    const localOpinions = all2.filter((d) => d.type === 'opinion');
+    const srv = await loadServerDocs(user);
+    const have = new Set((srv.ok ? srv.docs : []).map((x) => String(x.id)));
+    const targets = localOpinions.filter((x) => !have.has(String(x.id)));
+    if (!targets.length) { await refreshSaved(); notify('이미 모든 저장본이 서버에 있어요.'); return; }
+    setSyncBusy(true);
+    try {
+      const res = await migrateLocalDocsToServer(targets, user, (done, total) => setSyncMsg(`올리는 중… ${done}/${total}`));
+      for (const up of res.docs) { try { await saveDoc(up); } catch (e) { /* 무시 */ } }
+      await refreshSaved();
+      if (res.failed === 0) notify(`서버로 ${res.uploaded}건을 올렸어요.` + (res.skipped ? ` (이미 있던 ${res.skipped}건 건너뜀)` : ''));
+      else notify(`${res.uploaded}건 올림 · ${res.failed}건 실패` + (res.errors[0] ? ' — ' + res.errors[0] : ''));
+    } catch (e) {
+      notify('서버로 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    setSyncBusy(false);
+    setSyncMsg('');
   };
 
   const secs = SEC_ORDER.filter((s) => counts[s]);
@@ -986,6 +1066,7 @@ export default function OpinionPage() {
         title="소견서"
       />
       <main className="main partsMain">
+        <DocsSyncBanner count={syncUser ? localOnly.length : 0} busy={syncBusy} progress={syncMsg} onMigrate={migrate} />
         <div className="op-tools">
           <div className="op-search" ref={searchWrapRef}>
             <SearchBar value={q} onChange={setQ}

@@ -14,6 +14,8 @@ const ID_PARAM_DESC: Record<string, string> = {
   'defects.update_status': '검사 지적사항 행 ID (safety_inspections.id)',
   'previews.commit': '미리보기 ID (dry_run 응답의 preview.id · 1회용 · TTL 10분)',
   'audit.undo': '되돌릴 감사 로그 ID (GET /audit 의 logs[].id)',
+  'docs.get': '문서 ID (GET /docs 의 docs[].id)',
+  'docs.update': '문서 ID (GET /docs 의 docs[].id)',
 };
 
 function op(toolName: string, extra?: Record<string, unknown>) {
@@ -261,6 +263,51 @@ export async function GET() {
   }));
   add('post', '/api/ext/v1/audit/{logId}/undo', op('audit.undo'));
 
+  // ── Phase 3 (96단계) — 각종서류 3종 ──────────────────────────────
+  add('get', '/api/ext/v1/docs', op('docs.list', {
+    parameters: [
+      { name: 'type', in: 'query', required: false, schema: { type: 'string', enum: ['photo', 'report', 'opinion'] }, description: 'photo = 자재교체 사진철 · report = 고장처리 보고서 · opinion = 부품 교체 소견서' },
+      { name: 'site_id', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'q', in: 'query', required: false, schema: { type: 'string', maxLength: 60 }, description: '현장명·제목·부품·요약 검색어(ilike)' },
+      { name: 'from', in: 'query', required: false, schema: { type: 'string' }, description: 'YYYY-MM-DD (문서 날짜 이상)' },
+      { name: 'to', in: 'query', required: false, schema: { type: 'string' }, description: 'YYYY-MM-DD (문서 날짜 이하)' },
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } },
+    ],
+  }));
+  add('get', '/api/ext/v1/docs/{id}', op('docs.get'));
+  add('post', '/api/ext/v1/docs', op('docs.create', jsonBody(['doc_type'], {
+    doc_type: { type: 'string', enum: ['photo', 'report', 'opinion'], description: 'photo = 자재교체 사진철 · report = 고장처리 보고서 · opinion = 부품 교체 소견서' },
+    title: { type: 'string', maxLength: 200, description: '생략 시 자동 제목(현장·동·호기·자재/부품)' },
+    site_id: { type: 'string', description: '같은 회사(+현장 키는 본인 팀) 현장 id (선택)' },
+    site_name: { type: 'string', maxLength: 120 },
+    dong: { type: 'string', maxLength: 20 }, ho: { type: 'string', maxLength: 20 },
+    part: { type: 'string', maxLength: 100, description: '교체 자재·부품명' },
+    part_id: { type: 'string', maxLength: 60, description: '소견서 부품 id (opinion)' },
+    doc_date: { type: 'string', description: 'YYYY-MM-DD (생략 시 오늘 KST)' },
+    summary: { type: 'string', maxLength: 1000, description: '생략 시 본문에서 자동 요약' },
+    team_name: { type: 'string', maxLength: 60, description: '관리자 키만 — 팀 지정(현장 키는 본인 팀 고정)' },
+    data: {
+      type: 'object', description: '본문 글 필드: reason(교체 사유) · receivedAt·doneAt·symptom·cause·action·parts·checker(보고서) · note·partEn·partKind·partSec·cycle·evalData(소견서) · author·authorTitle·company. 사진(base64)은 받지 않습니다.',
+      properties: {
+        author: { type: 'string', maxLength: 60 }, authorTitle: { type: 'string', maxLength: 60 }, company: { type: 'string', maxLength: 120 },
+        reason: { type: 'string', maxLength: 1000 }, receivedAt: { type: 'string', maxLength: 40 }, doneAt: { type: 'string', maxLength: 40 },
+        symptom: { type: 'string', maxLength: 2000 }, cause: { type: 'string', maxLength: 2000 }, action: { type: 'string', maxLength: 3000 },
+        parts: { type: 'string', maxLength: 1000 }, checker: { type: 'string', maxLength: 60 },
+        note: { type: 'string', maxLength: 4000 }, partEn: { type: 'string', maxLength: 120 }, partKind: { type: 'string', maxLength: 4 },
+        partSec: { type: 'string', maxLength: 40 }, cycle: { type: 'string', maxLength: 40 }, evalData: { type: 'object', description: '소견서 판정 데이터(8KB 이하)' },
+      },
+    },
+  }, DRY_RUN_PROP)));
+  add('patch', '/api/ext/v1/docs/{id}', op('docs.update', jsonBody([], {
+    title: { type: 'string', maxLength: 200 },
+    site_id: { type: 'string', description: '빈 문자열이면 현장 연결 해제' }, site_name: { type: 'string', maxLength: 120 },
+    dong: { type: 'string', maxLength: 20 }, ho: { type: 'string', maxLength: 20 },
+    part: { type: 'string', maxLength: 100 }, part_id: { type: 'string', maxLength: 60 },
+    doc_date: { type: 'string', description: 'YYYY-MM-DD · 빈 문자열이면 날짜 없음' },
+    summary: { type: 'string', maxLength: 1000 },
+    data: { type: 'object', description: '보낸 키만 바뀝니다(문자열 maxLength 는 docs.create 와 동일 · null/빈 문자열이면 비움). 사진 경로는 바꿀 수 없습니다.' },
+  }, DRY_RUN_PROP)));
+
   // ── Phase 3 — MCP 어댑터 · Webhook 테스트 ──────────────────────
   add('post', '/api/ext/v1/mcp', {
     operationId: 'mcp',
@@ -268,7 +315,7 @@ export async function GET() {
     description:
       'AI 클라이언트(ChatGPT·Claude·Cursor 등)가 MCP 로 같은 도구를 호출하는 진입점이에요. ' +
       'Authorization: Bearer <API 키> 로 인증하고 POST 본문에 JSON-RPC 2.0 메시지 하나를 보내요. ' +
-      'tools/list 의 도구 이름은 REST 와 1:1(faults.create · sites.search 등 · 26개)이고, tools/call 은 REST 와 완전히 같은 Scope·현장 키 격리·구독 readonly·레이트리밋·감사 로그·dry_run 미리보기(previews.commit)를 그대로 적용받아요. ' +
+      `tools/list 의 도구 이름은 REST 와 1:1(faults.create · sites.search · docs.list 등 · ${ALL_TOOL_NAMES.length}개)이고, tools/call 은 REST 와 완전히 같은 Scope·현장 키 격리·구독 readonly·레이트리밋·감사 로그·dry_run 미리보기(previews.commit)를 그대로 적용받아요. ` +
       '응답은 application/json 이며 result.content[0].text 에 REST 응답 JSON 이 들어 있어요(GET/POST SSE 스트림은 제공하지 않아 GET 은 405).',
     tags: ['meta'],
     security: [{ bearerKey: [] }],
@@ -328,9 +375,10 @@ export async function GET() {
       version: '3.0.0-phase3',
       description:
         'LiftField 승강기 현장 관리 외부 REST API (AI 플랫폼 비종속 · HTTP Bearer 키). ' +
-        `Phase 1 도구 ${PHASE1_TOOL_NAMES.length}개 + Phase 2 도구 ${PHASE2_TOOL_NAMES.length}개 + /me + /openapi.json. ` +
-        'Phase 3: MCP 어댑터 POST /api/ext/v1/mcp (Streamable HTTP · JSON-RPC 2.0 · initialize · ping · tools/list · tools/call — REST 와 1:1 인 같은 26개 도구) · Webhook 테스트 POST /api/ext/v1/webhooks/test (이벤트 5종: fault.created · fault.status_changed · inspection.completed · material.requested · quote.approved · HMAC-SHA256 X-LiftField-Signature). ' +
-        '관리자 키(lf_adm_…)는 회사 전체, 현장 키(lf_fld_…)는 본인 팀 데이터만 접근합니다(고정 7 Scope · 타 회사·타 팀 대상은 404). ' +
+        `Phase 1 도구 ${PHASE1_TOOL_NAMES.length}개 + Phase 2 도구 ${PHASE2_TOOL_NAMES.length}개 + Phase 3 각종서류 도구 ${ALL_TOOL_NAMES.length - PHASE1_TOOL_NAMES.length - PHASE2_TOOL_NAMES.length}개 + /me + /openapi.json. ` +
+        `Phase 3: MCP 어댑터 POST /api/ext/v1/mcp (Streamable HTTP · JSON-RPC 2.0 · initialize · ping · tools/list · tools/call — REST 와 1:1 인 같은 ${ALL_TOOL_NAMES.length}개 도구) · Webhook 테스트 POST /api/ext/v1/webhooks/test (이벤트 5종: fault.created · fault.status_changed · inspection.completed · material.requested · quote.approved · HMAC-SHA256 X-LiftField-Signature). ` +
+        '각종서류 3종(자재교체 사진철 photo · 고장처리 보고서 report · 부품 교체 소견서 opinion): GET /docs · GET /docs/{id} (docs:read) · POST /docs · PATCH /docs/{id} (docs:write · dry_run 미리보기 · docs.update 되돌리기 가능 · 삭제 도구 없음). 텍스트·메타만 저장하고 사진 원본은 받지 않습니다. ' +
+        `관리자 키(lf_adm_…)는 회사 전체, 현장 키(lf_fld_…)는 본인 팀 데이터만 접근합니다(고정 ${FIELD_SCOPES.length} Scope · 타 회사·타 팀 대상은 404). ` +
         '구독·체험이 만료되면 키는 보존되고 읽기 도구만 허용되며 쓰기 도구는 403 subscription_inactive_readonly 로 차단됩니다. ' +
         '모든 쓰기 도구는 body dry_run=true 로 미리보기(DB 쓰기 0 · api_previews 10분 TTL · 1회용)를 만든 뒤 POST /previews/{id}/commit 으로 확정할 수 있고, ' +
         '되돌릴 수 있는 작업은 GET /audit 에서 확인 후 POST /audit/{logId}/undo 로 snapshot_before 를 복원합니다(그 뒤 변경이 있으면 409). ' +
@@ -350,6 +398,7 @@ export async function GET() {
       { name: 'materials', description: '자재' },
       { name: 'leave', description: '연차·휴가' },
       { name: 'summary', description: '요약' },
+      { name: 'docs', description: '각종서류 3종(자재교체 사진철·고장처리 보고서·부품 교체 소견서)' },
       { name: 'meta', description: '미리보기 확정 · 감사 이력 · 되돌리기' },
     ],
     components: {
@@ -378,7 +427,7 @@ export async function GET() {
         },
         ScopeCatalog: {
           type: 'object',
-          description: '관리자 키 Scope(delete:permanent 는 잠금 고정) · 현장 키 고정 Scope 7종',
+          description: `관리자 키 Scope(delete:permanent 는 잠금 고정) · 현장 키 고정 Scope ${FIELD_SCOPES.length}종`,
           properties: { admin_scopes: { type: 'array', items: { type: 'string' }, example: ADMIN_SCOPE_KEYS }, field_scopes: { type: 'array', items: { type: 'string' }, example: FIELD_SCOPES } },
         },
         DryRunPreview: {

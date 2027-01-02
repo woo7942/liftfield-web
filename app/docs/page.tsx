@@ -12,6 +12,11 @@ import {
   DEF_LABELS, uid, type Doc, type Photo,
 } from '@/lib/docs-store';
 import { exportDocPDF } from '@/lib/docs-pdf';
+import DocsSyncBanner from '@/components/docs/DocsSyncBanner';
+import {
+  getDocsSyncUser, loadServerDocs, mergeDocs, saveDocToServer, deleteDocOnServer,
+  hydrateDocPhotos, migrateLocalDocsToServer, type DocsSyncUser,
+} from '@/lib/docs-sync';
 import './docs.css';
 import TabBar from '@/components/TabBar';
 import PageHeader from '@/components/ui/PageHeader';
@@ -125,7 +130,7 @@ function Preview({ doc }: { doc: Doc }) {
 }
 
 /* ───────── 에디터 ───────── */
-function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) {
+function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy, syncOn }: any) {
   const isReport = doc.type === 'report';
   const photos: Photo[] = doc.photos || [];
   const bulkRef = useRef<HTMLInputElement>(null);
@@ -178,7 +183,7 @@ function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) 
   return (
     <div className="ed">
       <div className={'ed-form' + (mobileTab === 'preview' ? ' hide-m' : '')}>
-        {savedAt && <div className="ed-saved">{DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장됨 · {savedAt}</div>}
+        {savedAt && <div className="ed-saved">{DOC_TYPES[doc.type as 'photo' | 'report'].saveLabel}에 저장됨 · {savedAt}{syncOn ? ' · 서버 동기화' : ''}</div>}
 
         <section className="card">
           <div className="card-h"><h3>기본 정보</h3><div className="sp" /><span className="hint">앞장에 인쇄되는 항목</span></div>
@@ -218,7 +223,7 @@ function Editor({ doc, onChange, onSave, saving, savedAt, onPrint, busy }: any) 
         <section className="card">
           <div className="card-h">
             <h3>사진</h3><div className="sp" />
-            <span className="hint">{photos.filter((p) => p.src).length}장 · {pages - (isReport ? 0 : 1)}면</span>
+            <span className="hint">{photos.filter((p: any) => p.src || p.path).length}장 · {pages - (isReport ? 0 : 1)}면</span>
             <button className="btn ghost sm" onClick={() => bulkRef.current?.click()}>여러 장 넣기</button>
             {!isReport && <button className="btn ghost sm" onClick={addPage}>+ 면 추가</button>}
             {!isReport && photos.length > 4 && <button className="btn ghost sm" onClick={removePage}>마지막 면 삭제</button>}
@@ -338,6 +343,14 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
         d.symptom = r.reason;
       }
       await saveDoc(d);
+      /* 96단계 — 로그인 상태면 서버에도 올린다(실패해도 로컬 저장은 유지) */
+      try {
+        const syncUser = await getDocsSyncUser();
+        if (syncUser) {
+          const r = await saveDocToServer(d, syncUser);
+          if (r.ok && r.doc) { Object.assign(d, r.doc); await saveDoc(d); }
+        }
+      } catch (e) { /* 서버 실패는 로컬 저장을 막지 않는다 */ }
       made.push(d);
     }
     setSaving(false);
@@ -447,7 +460,7 @@ function Batch({ profile, initialType, onCancel, onDone, notify }: any) {
    [lf-docs-tools-sheet] 폭 860px 이하에서는 오른쪽 정렬 드롭다운 대신
    화면 아래에서 올라오는 시트로 바꾼다. 좁은 요소를 기준으로 잡아
    왼쪽으로 잘리던 문제가 구조적으로 사라진다. */
-function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
+function DocsTools({ open, setOpen, onImport, onBackup, onBatch, syncOn }: any) {
   const ICONS: Record<string, React.ReactNode> = {
     in: <><path d="M12 3.6v9.6m0 0 3.3-3.3M12 13.2 8.7 9.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
     out: <><path d="M12 13.2V3.6m0 0 3.3 3.3M12 3.6 8.7 6.9" /><path d="M4.8 15.4v3.2a1.6 1.6 0 0 0 1.6 1.6h11.2a1.6 1.6 0 0 0 1.6-1.6v-3.2" /></>,
@@ -500,7 +513,7 @@ function DocsTools({ open, setOpen, onImport, onBackup, onBatch }: any) {
             {fileItems.map(row)}
             <div className="tm-h">작성</div>
             {batchItems.map(row)}
-            <div className="tm-f">저장 위치 · 이 PC(브라우저) 안</div>
+            <div className="tm-f">저장 위치 · {syncOn ? '이 PC + 회사 서버 (자동 동기화)' : '이 PC(브라우저) 안'}</div>
           </div>
         </>
       )}
@@ -526,6 +539,14 @@ export default function DocsPage() {
   const [profile] = useState(() => (typeof window === 'undefined' ? { company: '', author: '', authorTitle: '' } : loadProfile()));
   const fileRef = useRef<HTMLInputElement>(null);
 
+  /* 96단계 — 서버 동기화 상태 (로그인 계정 · 회사 전용 site_documents · 사진 docs-photos)
+     · 로그인 안 했거나 서버 실패 → 기존처럼 이 PC(IndexedDB)에만 저장 (로컬 캐시는 항상 유지) */
+  const [syncUser, setSyncUser] = useState<DocsSyncUser | null>(null);
+  const [serverReady, setServerReady] = useState(false);
+  const [localOnly, setLocalOnly] = useState<Doc[]>([]);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+
   /* [lf-docs-bin-menu] 도구 메뉴 열림 상태 · 바깥 클릭 / Esc 로 닫힘 */
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -548,8 +569,37 @@ export default function DocsPage() {
     window.setTimeout(() => setToast(''), 2800);
   };
 
-  useEffect(() => { (async () => { setDocs(await loadDocs()); setLoading(false); })(); }, []);
-  const refresh = async () => setDocs(await loadDocs());
+  /* 이 PC 캐시(IndexedDB) + 서버(site_documents) 병합 — id 기준, 서버에 없는 로컬 문서는 localOnly 로 안내 */
+  const mergeWithServer = async (local: Doc[], user: DocsSyncUser | null): Promise<{ docs: Doc[]; localOnly: Doc[] }> => {
+    if (!user) { setServerReady(false); setLocalOnly([]); return { docs: local, localOnly: [] }; }
+    const srv = await loadServerDocs(user);
+    if (!srv.ok) { setServerReady(false); setLocalOnly([]); return { docs: local, localOnly: [] }; }
+    const merged = mergeDocs(local, srv.docs);
+    setServerReady(true);
+    setLocalOnly(merged.localOnly);
+    return merged;
+  };
+
+  useEffect(() => {
+    (async () => {
+      const local = await loadDocs();
+      setDocs(local);
+      setLoading(false);
+      const user = await getDocsSyncUser();
+      setSyncUser(user);
+      if (!user) return;
+      const merged = await mergeWithServer(local, user);
+      setDocs(merged.docs);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const refresh = async () => {
+    const local = await loadDocs();
+    const user = syncUser ?? (await getDocsSyncUser());
+    const merged = await mergeWithServer(local, user);
+    setDocs(merged.docs);
+  };
 
   const ofType = (t: string) => docs.filter((d) => d.type === t);
   /* 소견서는 문서가 아니라 참고 자료라 목록 건수를 따로 세지 않는다 */
@@ -568,12 +618,24 @@ export default function DocsPage() {
     setSaving(true);
     const stamped: Doc = { ...doc, updatedAt: new Date().toISOString(), docNo: docNoOf(doc) };
     await saveDoc(stamped);
-    setDoc(stamped);
+    let next: Doc = stamped;
+    let syncNote = '';
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (user) {
+      try {
+        const r = await saveDocToServer(stamped, user);
+        if (r.ok && r.doc) { next = r.doc; await saveDoc(next); }
+        else syncNote = ' (서버 동기화 실패 — 이 PC에만 저장됨)';
+      } catch (e) {
+        syncNote = ' (서버 동기화 실패 — 이 PC에만 저장됨)';
+      }
+    }
+    setDoc(next);
     await refresh();
     setSaving(false);
-    setTab(stamped.type);
+    setTab(next.type);
     setSavedAt(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
-    notify(`${DOC_TYPES[stamped.type as 'photo' | 'report'].saveLabel}에 저장했습니다 · ` + autoFileName(stamped, 'pdf'));
+    notify(`${DOC_TYPES[next.type as 'photo' | 'report'].saveLabel}에 저장했습니다${syncNote} · ` + autoFileName(next, 'pdf'));
   };
 
   const del = async (d: Doc) => {
@@ -583,16 +645,67 @@ export default function DocsPage() {
       confirmLabel: '삭제',
       danger: true,
     }))) return;
+    /* 로그인 상태면 서버(소프트 삭제)를 먼저 — 서버 삭제가 실패하면 문서를 남긴다(다음에 되살아나는 것 방지) */
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (user) {
+      try {
+        const r = await deleteDocOnServer(d.id, user);
+        if (!r.ok) { notify('서버에서 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+      } catch (e) {
+        notify('서버에서 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+    }
     await removeDoc(d.id, d.type);
     await refresh();
     if (doc && doc.id === d.id) { setDoc(null); setView('list'); }
     notify('삭제했습니다.');
   };
 
+  /* 목록에서 열기 — 서버에서 받은 문서는 사진 원본을 Storage 에서 내려받아 채운다(작업 중 덮어쓰지 않게 안전 확인) */
+  const openDoc = (d: Doc) => {
+    setDoc(d); setSavedAt(''); setView('edit');
+    if ((d.photos || []).some((p: any) => p.path && !p.src)) {
+      hydrateDocPhotos(d).then((full) => {
+        setDoc((cur) => {
+          if (!cur || cur.id !== full.id) return cur;
+          const before = (d.photos || []).map((p: any) => p.src || '').join('|');
+          const now = (cur.photos || []).map((p: any) => p.src || '').join('|');
+          return now === before ? { ...cur, photos: full.photos } : cur;
+        });
+      }).catch(() => {});
+    }
+  };
+
+  /* 내 PC 저장본 → 서버로 올리기 (id 중복 방지 · 로컬 저장본은 지우지 않는다) */
+  const migrate = async () => {
+    const user = syncUser ?? (await getDocsSyncUser());
+    if (!user) return;
+    const local = await loadDocs();
+    const srv = await loadServerDocs(user);
+    const have = new Set((srv.ok ? srv.docs : []).map((x) => String(x.id)));
+    const targets = local.filter((x) => !have.has(String(x.id)));
+    if (!targets.length) { await refresh(); notify('이미 모든 저장본이 서버에 있어요.'); return; }
+    setSyncBusy(true);
+    try {
+      const res = await migrateLocalDocsToServer(targets, user, (done, total) => setSyncMsg(`올리는 중… ${done}/${total}`));
+      /* 올라간 문서의 사진 경로를 로컬에도 기록(다음 저장 때 재업로드 방지) — 로컬 문서는 그대로 남긴다 */
+      for (const up of res.docs) { try { await saveDoc(up); } catch (e) { /* 무시 */ } }
+      await refresh();
+      if (res.failed === 0) notify(`서버로 ${res.uploaded}건을 올렸어요.` + (res.skipped ? ` (이미 있던 ${res.skipped}건 건너뜀)` : ''));
+      else notify(`${res.uploaded}건 올림 · ${res.failed}건 실패` + (res.errors[0] ? ' — ' + res.errors[0] : ''));
+    } catch (e) {
+      notify('서버로 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    setSyncBusy(false);
+    setSyncMsg('');
+  };
+
   const print = async (d?: Doc) => {
-    const target = d || doc;
+    let target = d || doc;
     if (!target) return;
     setBusy('PDF 만드는 중…');
+    try { target = await hydrateDocPhotos(target); } catch (e) { /* 사진 없이 진행 */ }
     setPrintTarget(target);
     await new Promise((r) => setTimeout(r, 280));
     try {
@@ -657,7 +770,7 @@ export default function DocsPage() {
           right={
             /* [lf-docs-bin-menu] 가져오기 / 백업 / 여러 건 → 한 개의 '도구' 메뉴 */
             <div className="tools" ref={toolsRef}>
-              <DocsTools open={toolsOpen} setOpen={setToolsOpen}
+              <DocsTools open={toolsOpen} setOpen={setToolsOpen} syncOn={!!syncUser && serverReady}
                 onImport={() => fileRef.current?.click()}
                 onBackup={exportBackup}
                 onBatch={(t: 'photo' | 'report') => { setBatchType(t); setView('batch'); }}
@@ -666,8 +779,14 @@ export default function DocsPage() {
           }
         />
         <main className="main">
+          <DocsSyncBanner count={syncUser ? localOnly.length : 0} busy={syncBusy} progress={syncMsg} onMigrate={migrate} />
           <p style={{ fontSize: 12.5, color: LF.muted, margin: '0 0 14px', lineHeight: 1.55 }}>
-            자재교체 사진철과 고장처리 보고서를 <b>저장함을 나누어</b> 내 PC에 보관합니다. 서버로 올라가지 않습니다.
+            자재교체 사진철과 고장처리 보고서를 <b>저장함을 나누어</b>{' '}
+            {syncUser
+              ? (serverReady
+                ? '내 PC와 회사 서버에 함께 보관합니다. 폰·PC 어디서 로그인해도 같은 서류를 봅니다.'
+                : '내 PC에 보관합니다. 서버에 연결하지 못해 지금은 이 기기에만 저장됩니다.')
+              : '내 PC에 보관합니다. 로그인하면 서버에 함께 저장되어 폰·PC에서 같이 볼 수 있어요.'}
           </p>
 
           {/* [lf-docs-bin-menu] 저장함은 '고르는 카드' — 지금 보는 곳 / 눌러서 전환을 글자로 표시 */}
@@ -813,7 +932,7 @@ export default function DocsPage() {
                   </thead>
                   <tbody>
                     {shown.map((d) => (
-                      <tr key={d.id} onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
+                      <tr key={d.id} onClick={() => openDoc(d)}>
                         <td>
                           <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].badge}</span>
                           <div className="cellsub">{String(d.updatedAt || '').slice(0, 10)} 저장</div>
@@ -826,7 +945,7 @@ export default function DocsPage() {
                           {d.type === 'report' && d.symptom && <span>{d.symptom}</span>}
                         </td>
                         <td className="mono">{d.date || '—'}</td>
-                        <td className="r mono">{(d.photos || []).filter((p: Photo) => p.src).length}</td>
+                        <td className="r mono">{(d.photos || []).filter((p: any) => p.src || p.path).length}</td>
                         <td className="r" onClick={(e) => e.stopPropagation()}>
                           <button className="btn tiny" onClick={() => print(d)}>PDF</button>
                           <button className="btn tiny danger" onClick={() => del(d)}>삭제</button>
@@ -841,7 +960,7 @@ export default function DocsPage() {
                 {shown.map((d) => (
                   <UiCard key={d.id} accent={d.type === 'report' ? LF.warn : LF.accent} padding={14}
                     style={{ marginBottom: 8 }}
-                    onClick={() => { setDoc(d); setSavedAt(''); setView('edit'); }}>
+                    onClick={() => openDoc(d)}>
                     <div className="dcard-top">
                       <span className={'tag ' + (d.type === 'report' ? 't-b' : 't-a')}>{DOC_TYPES[d.type as 'photo' | 'report'].badge}</span>
                       <b>{d.site || '—'}</b>
@@ -862,8 +981,14 @@ export default function DocsPage() {
           )}
 
           <div className="store-note">
-            <b>저장 위치</b> 이 브라우저(내 PC)의 로컬 저장소 · IndexedDB.<br />
-            자재교체 사진철과 고장처리 보고서는 <b>서로 다른 저장함</b>에 들어가고, 다른 PC·브라우저와 자동으로 공유되지 않습니다. 보관용은 목록의 <b>PDF</b>로 내려받아 두세요.
+            <b>저장 위치</b>{' '}
+            {syncUser
+              ? (serverReady
+                ? '이 브라우저(내 PC) 캐시 + 회사 전용 서버(로그인 계정). 사진은 비공개 저장소에 올라가고 같은 회사 팀원만 봅니다.'
+                : '이 브라우저(내 PC) · IndexedDB. 서버 연결에 실패해 지금은 이 기기에만 저장됩니다.')
+              : '이 브라우저(내 PC)의 로컬 저장소 · IndexedDB. 로그인하면 서버에 함께 저장되어 폰·PC에서 자동으로 동기화됩니다.'}
+            <br />
+            자재교체 사진철과 고장처리 보고서는 <b>서로 다른 저장함</b>에 들어가고,{syncUser && serverReady ? ' 같은 회사 로그인 계정이면 폰·PC에 같이 보입니다.' : ' 로그인 전에는 다른 PC·브라우저와 자동으로 공유되지 않습니다.'} 보관용은 목록의 <b>PDF</b>로 내려받아 두세요.
           </div>
         </main>
         </>
@@ -899,7 +1024,7 @@ export default function DocsPage() {
           />
           <main className="main editor-main">
             {doc && (
-              <Editor doc={doc} onChange={setDoc} onSave={save} saving={saving} savedAt={savedAt}
+              <Editor doc={doc} onChange={setDoc} onSave={save} saving={saving} savedAt={savedAt} syncOn={!!syncUser && serverReady}
                 onPrint={() => print()} busy={busy} />
             )}
           </main>

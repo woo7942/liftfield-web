@@ -20,6 +20,7 @@ import { displaySiteName, rawSiteName } from '@/lib/site-name';
 import { collectWeeklySummary } from '@/lib/weeklySummary';
 import { loadPendingDefects } from '@/lib/pendingDefects';
 import type { ExtErrorCode } from './respond';
+import { applyDocsCreate, applyDocsUpdate, undoDocsUpdate } from './handlers-docs';
 
 export const SCHEDULE_KINDS = ['inspection', 'exam', 'work', 'etc'] as const;
 export const LEAVE_TYPES = ['연차', '반차', '휴가', '병가', '경조사', '기타'] as const;
@@ -992,6 +993,7 @@ export async function handleAuditUndo(ctx: ExtCtx, logIdRaw: string): Promise<Ha
     case 'sites.update_memo': outcome = await undoSiteMemo(ctx, log); break;
     case 'defects.update_status': outcome = await undoDefectUpdate(ctx, log); break;
     case 'schedules.upsert': outcome = await undoScheduleUpdate(ctx, log); break;
+    case 'docs.update': outcome = await undoDocsUpdate(ctx, log); break;
     default: outcome = ufail(409, 'not_undoable', '이 작업은 되돌릴 수 없어요.');
   }
   if (!outcome.ok) return fail(outcome.status, outcome.code, outcome.message);
@@ -1040,6 +1042,8 @@ export async function applyPlan(ctx: ExtCtx, tool: string, payload: any): Promis
     case 'defects.update_status': return applyDefectsUpdate(ctx, payload);
     case 'sites.update_memo': return applySitesUpdateMemo(ctx, payload);
     case 'leave.request': return applyLeaveRequest(ctx, payload);
+    case 'docs.create': return applyDocsCreate(ctx, payload);
+    case 'docs.update': return applyDocsUpdate(ctx, payload);
     default: return fail(404, 'not_found');
   }
 }
