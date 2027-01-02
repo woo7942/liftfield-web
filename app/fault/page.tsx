@@ -1918,7 +1918,9 @@ const composedHogi = hogiDisplay.trim();
                   ) : dutyNow ? (
                     <div className="mt-2 rounded-lg bg-indigo-50 text-indigo-800 text-xs font-medium px-3 py-2 leading-relaxed">
                       🌙 <b>{dutyNow.ruleLabel}</b> — 팀원을 선택하지 않으면 오늘 <b>{dutyNow.summary}</b>에게 고장 문자(알림)가 발송됩니다.
-                      <div className="mt-1 text-indigo-700 font-normal">지금은 담당 팀({siteTeam || '없음'})이 아니라 그날 숙직·당직 근무자에게 발송돼요.</div>
+                      <div className="mt-1 text-indigo-700 font-normal">
+                        {siteTeam ? `지금은 담당 팀(${siteTeam})이 아니라 그날 숙직·당직 근무자에게 발송돼요.` : '지금은 담당 팀이 아니라 그날 숙직·당직 근무자에게 발송돼요.'}
+                      </div>
                     </div>
                   ) : (
                     <div className="mt-2 rounded-lg bg-amber-50 text-amber-800 text-xs font-medium px-3 py-2 leading-relaxed">
