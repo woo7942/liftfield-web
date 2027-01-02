@@ -11,6 +11,8 @@
 //   · 직원별 정산 합계 — 영수증은 개인별 청구이므로 직원명 중심으로 합계·목록을 보여 준다 (팀은 작은 보조 표시)
 //   · 행을 누르면 영수증 확대 모달(비공개 버킷 서명 URL) → 승인 / 반려(반려 사유 필수)
 //   · 정산 CSV 실제 다운로드(직원명 컬럼 앞쪽 · 화면 필터 반영 · UTF-8 BOM) · 승인/반려는 같은 회사 admin 만(RLS)
+//   · 81단계: 경비 정산서 PDF(A안 · 브라우저 인쇄 + A4 @media print) 미리보기 모달(ExpenseStatement)
+//     + 0건 필터 토스트 가드(CSV·PDF) + 승인/반려 후·?status= 딥링크 0건일 때 ‘전체’ 자동 전환
 // ─────────────────────────────────────────────────────────────
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -25,9 +27,10 @@ import {
   EXPENSE_CATEGORIES, EXPENSE_RECEIPT_BUCKET, EXPENSE_REJECT_MAX,
   buildExpenseCsvRows, catOf, dateFull, dateKo, dateShort, downloadCsv, expenseCsvFilename, expenseDbError,
   kstDateStr, kstDateTime, monthRange, statusOf, toCsv, won, ymAdd, ymLabel, ymOf,
-  type ExpenseClaim,
+  type ExpenseClaim, type ExpenseStatementRow,
 } from '@/lib/expense';
 import ExpModal from '@/components/expense/ExpModal';
+import ExpenseStatement from '@/components/expense/ExpenseStatement';
 import { CatChip, ExpIcon, KvGrid, PayPill, StatusBadge, Who } from '@/components/expense/parts';
 
 interface Me { uid: string; name: string; role: string; companyId: string; companyName: string }
@@ -44,6 +47,23 @@ function roleLabel(role: string): string {
   if (role === 'admin') return '관리자';
   if (role === 'super_admin') return '개발자';
   return '팀원';
+}
+
+// 81단계: 딥링크(?status=pending) 0건 폴백 안내 문구
+function deepEmptyNote(st: 'pending' | 'approved' | 'rejected'): string {
+  if (st === 'approved') return '승인완료된 청구가 없어 전체로 보여드려요.';
+  if (st === 'rejected') return '반려된 청구가 없어 전체로 보여드려요.';
+  return '승인대기 중인 청구가 없어 전체로 보여드려요.';
+}
+
+// 81단계: 정산서 미리보기 스냅샷 (미리보기를 연 시점의 필터·목록·출력 시각을 고정)
+interface PdfSnapshot {
+  ym: string;
+  printedAt: string;
+  rows: ExpenseStatementRow[];
+  empLabel: string;
+  catLabel: string;
+  statusLabel: string;
 }
 
 // 73단계: 딥링크(/expense/admin?status=pending) — useSearchParams 는 Suspense 경계 안에서 읽는다.
@@ -81,6 +101,13 @@ function ExpenseAdminInner() {
   // 73단계: 딥링크(?status=pending)로 들어왔는데 이번 달에 해당 상태 청구가 없으면 가장 최근 해당 청구의 달로 이동
   const deepStatus = searchParams.get('status');
   const deepCheckedRef = useRef(false);
+  // 81단계: 딥링크 자동 전환 ⓑ — 해당 상태가 0건이면 ‘전체’로(회사 전체에 없을 때) + 로딩된 달 추적
+  const deepEligible = deepStatus === 'pending' || deepStatus === 'approved' || deepStatus === 'rejected';
+  const [deepProbeDone, setDeepProbeDone] = useState(false);
+  const deepFallbackRef = useRef(false);
+  const [loadedYm, setLoadedYm] = useState('');
+  // 81단계: 정산서 PDF 미리보기 스냅샷 (null 이면 닫힘)
+  const [pv, setPv] = useState<PdfSnapshot | null>(null);
 
   // 모달
   const [openId, setOpenId] = useState<string | null>(null);
@@ -154,27 +181,28 @@ function ExpenseAdminInner() {
       if (!alive) return;
       if (error) toast.error('경비 청구를 불러오지 못했어요: ' + error.message);
       setClaims(((data || []) as ExpenseClaim[]));
+      setLoadedYm(ym);
       setLoading(false);
     })();
     return () => { alive = false; };
   }, [phase, ym, me, toast]);
 
-  // 73단계: 딥링크 상태 필터가 이번 달에 없으면 가장 최근 해당 청구의 달로 자동 이동
+  // 73단계 + 81단계: 딥링크 상태 필터가 이번 달에 없으면 가장 최근 해당 청구의 달로 자동 이동
   useEffect(() => {
     if (phase !== 'ready' || !me || deepCheckedRef.current) return;
-    if (deepStatus !== 'pending' && deepStatus !== 'approved' && deepStatus !== 'rejected') return;
+    if (!deepEligible) return;
     if (loading) return;
-    if (ym !== thisYm) { deepCheckedRef.current = true; return; }
-    if (claims.some((c) => c.status === deepStatus)) { deepCheckedRef.current = true; return; }
     deepCheckedRef.current = true;
+    if (ym !== thisYm || claims.some((c) => c.status === deepStatus)) { setDeepProbeDone(true); return; }
     (async () => {
       const { data } = await supabase.from('expense_claims').select('spent_on')
         .eq('company_id', me.companyId).eq('status', deepStatus)
         .order('spent_on', { ascending: false }).limit(1);
       const sd = (data || [])[0]?.spent_on;
       if (sd && ymOf(String(sd)) !== ym) setYm(ymOf(String(sd)));
+      setDeepProbeDone(true);
     })();
-  }, [phase, me, deepStatus, loading, claims, ym, thisYm]);
+  }, [phase, me, deepEligible, deepStatus, loading, claims, ym, thisYm]);
 
   // 모달이 열릴 때 반려 입력 초기화 + 영수증 서명 URL (비공개 버킷 → 10분 서명 URL)
   useEffect(() => {
@@ -285,6 +313,21 @@ function ExpenseAdminInner() {
     [base, status],
   );
 
+  // 81단계: 딥링크 자동 전환 ⓑ — 회사 전체에 해당 상태 청구가 없어 화면에 0건이면(전체는 1건 이상) ‘전체’로 자동 전환 + 안내
+  useEffect(() => {
+    if (phase !== 'ready' || !me || !deepEligible) return;
+    if (!deepProbeDone || loading || loadedYm !== ym) return;
+    if (deepFallbackRef.current) return;
+    const ds = deepStatus as 'pending' | 'approved' | 'rejected';
+    if ((counts[ds] || 0) > 0) { deepFallbackRef.current = true; return; }
+    if ((counts['전체'] || 0) === 0) { deepFallbackRef.current = true; return; }
+    deepFallbackRef.current = true;
+    if (status === ds) {
+      setStatus('전체');
+      toast.info(deepEmptyNote(ds));
+    }
+  }, [phase, me, deepEligible, deepStatus, deepProbeDone, loading, loadedYm, ym, counts, status, toast]);
+
   const kpi = useMemo(() => {
     const total = base.reduce((a, c) => a + (Number(c.amount) || 0), 0);
     const wait = base.filter((c) => c.status === 'pending');
@@ -333,6 +376,22 @@ function ExpenseAdminInner() {
   // ─── 승인 / 반려 ───
   const modalClaim = openId ? (claims.find((c) => c.id === openId) || null) : null;
 
+  // 81단계: 승인·반려 직후 현재 상태 필터의 남은 건수가 0이고 다른 상태에 건수가 있으면 ‘전체’로 자동 전환 + 토스트 안내
+  const applyDecided = (row: ExpenseClaim, doneLabel: string): boolean => {
+    const next = claims.map((x) => (x.id === row.id ? row : x));
+    setClaims(next);
+    if (status !== '전체') {
+      const baseNext = next.filter((c) => (emp === '전체' || c.user_id === emp) && (cat === '전체' || c.category === cat));
+      const remain = baseNext.filter((c) => c.status === status).length;
+      if (remain === 0 && baseNext.length > 0) {
+        setStatus('전체');
+        toast.success(`${doneLabel} — ${statusOf(status).label} 0건이 되어 ‘전체’로 바꿨어요.`);
+        return true;
+      }
+    }
+    return false;
+  };
+
   const doApprove = async (c: ExpenseClaim) => {
     if (busy || !me) return;
     setBusy(true);
@@ -347,8 +406,7 @@ function ExpenseAdminInner() {
         return;
       }
       const row = data as ExpenseClaim;
-      setClaims((prev) => prev.map((x) => (x.id === row.id ? row : x)));
-      toast.success('승인 완료 — ‘승인 완료’ 합계에 바로 반영했어요.');
+      if (!applyDecided(row, '승인 완료')) toast.success('승인 완료 — ‘승인 완료’ 합계에 바로 반영했어요.');
     } catch (e: any) {
       toast.error(e?.message || '승인 처리하지 못했어요.');
     } finally {
@@ -377,8 +435,7 @@ function ExpenseAdminInner() {
         return;
       }
       const row = data as ExpenseClaim;
-      setClaims((prev) => prev.map((x) => (x.id === row.id ? row : x)));
-      toast.success('반려 처리했어요 · 사유를 함께 기록했어요.');
+      if (!applyDecided(row, '반려 처리')) toast.success('반려 처리했어요 · 사유를 함께 기록했어요.');
     } catch (e: any) {
       toast.error(e?.message || '반려 처리하지 못했어요.');
     } finally {
@@ -438,9 +495,25 @@ function ExpenseAdminInner() {
     }
   };
 
+  // ─── 81단계: 0건 안내 문구 — 내려받기(CSV·PDF) 전에 어떤 필터 때문에 0건인지 한 줄로 알려 준다 ───
+  const emptyHint = (): string => {
+    if (status !== '전체' && (counts[status] || 0) === 0) {
+      const sl = statusOf(status).label;
+      if ((counts['전체'] || 0) > 0) return `지금 ‘${sl}’ 0건이에요 — ‘전체’(${counts['전체']}건)로 바꾼 뒤 다시 눌러 주세요.`;
+      if (claims.length === 0) return `지금 ‘${sl}’ 0건이에요 — 다른 달을 골라 주세요.`;
+      return '지금 필터에 맞는 청구가 없어요 — 필터 초기화를 누른 뒤 다시 시도해 주세요.';
+    }
+    if ((counts['전체'] || 0) === 0) {
+      if (claims.length === 0) return '이 달에는 청구가 없어요 — 다른 달을 골라 주세요.';
+      return '지금 필터에 맞는 청구가 없어요 — 필터 초기화를 누른 뒤 다시 시도해 주세요.';
+    }
+    return '내려받을 청구가 없어요.';
+  };
+
   // ─── CSV 다운로드 (실제 파일 · 화면 필터 반영) ───
   const onCsv = () => {
     if (!me) return;
+    if (view.length === 0) { toast.info(emptyHint()); return; }
     const total = view.reduce((a, c) => a + (Number(c.amount) || 0), 0);
     const csvRows = buildExpenseCsvRows(view.map((c) => {
       const mm = memberOf(c);
@@ -462,6 +535,33 @@ function ExpenseAdminInner() {
     }), filterSummary.replace('필터: ', ''));
     downloadCsv(expenseCsvFilename(ym, emp === '전체' ? '전체 직원' : empLabel), toCsv(csvRows));
     toast.success(`엑셀(CSV) 다운로드 — ${me.companyName} · ${ymLabel(ym)} · ${view.length}건 · ${won(total)}`);
+  };
+
+  // ─── 81단계: 정산서 PDF 미리보기 (0건이면 인쇄하지 않고 안내 토스트 · 필터 결과를 스냅샷으로 고정) ───
+  const onPdf = () => {
+    if (!me) return;
+    if (view.length === 0) { toast.info(emptyHint()); return; }
+    setPv({
+      ym,
+      printedAt: kstDateTime(new Date().toISOString()),
+      rows: view.map((c) => {
+        const mm = memberOf(c);
+        return {
+          spent_on: c.spent_on,
+          user_name: mm.name,
+          team: mm.team || '',
+          category: c.category,
+          pay_method: c.pay_method,
+          amount: c.amount,
+          site_name: c.site_name,
+          memo: c.memo,
+          status: c.status,
+        };
+      }),
+      empLabel: emp === '전체' ? '전체' : empLabel,
+      catLabel: cat === '전체' ? '전체' : catOf(cat).label,
+      statusLabel: status === '전체' ? '전체' : statusOf(status).label,
+    });
   };
 
   // 필터 칩(항목) — 글자 길이·아이콘 유무와 상관없이 같은 폭으로 칼각 정렬 (상태 seg 는 CSS grid 로 같은 폭 · 직원은 검색 드롭다운)
@@ -549,6 +649,9 @@ function ExpenseAdminInner() {
             <Link href="/expense" className="btn-soft adm-toplink" data-testid="exp-go-my">내 경비 청구 →</Link>
             <button type="button" className="btn-csv" id="csvBtn" data-testid="exp-csv" onClick={onCsv}>
               <ExpIcon name="download" size={16} />정산 엑셀(CSV) 다운로드
+            </button>
+            <button type="button" className="btn-pdf" id="pdfBtn" data-testid="exp-pdf" onClick={onPdf}>
+              <ExpIcon name="files" size={16} />정산서 PDF<span className="new-dot">NEW</span>
             </button>
           </div>
         </div>
@@ -934,6 +1037,19 @@ function ExpenseAdminInner() {
             </div>
           </div>
         </ExpModal>
+      )}
+      {pv && me && (
+        <ExpenseStatement
+          companyName={me.companyName}
+          ym={pv.ym}
+          ymLabel={ymLabel(pv.ym)}
+          printedAt={pv.printedAt}
+          rows={pv.rows}
+          empLabel={pv.empLabel}
+          catLabel={pv.catLabel}
+          statusLabel={pv.statusLabel}
+          onClose={() => setPv(null)}
+        />
       )}
       <TabBar active="expense" />
     </div>

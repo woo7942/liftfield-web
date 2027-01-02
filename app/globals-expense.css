@@ -1142,3 +1142,209 @@
   .lf-exp .emp-sum-row { padding: 9px 4px; }
   .lf-exp .es-meta { order: 3; flex-basis: 100%; padding-left: 38px; }
 }
+
+/* ============================================================
+   81단계 — 경비 정산서 PDF (A안: 브라우저 인쇄 window.print() + A4 @media print)
+   · 시안: work/ui-audit/expense-pdf-design/preview.css 를 .lf-exp 스코프로 이식
+   · 화면: 미리보기 모달(.pv-*) · A4 종이 미리보기(.sheet) · 모바일 문서 카드(.m-doc)
+   · 인쇄: body.exp-print-on 일 때 #expPrintPortal(포털 · body 최상위)만 출력
+     — @page 여백 + margin box 러닝 푸터·쪽번호는 ExpenseStatement 가 #expPrintStyle 로 주입
+   ============================================================ */
+
+/* ── 새 버튼: 정산서 PDF (신규) ── */
+.lf-exp .btn-pdf {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 42px; padding: 0 14px;
+  border-radius: 11px; border: 1px solid var(--accent-solid); background: var(--accent-solid); color: #FFFFFF;
+  font-size: 13px; font-weight: 800; white-space: nowrap; position: relative;
+}
+.lf-exp .btn-pdf:hover { background: var(--accent-deep); }
+.lf-exp .btn-pdf .ic { font-size: 16px; }
+.lf-exp .btn-pdf .new-dot {
+  display: inline-flex; align-items: center; height: 15px; padding: 0 5px; border-radius: 5px;
+  background: #FDE68A; color: #78350F; font-size: 9px; font-weight: 900; letter-spacing: .04em;
+}
+:root[data-theme="dark"] .lf-exp .btn-pdf .new-dot { background: #FCD34D; color: #3A2A10; }
+
+/* ── PDF 미리보기 모달 ── */
+.lf-exp .pv-modal { position: fixed; inset: 0; z-index: 340; display: flex; flex-direction: column; background: var(--backdrop); }
+.lf-exp .pv-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); color: var(--text);
+}
+.lf-exp .pv-bar-l { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.lf-exp .pv-badge {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent-ink); border: 1px solid var(--accent-line);
+  font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .pv-badge .ic { font-size: 14px; }
+.lf-exp .pv-filter { font-size: 12.5px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lf-exp .pv-bar-r { display: flex; align-items: center; gap: 8px; flex: none; }
+.lf-exp .pv-print {
+  display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--accent-solid); background: var(--accent-solid); color: #FFFFFF; font-size: 13px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .pv-print:hover { background: var(--accent-deep); }
+.lf-exp .pv-print .ic { font-size: 15px; }
+.lf-exp .pv-close {
+  height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 13px; font-weight: 800; white-space: nowrap;
+}
+.lf-exp .pv-close:hover { border-color: var(--accent); color: var(--accent-ink); }
+.lf-exp .pv-body { flex: 1 1 auto; overflow: auto; padding: 22px 16px 40px; display: flex; justify-content: center; align-items: flex-start; }
+.lf-exp .pv-footbar { display: none; }
+
+/* ── A4 정산서 (.sheet) — 화면 미리보기 + 인쇄 공용 ── */
+.lf-exp .sheet {
+  --ink: #0F172A; --ink2: #334155; --ink3: #64748B; --line: #CBD5E1; --line2: #E2E8F0;
+  box-sizing: border-box; width: 210mm; min-height: 297mm; padding: 12mm 11mm 16mm;
+  background: #FFFFFF; color: var(--ink); position: relative;
+  font-family: 'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 10pt; line-height: 1.45; font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.lf-exp .sheet *, .lf-exp .sheet *::before, .lf-exp .sheet *::after { box-sizing: border-box; }
+.lf-exp .pv-sheet { box-shadow: 0 18px 50px rgba(0, 0, 0, .45); border-radius: 2px; margin: 0 auto; flex: none; }
+
+.lf-exp .doc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; border-bottom: 2px solid #1F3245; padding-bottom: 8px; break-inside: avoid; }
+.lf-exp .doc-brand { display: flex; align-items: center; gap: 9px; }
+.lf-exp .doc-logo { width: 32px; height: 32px; object-fit: contain; display: block; }
+.lf-exp .doc-brandtxt { display: flex; flex-direction: column; line-height: 1.22; }
+.lf-exp .doc-brandtxt b { font-size: 15pt; font-weight: 800; letter-spacing: -.02em; }
+.lf-exp .doc-brandtxt span { font-size: 10pt; font-weight: 700; color: var(--ink2); }
+.lf-exp .doc-titlewrap { text-align: right; }
+.lf-exp .doc-title { font-size: 19pt; font-weight: 800; letter-spacing: .02em; line-height: 1.12; }
+.lf-exp .doc-period { font-size: 10.5pt; font-weight: 800; color: var(--ink2); margin-top: 2px; }
+
+.lf-exp .doc-meta { display: flex; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; margin-top: 8px; font-size: 8.8pt; color: var(--ink2); font-weight: 600; break-inside: avoid; }
+.lf-exp .doc-meta b { color: var(--ink); font-weight: 800; margin-right: 5px; }
+
+.lf-exp .doc-sum { display: grid; grid-template-columns: 1.12fr 1fr 1fr; gap: 7px; margin-top: 10px; break-inside: avoid; page-break-inside: avoid; }
+.lf-exp .ds-total { border: 1.5px solid #1F3245; border-radius: 8px; padding: 7px 10px 7px; display: flex; flex-direction: column; gap: 0; background: #F8FAFC; min-width: 0; }
+.lf-exp .ds-lbl { font-size: 8.3pt; font-weight: 800; color: var(--ink2); letter-spacing: .02em; }
+.lf-exp .ds-total b { font-size: 18pt; font-weight: 800; letter-spacing: -.02em; line-height: 1.18; white-space: nowrap; }
+.lf-exp .ds-total em { font-style: normal; font-size: 8.6pt; font-weight: 700; color: var(--ink3); }
+.lf-exp .ds-block { border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; min-width: 0; }
+.lf-exp .ds-block h4 { margin: 0 0 3px; font-size: 8.2pt; font-weight: 800; color: var(--ink3); letter-spacing: .02em; }
+.lf-exp .ds-block ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.lf-exp .ds-block li { display: flex; align-items: baseline; gap: 5px; font-size: 8.8pt; font-weight: 700; color: var(--ink2); white-space: nowrap; }
+.lf-exp .ds-block li b { margin-left: auto; color: var(--ink); font-weight: 800; }
+.lf-exp .ds-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; align-self: center; }
+.lf-exp .c-ok { background: #16A34A; } .lf-exp .c-warn { background: #D97706; } .lf-exp .c-rej { background: #DC2626; }
+.lf-exp .ds-n { color: var(--ink3); font-weight: 700; }
+
+.lf-exp .doc-table { width: 100%; border-collapse: collapse; margin-top: 11px; font-size: 8.9pt; table-layout: fixed; }
+.lf-exp .doc-table th {
+  background: #1F3245; color: #FFFFFF; font-weight: 800; font-size: 8.3pt; letter-spacing: .01em;
+  padding: 5px 6px; text-align: left; border: 0;
+}
+.lf-exp .doc-table td { padding: 5px 6px; border-bottom: 1px solid var(--line2); vertical-align: top; color: var(--ink); font-weight: 600; word-break: break-word; overflow-wrap: anywhere; }
+.lf-exp .doc-table .dt-sub { display: block; font-size: 7.6pt; color: var(--ink3); font-weight: 600; line-height: 1.35; }
+.lf-exp .doc-table .dt-name { font-weight: 800; }
+.lf-exp .doc-table .ta-r { text-align: right; }
+.lf-exp .doc-table .dt-amt { font-weight: 800; white-space: nowrap; }
+.lf-exp .doc-table tr { break-inside: avoid; page-break-inside: avoid; }
+.lf-exp .doc-table tbody tr.dt-total-row td { border-top: 1.5px solid #1F3245; border-bottom: 0; font-weight: 800; font-size: 10pt; padding-top: 6px; background: #F8FAFC; }
+.lf-exp .doc-table .dt-tot-a { white-space: nowrap; }
+
+.lf-exp .dt-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 7.9pt; font-weight: 800; border: 1px solid transparent; white-space: nowrap; }
+.lf-exp .b-approved { background: #DCFCE7; color: #166534; border-color: #86EFAC; }
+.lf-exp .b-pending { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
+.lf-exp .b-rejected { background: #FEE2E2; color: #991B1B; border-color: #FCA5A5; }
+
+.lf-exp .doc-note { margin: 10px 0 0; font-size: 7.7pt; line-height: 1.5; color: var(--ink3); font-weight: 600; break-inside: avoid; }
+
+/* ── 모바일 문서(화면 전용 · 인쇄에는 안 나감) ── */
+.lf-exp .m-doc {
+  display: none; width: 100%; max-width: 560px; margin: 0 auto; background: #FFFFFF; color: #0F172A; border-radius: 14px;
+  padding: 16px 14px 18px; box-shadow: 0 14px 40px rgba(0, 0, 0, .35); font-size: 13px; line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.lf-exp .md-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lf-exp .md-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lf-exp .md-brand .doc-logo { width: 28px; height: 28px; }
+.lf-exp .md-brand b { display: block; font-size: 15px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.lf-exp .md-brand span { display: block; font-size: 12px; font-weight: 700; color: #334155; line-height: 1.25; }
+.lf-exp .md-period { flex: none; font-size: 12.5px; font-weight: 800; color: #1F3245; background: #EEF2F6; border: 1px solid #CBD5E1; border-radius: 999px; padding: 4px 9px; white-space: nowrap; }
+.lf-exp .md-title { margin: 12px 0 0; font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+.lf-exp .md-meta { margin: 5px 0 0; font-size: 11.5px; font-weight: 600; color: #475569; line-height: 1.5; word-break: keep-all; }
+.lf-exp .md-meta b { color: #0F172A; font-weight: 800; }
+.lf-exp .md-total { margin-top: 10px; border: 1.5px solid #1F3245; border-radius: 12px; background: #F8FAFC; padding: 10px 12px; }
+.lf-exp .md-total .mt-lbl { display: block; font-size: 11.5px; font-weight: 800; color: #334155; }
+.lf-exp .md-total .mt-val { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 1px; }
+.lf-exp .md-total .mt-val b { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+.lf-exp .md-total .mt-val em { font-style: normal; font-size: 12px; font-weight: 700; color: #475569; }
+.lf-exp .md-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.lf-exp .md-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid transparent; white-space: nowrap; }
+.lf-exp .md-pay { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 7px; }
+.lf-exp .md-pay div { border: 1px solid #E2E8F0; border-radius: 8px; background: #FFFFFF; padding: 5px 7px; min-width: 0; }
+.lf-exp .md-pay span { display: block; font-size: 10.5px; font-weight: 700; color: #64748B; }
+.lf-exp .md-pay b { display: block; font-size: 12px; font-weight: 800; color: #0F172A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-exp .md-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.lf-exp .md-item { border: 1px solid #CBD5E1; border-radius: 11px; padding: 9px 10px; background: #FFFFFF; }
+.lf-exp .mdi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lf-exp .mdi-date { font-size: 12px; font-weight: 800; color: #0F172A; }
+.lf-exp .mdi-who { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+.lf-exp .mdi-who b { font-size: 13.5px; font-weight: 800; color: #0F172A; }
+.lf-exp .mdi-who span { font-size: 11.5px; font-weight: 700; color: #475569; }
+.lf-exp .mdi-memo { margin: 4px 0 0; font-size: 12.5px; font-weight: 700; color: #0F172A; line-height: 1.4; word-break: break-word; }
+.lf-exp .mdi-site { display: block; margin-top: 1px; font-size: 11px; font-weight: 600; color: #64748B; word-break: break-word; }
+.lf-exp .mdi-bot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.lf-exp .mdi-bot span { font-size: 11px; font-weight: 700; color: #64748B; }
+.lf-exp .mdi-bot b { font-size: 16px; font-weight: 800; color: #0F172A; white-space: nowrap; }
+.lf-exp .md-total-row { display: flex; align-items: baseline; justify-content: space-between; margin-top: 9px; padding: 9px 2px 0; border-top: 1.5px solid #1F3245; font-weight: 800; font-size: 13px; }
+.lf-exp .md-total-row b { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.lf-exp .md-note { margin: 10px 0 0; font-size: 10.5px; line-height: 1.5; color: #64748B; font-weight: 600; word-break: keep-all; }
+
+/* ── 모바일 화면 분기 ── */
+@media screen and (max-width: 759px) {
+  .lf-exp .pv-sheet { display: none; }
+  .lf-exp .m-doc { display: block; }
+  .lf-exp .pv-body { padding: 12px 10px 22px; }
+  .lf-exp .pv-bar { padding: 8px 10px; gap: 6px; }
+  .lf-exp .pv-filter { display: none; }
+  .lf-exp .pv-badge { font-size: 11.5px; padding: 0 8px; height: 26px; }
+  .lf-exp .pv-bar-r { gap: 6px; }
+  .lf-exp .pv-print, .lf-exp .pv-close { height: 34px; padding: 0 10px; font-size: 12px; }
+  .lf-exp .pv-print .pp-full { display: none; }
+  .lf-exp .pv-print .pp-short { display: inline; }
+  .lf-exp .pv-footbar {
+    flex: none; display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  .lf-exp .pv-footbar .pv-print { flex: 1 1 auto; justify-content: center; height: 44px; font-size: 13.5px; }
+  .lf-exp .pv-footbar .pv-close { flex: 0 0 auto; height: 44px; padding: 0 14px; }
+}
+@media screen and (min-width: 760px) {
+  .lf-exp .pv-print .pp-short { display: none; }
+  .lf-exp .pv-footbar { display: none !important; }
+}
+
+/* ── 인쇄 (A4 · window.print / 모바일 'PDF로 저장') ──
+   @page 여백(위 12mm · 좌우 11mm · 아래 15mm)은 매 페이지 자동 예약되고,
+   러닝 푸터·쪽번호는 margin box(@bottom-left/@bottom-right)로 페이지마다 반복된다.
+   → 본문이 푸터 자리로 파고들어 겹치는 일이 없다. (@page 규칙은 ExpenseStatement 가 #expPrintStyle 로 주입) */
+.exp-print-portal { display: none; }
+@media print {
+  html, body {
+    background: #FFFFFF !important; margin: 0 !important; padding: 0 !important;
+    height: auto !important; overflow: visible !important;
+  }
+  /* useBodyScrollLock 이 body 를 position:fixed 로 잠가 둔 것을 인쇄에서는 푼다 */
+  body.exp-print-on {
+    position: static !important; top: 0 !important; left: auto !important; right: auto !important;
+    width: auto !important; padding-right: 0 !important; overflow: visible !important;
+  }
+  body.exp-print-on > *:not(#expPrintPortal) { display: none !important; }
+  body.exp-print-on > #expPrintPortal.lf-exp {
+    display: block !important; min-height: 0 !important; background: #FFFFFF !important;
+    color-scheme: light !important; padding: 0 !important;
+  }
+  #expPrintRoot.sheet {
+    width: auto; min-height: 0; margin: 0; padding: 0;
+    box-shadow: none !important; border-radius: 0;
+  }
+  #expPrintRoot .doc-head, #expPrintRoot .doc-sum, #expPrintRoot .doc-meta, #expPrintRoot .doc-note { break-inside: avoid; page-break-inside: avoid; }
+  #expPrintRoot thead { display: table-header-group; }
+  #expPrintRoot tr { break-inside: avoid; page-break-inside: avoid; }
+}

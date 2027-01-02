@@ -287,6 +287,72 @@ export function expenseCsvFilename(ym: string, who: string): string {
   return `경비정산_${ym}_${(who || '전체 직원').replace(/[\\/:*?"<>|]/g, '')}.csv`;
 }
 
+// ─── 정산서(81단계 · PDF A안) 집계 헬퍼 ───
+
+export interface ExpenseStatementRow {
+  spent_on: string;
+  user_name?: string | null;
+  team?: string | null;
+  category: string;
+  pay_method: string;
+  amount: number;
+  site_name?: string | null;
+  memo?: string | null;
+  status: string;
+}
+
+export interface ExpenseStatementSummary {
+  /** 표시 건수 */
+  count: number;
+  /** 합계 금액 */
+  total: number;
+  approvedN: number;
+  approvedAmt: number;
+  pendingN: number;
+  pendingAmt: number;
+  rejectedN: number;
+  rejectedAmt: number;
+  /** 결제수단별 소계 — 법인카드 / 개인카드 / 현금 */
+  corp: number;
+  personal: number;
+  cash: number;
+}
+
+/** 정산서 집계 — 총액·건수 · 상태별(승인완료/승인대기/반려) · 결제수단별 소계(법인카드/개인카드/현금) */
+export function buildExpenseStatement(rows: ExpenseStatementRow[]): ExpenseStatementSummary {
+  const o: ExpenseStatementSummary = {
+    count: 0, total: 0,
+    approvedN: 0, approvedAmt: 0, pendingN: 0, pendingAmt: 0, rejectedN: 0, rejectedAmt: 0,
+    corp: 0, personal: 0, cash: 0,
+  };
+  for (const r of rows) {
+    const amt = Number(r.amount) || 0;
+    o.count += 1;
+    o.total += amt;
+    if (r.status === 'approved') { o.approvedN += 1; o.approvedAmt += amt; }
+    else if (r.status === 'pending') { o.pendingN += 1; o.pendingAmt += amt; }
+    else if (r.status === 'rejected') { o.rejectedN += 1; o.rejectedAmt += amt; }
+    if (r.pay_method === 'corp') o.corp += amt;
+    else if (r.pay_method === 'personal') o.personal += amt;
+    else if (r.pay_method === 'cash') o.cash += amt;
+  }
+  return o;
+}
+
+/** 정산서 ‘정산 범위’ 문구 — 예: 직원 전체 · 항목 전체 · 상태 승인완료 */
+export function statementScopeLabel(empLabel?: string | null, catLabel?: string | null, statusLabel?: string | null): string {
+  return `직원 ${empLabel || '전체'} · 항목 ${catLabel || '전체'} · 상태 ${statusLabel || '전체'}`;
+}
+
+/** 정산서 파일명(문서 제목) — 필터 요약(직원 · 항목 · 상태) 반영. 예: 경비정산_2027-01_전체직원_승인완료.pdf */
+export function expenseStatementFilename(ym: string, who: string, catLabel?: string | null, statusLabel?: string | null): string {
+  const clean = (s: string) => String(s || '').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '');
+  const parts = [`경비정산_${ym}_${clean(who) || '전체직원'}`];
+  if (catLabel && catLabel !== '전체') parts.push(clean(catLabel));
+  if (statusLabel && statusLabel !== '전체') parts.push(clean(statusLabel));
+  return parts.join('_') + '.pdf';
+}
+
 /** DB 오류 → 사용자 문구 */
 export function expenseDbError(error: any): string {
   const code = String(error?.code || '');
