@@ -5,7 +5,7 @@
 import { NextRequest } from 'next/server';
 import { authenticateExt } from '@/lib/api-keys/auth';
 import { extError, extOk, type ExtErrorCode } from '@/lib/api-keys/respond';
-import { finishAudit } from '@/lib/api-keys/audit';
+import { queueAudit } from '@/lib/api-keys/audit';
 import { deliverToEndpoint, presentWebhookDelivery, type WebhookEndpointRow } from '@/lib/api-keys/webhooks';
 
 export const dynamic = 'force-dynamic';
@@ -41,15 +41,15 @@ export async function POST(req: NextRequest) {
     const { data, error } = await q.order('created_at', { ascending: false }).limit(1);
     if (error) {
       console.error('[api/ext webhooks/test] 조회 실패:', error.message);
-      return await sendAndAudit(ctx, 500, 'internal_error');
+      return sendAndAudit(ctx, 500, 'internal_error');
     }
     ep = ((data || [])[0] as WebhookEndpointRow) || null;
   } catch (e: any) {
     console.error('[api/ext webhooks/test] 예외:', e?.message || e);
-    return await sendAndAudit(ctx, 500, 'internal_error');
+    return sendAndAudit(ctx, 500, 'internal_error');
   }
   if (!ep) {
-    await finishAudit(ctx, { status_code: 404, error_code: 'not_found', action: 'webhooks.test' });
+    queueAudit(ctx, { status_code: 404, error_code: 'not_found', action: 'webhooks.test' });
     return extError(ctx, 404, 'not_found', { message: '등록된 Webhook 엔드포인트가 없어요.' });
   }
 
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     sent_by: ctx.actorName,
     sent_at: new Date().toISOString(),
   });
-  await finishAudit(ctx, {
+  queueAudit(ctx, {
     status_code: 200,
     action: 'webhooks.test',
     target_type: 'webhook_endpoint',
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
   });
 }
 
-async function sendAndAudit(ctx: any, status: number, code: ExtErrorCode): Promise<Response> {
-  await finishAudit(ctx, { status_code: status, error_code: code, action: 'webhooks.test' });
+function sendAndAudit(ctx: any, status: number, code: ExtErrorCode): Response {
+  queueAudit(ctx, { status_code: status, error_code: code, action: 'webhooks.test' });
   return extError(ctx, status, code);
 }

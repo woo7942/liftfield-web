@@ -10,7 +10,7 @@
 // ─────────────────────────────────────────────────────────────
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateExt } from './auth';
-import { finishAudit } from './audit';
+import { queueAudit } from './audit';
 import { NO_STORE_HEADERS, type ExtErrorCode } from './respond';
 import { TOOL_SCOPES } from './scopes';
 import { dispatchToolCall, toolInputSchema } from './dispatch';
@@ -108,7 +108,7 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
   if (Buffer.byteLength(raw, 'utf8') > MCP_MAX_BODY_BYTES) {
     const auth = await authenticateExt(req, '__mcp__');
     if (!auth.ok) return extFailureToRpc(auth.response, null);
-    await finishAudit(auth.ctx, { status_code: 413, error_code: 'body_too_large', action: 'mcp.invalid_request' });
+    queueAudit(auth.ctx, { status_code: 413, error_code: 'body_too_large', action: 'mcp.invalid_request' });
     return rpcError(null, 413, -32600, 'invalid_request', { message: `본문이 너무 커요(최대 ${MCP_MAX_BODY_BYTES / 1024}KB).` });
   }
 
@@ -118,21 +118,21 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
   } catch {
     const auth = await authenticateExt(req, '__mcp__');
     if (!auth.ok) return extFailureToRpc(auth.response, null);
-    await finishAudit(auth.ctx, { status_code: 400, error_code: 'invalid_json', action: 'mcp.parse_error' });
+    queueAudit(auth.ctx, { status_code: 400, error_code: 'invalid_json', action: 'mcp.parse_error' });
     return rpcError(null, 400, -32700, 'parse_error', { message: 'JSON 본문이 올바르지 않아요.' });
   }
 
   if (Array.isArray(msg)) {
     const auth = await authenticateExt(req, '__mcp__');
     if (!auth.ok) return extFailureToRpc(auth.response, null);
-    await finishAudit(auth.ctx, { status_code: 400, error_code: 'invalid_request', action: 'mcp.invalid_request' });
+    queueAudit(auth.ctx, { status_code: 400, error_code: 'invalid_request', action: 'mcp.invalid_request' });
     return rpcError(null, 400, -32600, 'invalid_request', { message: 'JSON-RPC 배치는 지원하지 않아요. 요청을 하나씩 보내 주세요.' });
   }
 
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     const auth = await authenticateExt(req, '__mcp__');
     if (!auth.ok) return extFailureToRpc(auth.response, null);
-    await finishAudit(auth.ctx, { status_code: 400, error_code: 'invalid_request', action: 'mcp.invalid_request' });
+    queueAudit(auth.ctx, { status_code: 400, error_code: 'invalid_request', action: 'mcp.invalid_request' });
     return rpcError(msg && msg.id != null ? msg.id : null, 400, -32600, 'invalid_request', { message: 'JSON-RPC 2.0 요청 형식이 아니에요.' });
   }
 
@@ -145,7 +145,7 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
   if (isNotification || method.startsWith('notifications/')) {
     const auth = await authenticateExt(req, '__mcp__');
     if (!auth.ok) return extFailureToRpc(auth.response, null);
-    await finishAudit(auth.ctx, { status_code: 202, action: `mcp.${method.replace(/[^a-z0-9_]+/gi, '_').slice(0, 40)}` });
+    queueAudit(auth.ctx, { status_code: 202, action: `mcp.${method.replace(/[^a-z0-9_]+/gi, '_').slice(0, 40)}` });
     return new Response(null, { status: 202, headers: baseHeaders(metaHeaders(auth.ctx.masked, auth.ctx.requestId)) });
   }
 
@@ -156,7 +156,7 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
     const ctx = auth.ctx;
     const requested = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
     const protocolVersion = MCP_SUPPORTED_PROTOCOLS.includes(requested) ? requested : MCP_SUPPORTED_PROTOCOLS[0];
-    await finishAudit(ctx, { status_code: 200, action: 'mcp.initialize' });
+    queueAudit(ctx, { status_code: 200, action: 'mcp.initialize' });
     return rpcResult(
       id,
       {
@@ -177,7 +177,7 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
   if (method === 'ping') {
     const auth = await authenticateExt(req, '__mcp__');
     if (!auth.ok) return extFailureToRpc(auth.response, id);
-    await finishAudit(auth.ctx, { status_code: 200, action: 'mcp.ping' });
+    queueAudit(auth.ctx, { status_code: 200, action: 'mcp.ping' });
     return rpcResult(id, {}, metaHeaders(auth.ctx.masked, auth.ctx.requestId));
   }
 
@@ -205,7 +205,7 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
           'liftfield/allowed': !t.scope || ctx.scopes[t.scope] === true,
         },
       }));
-    await finishAudit(ctx, { status_code: 200, action: 'mcp.tools_list' });
+    queueAudit(ctx, { status_code: 200, action: 'mcp.tools_list' });
     return rpcResult(id, { tools }, metaHeaders(ctx.masked, ctx.requestId));
   }
 
@@ -215,7 +215,7 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
     if (!toolName || !TOOL_SCOPES[toolName]) {
       const auth = await authenticateExt(req, '__mcp__');
       if (!auth.ok) return extFailureToRpc(auth.response, id);
-      await finishAudit(auth.ctx, { status_code: 404, error_code: 'not_found', action: 'mcp.tools_call' });
+      queueAudit(auth.ctx, { status_code: 404, error_code: 'not_found', action: 'mcp.tools_call' });
       return rpcError(id, 404, -32602, 'not_found', { status: 404, code: 'not_found', message: `MCP 도구를 찾을 수 없어요: ${toolName || '(이름 없음)'} · tools/list 에서 도구 이름을 확인해 주세요.` }, metaHeaders(auth.ctx.masked, auth.ctx.requestId));
     }
 
@@ -279,6 +279,6 @@ export async function handleMcpPost(req: NextRequest): Promise<Response> {
   // ── 알 수 없는 메서드 ─────────────────────────────────────
   const auth = await authenticateExt(req, '__mcp__');
   if (!auth.ok) return extFailureToRpc(auth.response, id);
-  await finishAudit(auth.ctx, { status_code: 200, error_code: 'method_not_found', action: 'mcp.unknown_method' });
+  queueAudit(auth.ctx, { status_code: 200, error_code: 'method_not_found', action: 'mcp.unknown_method' });
   return rpcError(id, 200, -32601, 'method_not_found', { method, supported: ['initialize', 'ping', 'tools/list', 'tools/call'] }, metaHeaders(auth.ctx.masked, auth.ctx.requestId));
 }

@@ -7,7 +7,8 @@
 //   4) 구독·체험 상태(lf_company_api_state) — active / readonly(읽기 허용·쓰기 403) / none(403)
 //      + Scope 검사 (403 scope_denied · field_key_admin_scope)
 //   5) 레이트리밋(분/일) → 429 + Retry-After
-//   6) 실행 후 finishAudit() 가 감사 로그 기록(성공·실패·차단 모두)
+//   6) 실행 후 queueAudit() 가 응답 반환 **뒤**(after) 감사 로그·last_used_at 기록(성공·실패·차단 모두)
+//  · 속도(95단계): 3)~5) 의 독립 조회 5개를 Promise.all 로 병렬 1왕복에 모은다(캐시 없음 — 폐기·권한 축소·만료 즉시 반영).
 //  · 다중 관리자(D-1): 키의 company_id 로만 격리 — 타 회사 키·대상은 전부 404.
 //  · D-2: 구독/체험 만료·해지 시 키는 보존되고 읽기 도구는 허용, 쓰기 도구는 403 subscription_inactive_readonly.
 // ─────────────────────────────────────────────────────────────
@@ -94,10 +95,15 @@ type UserRow = {
   name: string | null;
 };
 
-export async function authenticateExt(req: NextRequest, toolName: string): Promise<ExtAuthResult> {
+export async function authenticateExt(
+  req: NextRequest,
+  toolName: string,
+  /** 테스트용 주입(선택) — 기본은 service_role 클라이언트(getServiceClient) */
+  opts?: { supabase?: SupabaseClient }
+): Promise<ExtAuthResult> {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
-  const supabase = getServiceClient();
+  const supabase = opts?.supabase || getServiceClient();
   const meta = clientMeta(req);
   const endpoint = new URL(req.url).pathname;
   const method = req.method;
@@ -167,17 +173,73 @@ export async function authenticateExt(req: NextRequest, toolName: string): Promi
   const tool: ToolDef | undefined = META_TOOLS[toolName] || TOOL_SCOPES[toolName];
   if (!tool) return reject(404, 'not_found');
 
-  // 3) 소유자·팀원 유효성
+  // 3) 소유자·팀원 유효성 + 4) 구독 상태 + 5) 레이트리밋
+  //  · 서로 독립인 조회 5개(팀원·구독 RPC·수동 차단 설정·분 카운트·일 카운트)를 Promise.all 로 **병렬 1왕복**에 모은다.
+  //  · 판정 순서와 응답 코드는 기존 그대로: 소유자 → 구독/체험 → Scope → 레이트리밋.
+  //  · 캐시 없음 — 매 요청 DB 를 새로 읽으므로 폐기·권한 축소·팀 변경·구독 만료가 즉시 반영된다.
   const holderId = keyRow.role === 'admin' ? keyRow.owner_user_id : keyRow.member_user_id;
-  let holder: UserRow | null = null;
-  if (holderId) {
-    const { data: u } = await supabase
-      .from('users')
-      .select('id, company_id, role, team, is_active, deleted_at, name')
-      .eq('id', holderId)
-      .maybeSingle();
-    holder = (u as UserRow) || null;
-  }
+  const rate = ROLE_RATE[keyRow.role];
+  const perMin = keyRow.rate_per_min && keyRow.rate_per_min > 0 ? keyRow.rate_per_min : rate.perMin;
+  const perDay = keyRow.rate_per_day && keyRow.rate_per_day > 0 ? keyRow.rate_per_day : rate.perDay;
+  const nowMs = Date.now();
+  const minuteAgoIso = new Date(nowMs - 60000).toISOString();
+  const kst = nowMs + 9 * 3600 * 1000;
+  const dayStartIso = new Date(Math.floor(kst / 86400000) * 86400000 - 9 * 3600 * 1000).toISOString();
+
+  type HolderRes = { data: UserRow | null };
+  type StateRes = { data: any; error: { message?: string } | null };
+  type SettingsRes = { data: { api_enabled?: boolean | null; disabled_reason?: string | null } | null };
+  type MinRes = { data: { created_at: string; status_code: number }[] | null };
+  type DayRes = { count: number | null };
+
+  const holderP: Promise<HolderRes> = holderId
+    ? Promise.resolve(
+        supabase
+          .from('users')
+          .select('id, company_id, role, team, is_active, deleted_at, name')
+          .eq('id', holderId)
+          .maybeSingle() as unknown as PromiseLike<HolderRes>
+      ).catch(() => ({ data: null }))
+    : Promise.resolve({ data: null });
+  const stateP: Promise<StateRes> = Promise.resolve(
+    supabase.rpc('lf_company_api_state', { p_company_id: keyRow.company_id }) as unknown as PromiseLike<StateRes>
+  ).catch((e: any) => ({ data: null, error: { message: e?.message || String(e) } }));
+  const settingsP: Promise<SettingsRes> = Promise.resolve(
+    supabase
+      .from('api_company_settings')
+      .select('api_enabled, disabled_reason')
+      .eq('company_id', keyRow.company_id)
+      .maybeSingle() as unknown as PromiseLike<SettingsRes>
+  ).catch(() => ({ data: null }));
+  const minP: Promise<MinRes> = Promise.resolve(
+    supabase
+      .from('api_audit_logs')
+      .select('created_at, status_code')
+      .eq('key_id', keyRow.id)
+      .eq('source', 'api')
+      .gte('created_at', minuteAgoIso)
+      .order('created_at', { ascending: true })
+      .limit(perMin + 1) as unknown as PromiseLike<MinRes>
+  ).catch((e: any) => {
+    console.warn('[api-keys] 레이트리밋 계산 예외(통과):', e?.message || e);
+    return { data: null };
+  });
+  const dayP: Promise<DayRes> = Promise.resolve(
+    supabase
+      .from('api_audit_logs')
+      .select('id', { count: 'exact', head: true })
+      .eq('key_id', keyRow.id)
+      .eq('source', 'api')
+      .gte('created_at', dayStartIso) as unknown as PromiseLike<DayRes>
+  ).catch((e: any) => {
+    console.warn('[api-keys] 레이트리밋 계산 예외(통과):', e?.message || e);
+    return { count: null };
+  });
+
+  const [holderRes, stateRes, settingsRes, minRes, dayRes] = await Promise.all([holderP, stateP, settingsP, minP, dayP]);
+
+  // 3) 소유자·팀원 유효성
+  const holder: UserRow | null = holderRes?.data || null;
   if (!holder || holder.company_id !== keyRow.company_id || holder.deleted_at || holder.is_active === false) {
     return reject(403, keyRow.role === 'admin' ? 'owner_inactive' : 'member_inactive');
   }
@@ -189,27 +251,18 @@ export async function authenticateExt(req: NextRequest, toolName: string): Promi
   }
 
   // 4) 구독·체험 상태 (매 요청 재확인 — 시간 만료도 여기서 잡힌다)
-  let mode: 'active' | 'readonly' | 'none' = 'none';
-  try {
-    const { data: stRaw, error: stErr } = await supabase.rpc('lf_company_api_state', { p_company_id: keyRow.company_id });
-    if (stErr) {
-      console.error('[api-keys] lf_company_api_state 실패:', stErr.message);
-      return { ok: false, response: extError(headerCtx, 500, 'internal_error') };
-    }
-    const st = Array.isArray(stRaw) ? stRaw[0] : stRaw;
-    if (st?.state === 'active') mode = 'active';
-    else if (st?.state === 'readonly') mode = 'readonly';
-  } catch (e: any) {
-    console.error('[api-keys] lf_company_api_state 예외:', e?.message || e);
+  if (stateRes?.error) {
+    console.error('[api-keys] lf_company_api_state 실패:', stateRes.error.message);
     return { ok: false, response: extError(headerCtx, 500, 'internal_error') };
   }
+  let mode: 'active' | 'readonly' | 'none' = 'none';
+  const stRaw = stateRes?.data;
+  const st = Array.isArray(stRaw) ? stRaw[0] : stRaw;
+  if (st?.state === 'active') mode = 'active';
+  else if (st?.state === 'readonly') mode = 'readonly';
   // super_admin 이 수동으로 닫은 경우(manual) — 구독이 있어도 차단
   if (mode === 'active') {
-    const { data: settings } = await supabase
-      .from('api_company_settings')
-      .select('api_enabled, disabled_reason')
-      .eq('company_id', keyRow.company_id)
-      .maybeSingle();
+    const settings = settingsRes?.data;
     if (settings && settings.api_enabled === false && settings.disabled_reason === 'manual') mode = 'none';
   }
   if (mode === 'none') return reject(403, 'subscription_inactive');
@@ -228,31 +281,11 @@ export async function authenticateExt(req: NextRequest, toolName: string): Promi
   }
   if (tool.scope && scopes[tool.scope] !== true) return reject(403, 'scope_denied');
 
-  // 5) 레이트리밋
-  const rate = ROLE_RATE[keyRow.role];
-  const perMin = keyRow.rate_per_min && keyRow.rate_per_min > 0 ? keyRow.rate_per_min : rate.perMin;
-  const perDay = keyRow.rate_per_day && keyRow.rate_per_day > 0 ? keyRow.rate_per_day : rate.perDay;
-  const nowMs = Date.now();
-  const minuteAgoIso = new Date(nowMs - 60000).toISOString();
-  const kst = nowMs + 9 * 3600 * 1000;
-  const dayStartIso = new Date(Math.floor(kst / 86400000) * 86400000 - 9 * 3600 * 1000).toISOString();
+  // 5) 레이트리밋 — 위 병렬 조회에서 이미 받아 둔 값을 그대로 판정한다
   try {
-    const { data: minRows } = await supabase
-      .from('api_audit_logs')
-      .select('created_at, status_code')
-      .eq('key_id', keyRow.id)
-      .eq('source', 'api')
-      .gte('created_at', minuteAgoIso)
-      .order('created_at', { ascending: true })
-      .limit(perMin + 1);
-    const minList = (minRows || []) as { created_at: string; status_code: number }[];
+    const minList = (minRes?.data || []) as { created_at: string; status_code: number }[];
     const lastMinuteCount = minList.length;
-    const { count: dayCount } = await supabase
-      .from('api_audit_logs')
-      .select('id', { count: 'exact', head: true })
-      .eq('key_id', keyRow.id)
-      .eq('source', 'api')
-      .gte('created_at', dayStartIso);
+    const dayCount = dayRes?.count;
     if (lastMinuteCount >= perMin) {
       const oldest = new Date(minList[0].created_at).getTime();
       const wait = Math.max(1, Math.ceil((oldest + 60000 - nowMs) / 1000));

@@ -2,7 +2,7 @@
 // api_audit_logs 기록 — 실패해도 본 응답은 깨지지 않게 예외를 삼킨다.
 // 평문 키·민감 필드(password/access_code/email 등)는 절대 남기지 않는다.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 import type { ExtCtx } from './auth';
 
 export type AuditSource = 'api' | 'admin_ui' | 'subscription' | 'auth_fail';
@@ -66,24 +66,24 @@ export async function writeAudit(supabase: SupabaseClient, row: AuditRow): Promi
   }
 }
 
-/** 외부 API 호출 성공/실패 마무리 감사 + last_used_at 갱신 */
-export async function finishAudit(
-  ctx: ExtCtx,
-  args: {
-    status_code: number;
-    error_code?: string | null;
-    target_type?: string | null;
-    target_id?: string | null;
-    snapshot_before?: unknown;
-    snapshot_after?: unknown;
-    undoable?: boolean;
-    action?: string;
-    dry_run?: boolean;
-    undo_of_log_id?: number | null;
-  }
-): Promise<void> {
+export type FinishAuditArgs = {
+  status_code: number;
+  error_code?: string | null;
+  target_type?: string | null;
+  target_id?: string | null;
+  snapshot_before?: unknown;
+  snapshot_after?: unknown;
+  undoable?: boolean;
+  action?: string;
+  dry_run?: boolean;
+  undo_of_log_id?: number | null;
+};
+
+/** 외부 API 호출 성공/실패 마무리 감사 + last_used_at 갱신
+ *  · 감사 INSERT 와 last_used_at UPDATE 는 서로 독립이라 병렬로 보낸다(왕복 1회). */
+export async function finishAudit(ctx: ExtCtx, args: FinishAuditArgs): Promise<void> {
   const duration = Date.now() - ctx.startedAt;
-  await writeAudit(ctx.supabase, {
+  const auditP = writeAudit(ctx.supabase, {
     company_id: ctx.companyId,
     key_id: ctx.key.id,
     key_role: ctx.role,
@@ -109,9 +109,30 @@ export async function finishAudit(
     undoable: args.undoable === true,
     undo_of_log_id: args.undo_of_log_id ?? null,
   });
+  const touchP = (async () => {
+    try {
+      await ctx.supabase.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', ctx.key.id);
+    } catch {
+      /* last_used_at 갱신 실패는 응답에 영향을 주지 않는다 */
+    }
+  })();
+  await Promise.all([auditP, touchP]);
+}
+
+/** 응답을 돌려준 **뒤에** 마무리 감사 + last_used_at 갱신(Next after() → Vercel waitUntil).
+ *  · 응답 경로에서 왕복 1회를 없앤다 — 기록은 그대로 남는다(유실 0).
+ *  · Next 요청 컨텍스트 밖(단위 테스트 등)에서는 즉시 실행한다. */
+export function queueAudit(ctx: ExtCtx, args: FinishAuditArgs): void {
+  const task = async (): Promise<void> => {
+    try {
+      await finishAudit(ctx, args);
+    } catch (e: any) {
+      console.warn('[api-keys] 마무리 감사 예외:', e?.message || e);
+    }
+  };
   try {
-    await ctx.supabase.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', ctx.key.id);
+    after(() => task());
   } catch {
-    /* last_used_at 갱신 실패는 응답에 영향을 주지 않는다 */
+    void task();
   }
 }

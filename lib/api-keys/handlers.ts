@@ -10,7 +10,7 @@ import { after, type NextRequest } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ExtCtx } from './auth';
 import { ACTION_WEBHOOK_EVENT, emitCompanyWebhookEvent } from './webhooks';
-import { finishAudit, maskPhone } from './audit';
+import { queueAudit, maskPhone } from './audit';
 import { extError, extOk, type ExtErrorCode } from './respond';
 import { displaySiteName, rawSiteName } from '@/lib/site-name';
 import { buildQuickSites, parseQuickFault } from '@/lib/quick-fault-parse';
@@ -58,10 +58,10 @@ export async function sendResult(ctx: ExtCtx, r: HandlerResult): Promise<Respons
   if (r.preview) {
     const row = await createPreviewRow(ctx.supabase, ctx.companyId, ctx.key.id, r.preview);
     if (!row) {
-      await finishAudit(ctx, { status_code: 500, error_code: 'internal_error', dry_run: true, target_type: r.preview.target_type, target_id: r.preview.target_id ?? null, action: r.preview.tool });
+      queueAudit(ctx, { status_code: 500, error_code: 'internal_error', dry_run: true, target_type: r.preview.target_type, target_id: r.preview.target_id ?? null, action: r.preview.tool });
       return extError(ctx, 500, 'internal_error', { message: '미리보기를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.' });
     }
-    await finishAudit(ctx, {
+    queueAudit(ctx, {
       status_code: 200,
       dry_run: true,
       target_type: r.preview.target_type,
@@ -86,7 +86,8 @@ export async function sendResult(ctx: ExtCtx, r: HandlerResult): Promise<Respons
     }, 200);
   }
   const auditAction = r.audit_action || ctx.tool.name;
-  await finishAudit(ctx, {
+  // 감사 로그·last_used_at 은 응답을 돌려준 뒤(after) 기록한다 — 응답 경로에서 왕복 1회 제거
+  queueAudit(ctx, {
     status_code: r.status,
     error_code: r.error_code ?? null,
     target_type: r.target_type ?? null,
