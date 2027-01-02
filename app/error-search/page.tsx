@@ -235,8 +235,24 @@ const sortRows = (rows: ListRow[], cat: Catalog | null) => {
 };
 
 async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): Promise<SearchResult> {
-  const toks = tokenInfos(qStr);
-  if (!toks.length) return { kind: 'empty', filtered: false };
+  const toks0 = tokenInfos(qStr);
+  if (!toks0.length) return { kind: 'empty', filtered: false };
+  // 띄어 쓴 여러 토큰을 공백만 붙이면 저장된 코드 한 개가 되는 경우(예: 현대 ELD KEYPAD 코드 "BC OC FLT" → BCOCFLT) —
+  // 공백이 들어 있는 코드(저장된 code 에 공백 포함)와 통짜로 일치할 때만 그 코드 하나로 검색한다.
+  // ("1007 3287" 같은 다중 코드·"71 72" 같은 나열은 저장된 공백 코드와 일치하지 않아 기존 흐름 그대로)
+  let toks = toks0;
+  if (toks0.length > 1 && toks0.every((t) => t.kind === 'code')) {
+    const joined = qStr.toUpperCase().replace(/\s+/g, '');
+    if (joined) {
+      try {
+        const rj = await supabase.from('error_code_book').select(LIST_COLS).in('code_norm', [joined]).limit(CODE_LIMIT);
+        if (!rj.error) {
+          const hit = ((rj.data || []) as unknown as ListRow[]).some((r) => !isJunk(r) && r && r.id && /\s/.test(String(r.code || '')));
+          if (hit) toks = [{ raw: qStr.trim(), kind: 'code', text: joined }];
+        }
+      } catch (e) { console.warn('[에러집] 붙여쓴 코드 조회 예외:', e); }
+    }
+  }
   type TokRes = { ti: TokInfo; lookup: string; rows: ListRow[]; direct: ListRow[]; fault: ListRow[]; exact: boolean };
   const res: TokRes[] = [];
   for (const ti of toks) {
@@ -976,7 +992,11 @@ function ErrorSearchInner() {
       const same = (detailRows || []).filter((r) => vs.includes(normCode(r.code_norm)) && r.maker === it.mk);
       const row = same.find((r) => (r.model || '') === (it.model || '')) || same.find((r) => sameModel(r.model, it.model)) || same[0] || null;
       const md = row?.model || it.model || '';
-      out[`${it.mk}|${it.model}|${it.code}`] = analyze(recs, { codes: variants(normCode(row?.code_norm || it.code)), maker: it.mk, model: md });
+      const codeVars = variants(normCode(row?.code_norm || it.code));
+      // 현장 기록(fault_reports.error_codes)은 parseCodes 로 비교한다 — 기록 비교가 불가능한 코드(예: 현대 ELD KEYPAD 영문 약어 "BC OC FLT")는
+      // 기록 전체가 다른 코드와 섞여 통계가 엉뚱하게 붙지 않도록 현장 기록 통계를 붙이지 않는다
+      if (!parseCodes(codeVars).length) { out[`${it.mk}|${it.model}|${it.code}`] = null; return; }
+      out[`${it.mk}|${it.model}|${it.code}`] = analyze(recs, { codes: codeVars, maker: it.mk, model: md });
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
