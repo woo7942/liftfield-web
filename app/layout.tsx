@@ -29,6 +29,10 @@ export const metadata: Metadata = {
     icon: "/icon-192.png",
     apple: "/icon-192.png",
   },
+  // Google Search Console 소유권 확인 (URL 접두사 속성 https://liftfield.co.kr/ · HTML 태그 방식 · 87단계)
+  verification: {
+    google: "GNJD5Z3V9sxkQzichFDouq6tMYUz9gBL0ZuWj1vfkK8",
+  },
 };
 
 // 첫 페인트 전에 저장된 테마/글자크기를 즉시 반영 (다크모드 깜빡임 방지)
