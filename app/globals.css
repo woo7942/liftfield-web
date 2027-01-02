@@ -7692,6 +7692,7 @@ body:has(.lf-mo) .aw { display: none !important; }
 .lf-err.es-b .esb-sev { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap; flex: none; line-height: 1; }
 .lf-err.es-b .esb-sev.stop { color: var(--esb-stop-ink); background: var(--esb-stop-bg); border: 1px solid var(--esb-stop-line); }
 .lf-err.es-b .esb-sev.warn { color: var(--esb-warn-ink); background: var(--esb-warn-bg); border: 1px solid var(--esb-warn-line); }
+.lf-err.es-b .esb-fault { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap; flex: none; line-height: 1; color: var(--esb-ink); background: var(--esb-inset); border: 1px solid var(--esb-line); }
 .lf-err.es-b .esb-pool { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--esb-mut); flex: none; white-space: nowrap; }
 .lf-err.es-b .esb-acard { background: var(--esb-card); border: 1px solid var(--esb-line); border-radius: 18px; padding: 16px 18px 14px; margin-bottom: 14px; min-width: 0; }
 @media (min-width: 720px) { .lf-err.es-b .esb-acard { padding: 20px 22px 18px; } }

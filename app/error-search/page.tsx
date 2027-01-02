@@ -35,7 +35,7 @@ interface BookRow {
 /** 목록·검색용 가벼운 행 (본문 action/note 없이 목록·검색에 필요한 컬럼만) */
 interface ListRow {
   id: string; maker: string; model: string | null; code: string; code_norm: string;
-  title: string | null; cause?: string | null; severity: string | null;
+  title: string | null; cause?: string | null; severity: string | null; note?: string | null;
 }
 type Catalog = Record<string, { total: number; models: { model: string; cnt: number }[] }>;
 type DetailItem = { mk: string; model: string; code: string };
@@ -111,8 +111,22 @@ const splitTitle = (t?: string | null): [string, string] => {
   const p = (t || '').split(/\s\/\s/);
   return p.length > 1 ? [p.slice(1).join(' / ').replace(/^-\s*/, ''), p[0]] : [t || '', ''];
 };
-const listTitle = (r: { title?: string | null; cause?: string | null; code?: string | null; code_norm?: string | null }) =>
-  splitTitle(r.title)[0] || firstPara(r.cause) || r.code || r.code_norm || '제목 없음';
+// 현대 WBVF 매뉴얼 맨 앞 '고장 코드 N' — note 머리 '고장 코드 N · ...' 에서 N 만 뽑는다(다른 제조사·기종은 해당 없음)
+const faultNoOf = (r: { note?: string | null }) => {
+  const m = /^\s*고장 코드\s*(\d{1,3})(?=\s|·|$)/.exec(String(r?.note || ''));
+  return m ? String(parseInt(m[1], 10)) : '';
+};
+// 숫자 검색어 → 앞자리 고장 코드 번호 후보(선행 0 허용: 001 → 1)
+const faultNoQuery = (t: string) => {
+  if (!/^\d{1,4}$/.test(t)) return '';
+  const n = parseInt(t, 10);
+  return n >= 1 && n <= 999 ? String(n) : '';
+};
+const listTitle = (r: { title?: string | null; cause?: string | null; code?: string | null; code_norm?: string | null; note?: string | null }) => {
+  const base = splitTitle(r.title)[0] || firstPara(r.cause) || r.code || r.code_norm || '제목 없음';
+  const fn = faultNoOf(r);
+  return fn ? `고장 코드 ${fn} · ${base}` : base;
+};
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
 /** 매뉴얼 원인·처리 문자열 → 불릿 목록 ('‖' 문단, '•' 불릿 분리) */
 const toBullets = (s?: string | null): string[] => {
@@ -141,7 +155,7 @@ const noteShortOf = (raw?: string | null): string => {
 };
 const rawCmpKey = (raw: string) => cmpKey(raw.split(' / ').join(' · '));
 
-const LIST_COLS = 'id, maker, model, code, code_norm, title, cause, severity';
+const LIST_COLS = 'id, maker, model, code, code_norm, title, cause, severity, note';
 const CODE_LIMIT = 300;      // 정확 코드 조회 상한
 const PREFIX_LIMIT = 60;     // 코드 접두 조회 상한
 const SYM_LIMIT = 60;        // 증상(ilike) 조회 상한
@@ -213,19 +227,29 @@ const sortRows = (rows: ListRow[], cat: Catalog | null) => {
 async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): Promise<SearchResult> {
   const toks = tokenInfos(qStr);
   if (!toks.length) return { kind: 'empty', filtered: false };
-  type TokRes = { ti: TokInfo; rows: ListRow[]; exact: boolean };
+  type TokRes = { ti: TokInfo; rows: ListRow[]; direct: ListRow[]; fault: ListRow[]; exact: boolean };
   const res: TokRes[] = [];
   for (const ti of toks) {
     let rows: ListRow[] = [];
+    let direct: ListRow[] = [];
+    let fault: ListRow[] = [];
     let exact = false;
     try {
       if (ti.kind === 'code') {
         const vs = variants(ti.text);
         const r1 = await supabase.from('error_code_book').select(LIST_COLS).in('code_norm', vs).limit(CODE_LIMIT);
         if (r1.error) console.warn('[에러집] 코드 검색 실패:', r1.error.message);
-        rows = ((r1.data || []) as unknown as ListRow[]).filter((r) => !isJunk(r) && r && r.id);
-        if (rows.length) exact = true;
-        else {
+        direct = ((r1.data || []) as unknown as ListRow[]).filter((r) => !isJunk(r) && r && r.id);
+        // 현대 WBVF 맨 앞 '고장 코드 N'으로도 검색 — note 머리 '고장 코드 N · ...' 조회 후 번호가 정확히 N 인 행만
+        const fn = faultNoQuery(ti.text);
+        if (fn) {
+          const r3 = await supabase.from('error_code_book').select(LIST_COLS)
+            .ilike('note', `고장 코드 ${fn}%`).limit(PREFIX_LIMIT);
+          if (r3.error) console.warn('[에러집] 앞자리 코드 검색 실패:', r3.error.message);
+          fault = ((r3.data || []) as unknown as ListRow[]).filter((r) => !isJunk(r) && r && r.id && faultNoOf(r) === fn);
+        }
+        exact = direct.length > 0 || fault.length > 0;
+        if (!exact) {
           const safe = ti.text.replace(/[%_*\\]/g, '');
           if (safe) {
             const r2 = await supabase.from('error_code_book').select(LIST_COLS)
@@ -233,6 +257,10 @@ async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): 
             if (r2.error) console.warn('[에러집] 코드 접두 검색 실패:', r2.error.message);
             rows = ((r2.data || []) as unknown as ListRow[]).filter((r) => !isJunk(r) && r && r.id);
           }
+        }
+        if (exact) {
+          const seen = new Set<string>();
+          [...direct, ...fault].forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); rows.push(x); } });
         }
       } else {
         const w = ti.text.replace(/[(),*%\\]/g, ' ').trim();
@@ -245,22 +273,32 @@ async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): 
         }
       }
     } catch (e) { console.warn('[에러집] 검색 예외:', e); }
-    res.push({ ti, rows, exact });
+    res.push({ ti, rows, direct, fault, exact });
   }
 
   const allExact = res.every((r) => r.ti.kind === 'code' && r.exact);
 
   // ── A. 정확 코드 검색 (단독 · 중복 · 다중) ──
   if (allExact) {
-    const canon: string[] = [];
-    res.forEach((r) => {
-      const hit = r.rows.find((x) => normCode(x.code_norm) === r.ti.text) || r.rows[0];
-      const c = (hit.code || hit.code_norm || r.ti.text).trim();
-      if (c && !canon.some((x) => x.toUpperCase() === c.toUpperCase())) canon.push(c);
+    // 토큰별 후보 코드 — 일반 코드(code_norm) + 현대 WBVF 앞자리 고장 코드(note) 행의 LCD 코드(ER_…)
+    type TokCand = { label: string; match: string[] };
+    const cands: TokCand[] = res.map((r) => {
+      const codes: string[] = [];
+      if (r.direct.length) {
+        const hit = r.direct.find((x) => normCode(x.code_norm) === r.ti.text) || r.direct[0];
+        const c = (hit.code || hit.code_norm || r.ti.text).trim();
+        if (c) codes.push(c);
+      }
+      r.fault.forEach((x) => {
+        const c = (x.code || x.code_norm || '').trim();
+        if (c && !codes.some((y) => y.toUpperCase() === c.toUpperCase())) codes.push(c);
+      });
+      const match = Array.from(new Set(codes.flatMap((c) => variants(normCode(c)))));
+      return { label: codes[0] || r.ti.text, match };
     });
     const entriesAll: ListRow[] = [];
     const seen = new Set<string>();
-    res.forEach((r) => r.rows.forEach((row) => { if (!seen.has(row.id)) { seen.add(row.id); entriesAll.push(row); } }));
+    res.forEach((r) => [...r.direct, ...r.fault].forEach((row) => { if (!seen.has(row.id)) { seen.add(row.id); entriesAll.push(row); } }));
     const sortedAll = sortRows(entriesAll, cat);
     const entries = mkFilter ? sortedAll.filter((r) => r.maker === mkFilter) : sortedAll;
     if (!entries.length) return { kind: 'empty', filtered: !!mkFilter };
@@ -273,28 +311,25 @@ async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): 
       if (!g) { g = { mk: r.maker, model: r.model || '', rows: [] }; groups.push(g); }
       g.rows.push(r);
     });
-    const hasCode = (g: { rows: ListRow[] }, c: string) => {
-      const vs = variants(normCode(c));
-      return g.rows.some((r) => vs.includes(normCode(r.code_norm)));
-    };
-    const complete = groups.filter((g) => canon.every((c) => hasCode(g, c)));
+    const rowFor = (g: { rows: ListRow[] }, cd: TokCand) => g.rows.find((r) => cd.match.includes(normCode(r.code_norm)));
+    const complete = groups.filter((g) => cands.every((cd) => !!rowFor(g, cd)));
 
     if (complete.length > 1) {
       const pickGroups: PickGroup[] = complete.map((g) => {
-        const rs = canon.map((c) => g.rows.find((r) => variants(normCode(c)).includes(normCode(r.code_norm))) || null);
-        const codes = rs.map((r, i) => (r ? r.code_norm : canon[i]));
+        const rs = cands.map((cd) => rowFor(g, cd) || null);
+        const codes = rs.map((r, i) => (r ? r.code_norm : cands[i].label));
         const preview = rs.length === 1
           ? (rs[0] ? listTitle(rs[0]) : '')
           : rs.map((r, i) => `${r?.code || codes[i]} ${r ? listTitle(r) : ''}`.trim()).join(' · ');
         return { mk: g.mk, model: g.model, codes, preview };
       });
-      return { kind: 'pick', codes: canon, groups: pickGroups };
+      return { kind: 'pick', codes: cands.map((c) => c.label), groups: pickGroups };
     }
     if (complete.length === 1) {
       const g = complete[0];
-      const items: DetailItem[] = canon.map((c) => {
-        const row = g.rows.find((r) => variants(normCode(c)).includes(normCode(r.code_norm)));
-        return { mk: g.mk, model: g.model, code: row ? row.code_norm : normCode(c) };
+      const items: DetailItem[] = cands.map((cd) => {
+        const row = rowFor(g, cd);
+        return { mk: g.mk, model: g.model, code: row ? row.code_norm : normCode(cd.label) };
       });
       return { kind: 'detail', items, back: 'home' };
     }
@@ -998,6 +1033,7 @@ function ErrorSearchInner() {
       <div key={key} className="esb-item">
         <div className="esb-badges">
           <span className="esb-selbadge"><span className="esb-dotm" aria-hidden />{it.mk} · {badgeModel}</span>
+          {row && faultNoOf(row) ? <span className="esb-fault">고장 코드 {faultNoOf(row)}</span> : null}
           {row?.severity === '운행정지' ? <span className="esb-sev stop">운행정지</span>
             : row?.severity === '경고' ? <span className="esb-sev warn">경고</span> : null}
           {a ? (pool > 0 ? <span className="esb-pool">현장 {pool}건</span> : <span className="esb-pool none">현장 기록 없음</span>) : null}
