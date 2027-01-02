@@ -4,8 +4,8 @@
 //   · POST /api/fault/notify { siteName, hogiNo, content, team?, userIds? } → 수신자 결정 + 웹 푸시 발송
 //
 // 규칙 (lib/faultNotify.ts):
-//   · 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자
-//   · 평일 업무시간 / 애드온 OFF / 규칙 OFF / 근무자 없음 → 현장 담당 팀
+//   · 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자 (숙직표 사용 ON — 기본 메뉴 「근무·휴가」 ON, 회사 무관)
+//   · 평일 업무시간 / 숙직표 OFF / 규칙 OFF / 근무자 없음 → 현장 담당 팀
 //   · userIds(팀원 고르기) 가 있으면 그 선택만 (같은 회사 가입자인지 확인)
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/api-auth';

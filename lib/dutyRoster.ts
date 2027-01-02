@@ -1,17 +1,20 @@
 // lib/dutyRoster.ts
 // ─────────────────────────────────────────────────────────────
 // 근무표 · 숙직표 애드온(초심플 고장 자동 배정판) — 공용 순수 헬퍼 (DB·네트워크 없음)
-//   · 기본 OFF 애드온(companies.feature_flags.addons.dutyRoster) — 이 파일은 아무 것도 자동 실행하지 않는다
+//   · 2027-01-02 「근무·휴가」 통합 메뉴: 기본 메뉴(members → 근무·휴가) 안의 기본 제공 기능 — 이 파일은 아무 것도 자동 실행하지 않는다
+//     (예전 addons.dutyRoster 스위치 값은 읽지 않고 보존만 한다)
 //   · 근무 구분 4종: duty(당직) · night(숙직) · day(주간) · off(휴무)
 //   · 교대 유형 2종: swap(맞교대 1:1) · cover(대타 하루 넘기기)
 //   · 요청 상태 5종: pending_peer(상대 수락 대기) · pending_admin(관리자 승인 대기)
 //                  · approved(반영 완료) · rejected(거절/반려) · canceled(취소)
-//   · 고장 자동 배정 규칙: dutyRoster ON + fault_auto_assign ON 일 때
+//   · 고장 자동 배정 규칙: 숙직표 사용 ON(기본 메뉴 「근무·휴가」 ON · 예전 addons.dutyRoster===true 호환) + fault_auto_assign ON 일 때
 //       평일 work_start_time~work_end_time(기본 08:30~17:30) 외 · 주말 · 한국 공휴일 → 그날 당직·숙직자
 //     2027-01-02 정정(보스): 근무 하루의 경계는 교대 시각(work_start_time, 기본 08:30)이다.
 //       KST 00:00~08:29 는 전날의 근무(예: 토 08:30 ~ 일 08:29 = 토요일 근무자 24시간) → 근무 기준일로 판정·조회
 //     앱(서버 /api/fault/notify)은 resolveFaultRecipientsPure/faultRuleVerdict 를 쓴다.
 //     (DB 함수 lf_resolve_fault_recipients 는 예전 자정 기준 그대로 남아 있고 앱에서 더 부르지 않는다)
+//     ※ 정리 필요(90단계 보고): DB 의 public.lf_duty_roster_enabled 도 아직 addons.dutyRoster 만 읽는다
+//       → RLS(근무표 4개 테이블)가 새 회사(스위치 없는 회사)의 숙직표 조회·저장을 막는다. DB 함수 교체 필요(이번 범위 밖 · DB 변경 0).
 //   · 날짜·시간 유틸은 출퇴근 애드온 공용 헬퍼(lib/attendance.ts) · 공휴일(lib/korean-holidays.ts) 재사용
 // ─────────────────────────────────────────────────────────────
 import { kstDateStr, kstParts, pad2, ymAdd, ymLabel, ymOf, datesOfMonth, dowOf, isoAddDays, leaveCovers } from './attendance';

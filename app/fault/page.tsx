@@ -495,8 +495,8 @@ export default function FaultPage() {
 
       // ── 알림 수신 대상 — 서버(/api/fault/notify)가 정한다 ──
       //  · 팀원 고르기(pickMembers) → 고른 팀원만
-      //  · 아니면: 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자(근무표·숙직표 애드온 ON 일 때)
-      //             평일 업무시간 · 애드온 OFF · 규칙 OFF · 그날 근무자 없음 → 현장 담당 팀(기존 규칙)
+      //  · 아니면: 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자(숙직표 사용 ON — 기본 메뉴 「근무·휴가」 ON 인 모든 회사)
+      //             평일 업무시간 · 숙직표 OFF · 규칙 OFF · 그날 근무자 없음 → 현장 담당 팀(기존 규칙)
       let notify: any = null;
       try {
         const res = await apiFetch('/api/fault/notify', {
@@ -986,7 +986,7 @@ const groupedElevators = useMemo(() => {
 
   // ── 오늘 고장 알림 대상 미리보기 — 서버(/api/fault/notify)가 지금 시각·근무표 기준으로 계산 ──
   //    · 주말·공휴일·업무시간 외 + 근무표에 근무자 있음 → '숙직 우경주 · 황인호' 처럼 표시
-  //    · 평일 업무시간·근무자 없음·애드온 OFF → 담당 팀 기준 (접수 창의 기존 안내 문구 그대로)
+  //    · 평일 업무시간·근무자 없음·숙직표 OFF → 담당 팀 기준 (접수 창의 기존 안내 문구 그대로)
   //    · nowMs(1분마다 갱신)로 08:30·17:30 경계를 넘어가면 다시 계산한다
   useEffect(() => {
     if (!userInfo || accountTypeOf(userInfo) === 'personal') { setNotifyPreview(null); return; }

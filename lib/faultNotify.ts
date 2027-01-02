@@ -3,13 +3,16 @@
 // 고장 접수 알림 수신자 결정 — 서버 전용 (service_role 클라이언트로 읽는다 · 브라우저에서 직접 부르지 않는다)
 //
 // 규칙 (2027-01-02 확정 · 보스: "주말·휴무·야간에는 현장 팀이 아니라 그날 근무자에게"):
-//   · dutyRoster 애드온 ON + fault_auto_assign ON 이고, 접수 시각(KST)이
+//   · 숙직표 사용 ON(기본 메뉴 「근무·휴가」 ON — hiddenMenus 에 'members' 없음 · 예전 addons.dutyRoster===true 호환
+//     · 또는 그날 duty_roster_entries 근무 행이 있음) + fault_auto_assign ON 이고, 접수 시각(KST)이
 //       주말(토·일) · 한국 법정공휴일 · 업무시간 외(야간)
 //     → 근무 기준일 duty_roster_entries 의 숙직(night)·당직(duty) 근무자(가입자 user_id 가 있는 행만)에게 알림
+//   · 2027-01-02 「근무·휴가」 통합 메뉴(90단계): 예전 addons.dutyRoster 스위치 대신 기본 메뉴 스위치를 읽는다
+//     → 어떤 회사든(신규 회사 포함) 숙직표만 등록돼 있으면 동일하게 동작. 숙직표가 비면 팀 폴백.
 //   · 근무 기준일 = 교대 시각(work_start_time, 기본 08:30) 기준 — KST 00:00~08:29 는 전날이 근무일
 //       2027-01-03(일) 07:00 → 2027-01-02(토) 근무자 · 2027-01-01(신정) 08:30 ~ 01-02 08:29 = 01-01 공휴일 근무자
 //   · 평일 업무시간(work_start_time 이상 ~ work_end_time 미만) 안 → 기존대로 현장 담당 팀
-//   · 애드온 OFF · 규칙 OFF · 그날 근무표에 (가입자) 근무자가 없음 → 기존 규칙(현장 담당 팀)으로 폴백
+//   · 메뉴 OFF & 예전 스위치 OFF & 근무 행 없음 · 규칙 OFF · 그날 근무표에 (가입자) 근무자가 없음 → 기존 규칙(현장 담당 팀)으로 폴백
 //   · 팀원 고르기(pickMembers)로 사람을 직접 고른 경우 → 그 선택 (route 에서 처리)
 //
 // 판정 자체는 lib/dutyRoster.ts 의 faultRuleVerdict (교대 시각 기준 근무 기준일) 를 그대로 쓴다.
@@ -29,10 +32,12 @@ import {
   entrySlot,
   type DutySlot,
 } from './dutyRoster';
+import { normalizeFeatureFlags } from './featureFlags';
 
 export type FaultNotifyMode = 'duty' | 'team' | 'picked' | 'none';
 export type FaultRuleMode = 'weekend' | 'holiday' | 'off_hours' | 'work_hours';
-/** 숙직·당직 자동 배정을 쓰지 못한 이유 — null 이면 숙직·당직 대상으로 발송 */
+/** 숙직·당직 자동 배정을 쓰지 못한 이유 — null 이면 숙직·당직 대상으로 발송
+ *  · addon_off = 숙직표 사용 OFF(기본 메뉴 「근무·휴가」 OFF · 예전 dutyRoster 스위치 OFF · 그날 근무 행 없음) — 값 이름은 API 호환으로 유지 */
 export type FaultDutySkip = 'work_hours' | 'addon_off' | 'auto_off' | 'no_duty' | null;
 
 export interface FaultNotifyTarget {
@@ -111,7 +116,8 @@ export function dutyTargetsSummary(targets: FaultNotifyTarget[]): string {
 
 /** 순수 판정 — DB 없이 입력값만으로 수신자 계획을 만든다 (단위 테스트 대상) */
 export function buildFaultNotifyPlan(o: {
-  addonOn: boolean;
+  /** 숙직표 사용 ON — 기본 메뉴 「근무·휴가」 ON(또는 예전 addons.dutyRoster===true · 그날 근무 행 있음) */
+  dutyOn: boolean;
   settings: FaultNotifySettings;
   at: Date | string | number;
   /** 근무 기준일(Y·M·D) 의 duty_roster_entries 행 (다른 날짜가 섞여 있어도 함수가 거르지 않고 shift 로만 거른다 — dutyDate 로 조회해 넘길 것) */
@@ -138,7 +144,7 @@ export function buildFaultNotifyPlan(o: {
   const base = { ruleMode, ruleLabel, holidayName: v.holidayName, date: dutyDate, dutyDate, calendarDate, weekday, time, team };
 
   // ── 1) 주말·공휴일·업무시간 외 → 그날 숙직·당직 근무자 ──
-  const eligible = v.applies && o.addonOn && o.settings.fault_auto_assign !== false;
+  const eligible = v.applies && o.dutyOn && o.settings.fault_auto_assign !== false;
   if (eligible) {
     const byId = new Map<string, FaultUserRow>();
     for (const u of o.users || []) if (u && u.id) byId.set(String(u.id), u);
@@ -175,7 +181,7 @@ export function buildFaultNotifyPlan(o: {
   }
 
   const dutySkip: FaultDutySkip = !v.applies ? 'work_hours'
-    : !o.addonOn ? 'addon_off'
+    : !o.dutyOn ? 'addon_off'
     : o.settings.fault_auto_assign === false ? 'auto_off'
     : 'no_duty';
 
@@ -213,24 +219,28 @@ export async function resolveFaultNotifyPlan(
   at: Date | string | number = new Date(),
 ): Promise<FaultNotifyPlan> {
   const cid = String(companyId || '').trim();
-  const fallback = (addonOn = false, settings = FAULT_NOTIFY_DEFAULT_SETTINGS, roster: FaultRosterRow[] = [], users: FaultUserRow[] = []) =>
-    buildFaultNotifyPlan({ addonOn, settings, at, roster, users, team: String(team || '') });
+  const fallback = (dutyOn = false, settings = FAULT_NOTIFY_DEFAULT_SETTINGS, roster: FaultRosterRow[] = [], users: FaultUserRow[] = []) =>
+    buildFaultNotifyPlan({ dutyOn, settings, at, roster, users, team: String(team || '') });
 
   if (!cid) return fallback();
 
-  // 1) 회사 애드온 스위치 (companies.feature_flags.addons.dutyRoster)
-  let addonOn = false;
+  // 1) 숙직표 사용 여부 — 2027-01-02 「근무·휴가」 통합 메뉴(90단계)
+  //    예전에는 companies.feature_flags.addons.dutyRoster === true 인 회사만 숙직표 알림이 됐는데,
+  //    이제 숙직표는 기본 메뉴 「근무·휴가」 안에 있다 → 기본 메뉴 스위치(hiddenMenus 에 'members' 없음)를 읽는다.
+  //     · feature_flags 없음/미설정 → 기본 메뉴 전부 ON → 숙직표 ON (신규 회사도 숙직표만 등록하면 바로 동작)
+  //     · 예전 addons.dutyRoster === true 값도 호환으로 인정(동성 등 기존 회사 회귀 0 · 값은 보존)
+  //     · 메뉴를 꺼 둔 회사라도 그날 숙직·당직 근무 행이 있으면 사용 ON (아래 3-1 에서 확인)
+  let dutyOn = true;
   try {
     const { data: co } = await admin.from('companies').select('feature_flags').eq('id', cid).maybeSingle();
-    const flags: any = (co as any)?.feature_flags || {};
-    addonOn = !!(flags && flags.addons && flags.addons.dutyRoster === true);
+    const f = normalizeFeatureFlags((co as any)?.feature_flags);
+    dutyOn = !f.hiddenMenus.includes('members') || f.addons.dutyRoster === true;
   } catch {
-    addonOn = false;
+    dutyOn = true; // 설정을 못 읽어도 기본 메뉴는 ON — 근무 행이 없으면 팀 폴백이라 안전
   }
 
-  // 2) 근무표 설정 — 행이 없으면 기본값(자동 배정 ON · 08:30~17:30 · 1명)
-  let settings: FaultNotifySettings = { ...FAULT_NOTIFY_DEFAULT_SETTINGS };
-  if (addonOn) {
+  /** 근무표 설정 — 행이 없으면 기본값(자동 배정 ON · 08:30~17:30 · 1명) */
+  const loadSettings = async (): Promise<FaultNotifySettings> => {
     try {
       const { data: st } = await admin
         .from('duty_roster_settings')
@@ -238,21 +248,43 @@ export async function resolveFaultNotifyPlan(
         .eq('company_id', cid)
         .maybeSingle();
       const s: any = st || {};
-      settings = {
+      return {
         fault_auto_assign: s.fault_auto_assign !== false,
         work_start_time: isTimeStr(s.work_start_time) ? String(s.work_start_time) : DUTY_DEFAULT_START,
         work_end_time: isTimeStr(s.work_end_time) ? String(s.work_end_time) : DUTY_DEFAULT_END,
         slots_per_shift: Number(s.slots_per_shift) === 2 ? 2 : 1,
       };
     } catch {
-      settings = { ...FAULT_NOTIFY_DEFAULT_SETTINGS };
+      return { ...FAULT_NOTIFY_DEFAULT_SETTINGS };
     }
+  };
+
+  // 2) 근무표 설정
+  let settings: FaultNotifySettings = dutyOn ? await loadSettings() : { ...FAULT_NOTIFY_DEFAULT_SETTINGS };
+
+  // 3) 근무 기준일(교대 시각 work_start_time 기준 · 00:00~08:29 는 전날)
+  let dutyDate = dutyDateAt(at, settings.work_start_time);
+  // 3-1) 기본 메뉴가 꺼져 있어도 그날 숙직·당직 근무 행이 있으면 사용 ON (등록된 숙직표 우선)
+  if (!dutyOn) {
+    try {
+      const { data: probe } = await admin
+        .from('duty_roster_entries')
+        .select('id')
+        .eq('company_id', cid)
+        .eq('work_date', dutyDate)
+        .in('shift', ['night', 'duty'])
+        .limit(1);
+      if (probe && probe.length > 0) {
+        dutyOn = true;
+        settings = await loadSettings();
+        dutyDate = dutyDateAt(at, settings.work_start_time);
+      }
+    } catch { /* 조회 실패 → 메뉴 OFF 그대로(팀 폴백) */ }
   }
 
-  // 3) 근무 기준일(교대 시각 work_start_time 기준 · 00:00~08:29 는 전날)의 근무표 (숙직·당직 칸)
-  const dutyDate = dutyDateAt(at, settings.work_start_time);
+  // 4) 근무 기준일의 근무표 (숙직·당직 칸)
   let roster: FaultRosterRow[] = [];
-  if (addonOn && settings.fault_auto_assign !== false) {
+  if (dutyOn && settings.fault_auto_assign !== false) {
     try {
       const { data: rows } = await admin
         .from('duty_roster_entries')
@@ -272,7 +304,7 @@ export async function resolveFaultNotifyPlan(
     }
   }
 
-  // 4) 회사 가입자 (활성 · 삭제 안 됨)
+  // 5) 회사 가입자 (활성 · 삭제 안 됨)
   let users: FaultUserRow[] = [];
   try {
     const { data } = await admin
@@ -291,5 +323,5 @@ export async function resolveFaultNotifyPlan(
     users = [];
   }
 
-  return fallback(addonOn, settings, roster, users);
+  return fallback(dutyOn, settings, roster, users);
 }

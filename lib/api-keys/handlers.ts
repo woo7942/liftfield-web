@@ -488,7 +488,7 @@ export async function applyFaultCreate(ctx: ExtCtx, plan: FaultCreatePlan): Prom
   const faultId = ins?.id ?? null;
 
   // 알림 수신자 — 앱(/fault)과 같은 규칙(lib/faultNotify): 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자,
-  // 평일 업무시간 · 애드온 OFF · 그날 근무자 없음 → 현장 담당 팀 (기존 동작)
+  // 평일 업무시간 · 숙직표 OFF · 그날 근무자 없음 → 현장 담당 팀 (기존 동작)
   let notified = 0;
   let notifyMode = 'none';
   let notifiedTo: string[] = [];
