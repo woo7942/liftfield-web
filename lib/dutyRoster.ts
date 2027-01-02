@@ -1,6 +1,6 @@
 // lib/dutyRoster.ts
 // ─────────────────────────────────────────────────────────────
-// 근무표 · 숙직표 애드온(초심플 고장 자동 배정판) — 공용 순수 헬퍼 (DB·네트워크 없음)
+// 근무표 · 숙직표 — 「근무·휴가」 통합 메뉴 안의 기본 기능(초심플 고장 자동 배정판) — 공용 순수 헬퍼 (DB·네트워크 없음)
 //   · 2027-01-02 「근무·휴가」 통합 메뉴: 기본 메뉴(members → 근무·휴가) 안의 기본 제공 기능 — 이 파일은 아무 것도 자동 실행하지 않는다
 //     (예전 addons.dutyRoster 스위치 값은 읽지 않고 보존만 한다)
 //   · 근무 구분 4종: duty(당직) · night(숙직) · day(주간) · off(휴무)
@@ -672,7 +672,7 @@ export function dutyDbError(error: any): string {
   const code = String(error?.code || '');
   const msg = String(error?.message || '');
   if (code === '42501' || /row-level security/i.test(msg)) {
-    return '이 회사는 근무표 애드온이 꺼져 있거나 권한이 없어 처리할 수 없어요. 관리자에게 문의해 주세요.';
+    return '이 회사는 근무·휴가 메뉴가 꺼져 있거나 권한이 없어 처리할 수 없어요. 관리자에게 문의해 주세요.';
   }
   if (code === '23505' || /duplicate key/i.test(msg)) {
     return '같은 날짜·구분에 이미 배정된 근무가 있어요. 화면을 새로 확인해 주세요.';
@@ -688,7 +688,7 @@ export function dutyDbError(error: any): string {
 export function dutyNoticeText(companyName: string, ym: string): string {
   return `[${companyName} ${ymLabel(ym)} 숙직·당직표]\n` +
     `이번 달 숙직·당직 배정표입니다. 아래 표 이미지를 참고해 주세요.\n` +
-    `교대가 필요하면 LiftField > 근무표에서 ‘근무 바꾸기 요청’을 보내 주세요.`;
+    `교대가 필요하면 LiftField > 근무·휴가 > 숙직표에서 ‘근무 바꾸기 요청’을 보내 주세요.`;
 }
 
 function escHtml(s: unknown): string {
@@ -728,9 +728,9 @@ export function buildDutyPrintHtml(o: { companyName: string; ym: string; rows: D
   .ps-none { color: #475569; text-align: center; }
   .foot { margin-top: 8px; padding-top: 5px; border-top: 1px solid #CBD5E1; font-size: 8.5px; color: #526075; display: flex; justify-content: space-between; }
   </style></head><body>
-  <div class="head"><div><b>${escHtml(o.companyName)}</b> <span>${escHtml(ymLabel(o.ym))} ${titleTail}표</span></div><i>인쇄일 ${escHtml(o.printedAt)} · LiftField 근무표·숙직표 애드온</i></div>
+  <div class="head"><div><b>${escHtml(o.companyName)}</b> <span>${escHtml(ymLabel(o.ym))} ${titleTail}표</span></div><i>인쇄일 ${escHtml(o.printedAt)} · LiftField 근무·휴가</i></div>
   <table><thead><tr><th>날짜</th><th>${h1}</th><th>${h2}</th><th>날짜</th><th>${h1}</th><th>${h2}</th></tr></thead><tbody>${body}</tbody></table>
-  <div class="foot"><span>LiftField 근무표·숙직표 (애드온)</span><span>교대 요청: LiftField &gt; 근무표 &gt; 근무 바꾸기 요청</span></div>
+  <div class="foot"><span>LiftField 근무·휴가 · 근무표·숙직표</span><span>교대 요청: LiftField &gt; 근무·휴가 &gt; 숙직표 &gt; 근무 바꾸기 요청</span></div>
   </body></html>`;
 }
 

@@ -11,6 +11,17 @@ import { kstDateStr, pad2, ymAdd, ymLabel, ymOf } from './attendance';
 
 export { kstDateStr, pad2, ymAdd, ymLabel, ymOf };
 
+/** 94단계 — 작업팀명 ‘빠른 선택’ 칩 목록: 그 회사의 실제 팀 이름만(빈 이름·중복 제거).
+ *  예전에는 회사와 무관한 팀 이름 하나가 늘 첫 칩으로 고정돼 있었다 → 타 회사에도 그 팀이 생겨 보였다. 팀이 없으면 빈 배열. */
+export function tbmQuickTeams(teamNames: string[] | null | undefined): string[] {
+  const out: string[] = [];
+  for (const t of teamNames || []) {
+    const name = String(t == null ? '' : t).trim();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
 export const TBM_CONTENT_MAX = 48;
 /** 작업팀명 자유 입력 최대 글자 수 (DB tbm_logs_team_len ≤ 40 안쪽 · 선택 입력이라 빈 문자열 '' 허용) */
 export const TBM_TEAM_MAX = 30;

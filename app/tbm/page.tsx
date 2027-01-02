@@ -23,7 +23,7 @@ import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import {
   TBM_ATTENDEE_MAX, TBM_BUCKET, TBM_CHECK_ITEMS, TBM_CONTENT_MAX, TBM_NAME_MAX, TBM_PHOTO_MAX, TBM_TEAM_MAX,
   TBM_SIGNED_URL_TTL, allChecked, checkedCount, dateShort, deriveStatus, emptyChecks, kstDateStr, kstHHmm,
-  photoExt, photoPathsOf, signedCountOf, sortSignatures, statusOf, tbmAssetPath, tbmDbError, validatePhotoFile,
+  photoExt, photoPathsOf, signedCountOf, sortSignatures, statusOf, tbmAssetPath, tbmDbError, tbmQuickTeams, validatePhotoFile,
   ymLabel, ymOf,
   type TbmChecks, type TbmLog, type TbmSignature,
 } from '@/lib/tbm';
@@ -235,11 +235,9 @@ export default function TbmPage() {
   };
 
   // ─── 작업팀명(자유 입력 · 빠른 선택 칩) / 작업자(회사 전체 직원 다중 선택) ───
-  const teamQuick = useMemo(() => {
-    const out: string[] = ['공사팀'];
-    for (const t of teamNames) if (t && !out.includes(t)) out.push(t);
-    return out;
-  }, [teamNames]);
+  // 94단계 — 회사 고정 팀 이름 칩 제거: 이 회사의 실제 팀 목록(teams · 팀원 소속 · 내 팀)만 칩으로 보여 준다.
+  //          회사에 팀이 없으면 빈 배열 → 빠른 선택 칸 자체를 숨기고 자유 입력만 남긴다.
+  const teamQuick = useMemo(() => tbmQuickTeams(teamNames), [teamNames]);
 
   /** 빠른 선택 칩 — 작업팀명 입력 칸만 채운다. 작업자 선택은 건드리지 않는다(독립) */
   const pickTeamName = (name: string) => {
@@ -588,7 +586,7 @@ export default function TbmPage() {
                   <label htmlFor="wrTeam">작업팀명 <span className="opt">(선택)</span></label>
                   <input
                     className="team-in" id="wrTeam" type="text" maxLength={TBM_TEAM_MAX}
-                    placeholder="예: 공사팀 · 비워도 돼요" autoComplete="off"
+                    placeholder="예: 1팀 · 비워도 돼요" autoComplete="off"
                     value={team} disabled={locked} data-testid="tbm-team"
                     onChange={(e) => setTeam(e.target.value.slice(0, TBM_TEAM_MAX))}
                   />
@@ -608,24 +606,26 @@ export default function TbmPage() {
                   </div>
                 </div>
               </div>
-              <div className="team-quick" data-testid="tbm-team-quick">
-                <span className="tq-lbl">빠른 선택</span>
-                <div className="chips" role="group" aria-label="작업팀명 빠른 선택">
-                  {teamQuick.map((t) => {
-                    const on = team.trim() === t;
-                    return (
-                      <button
-                        key={t} type="button" className="chip" aria-pressed={on}
-                        data-testid={`tbm-team-chip-${t}`} disabled={locked}
-                        onClick={() => pickTeamName(t)}
-                      >
-                        {on && <TbmIcon name="check" size={12} />}
-                        {t}
-                      </button>
-                    );
-                  })}
+              {teamQuick.length > 0 && (
+                <div className="team-quick" data-testid="tbm-team-quick">
+                  <span className="tq-lbl">빠른 선택</span>
+                  <div className="chips" role="group" aria-label="작업팀명 빠른 선택">
+                    {teamQuick.map((t) => {
+                      const on = team.trim() === t;
+                      return (
+                        <button
+                          key={t} type="button" className="chip" aria-pressed={on}
+                          data-testid={`tbm-team-chip-${t}`} disabled={locked}
+                          onClick={() => pickTeamName(t)}
+                        >
+                          {on && <TbmIcon name="check" size={12} />}
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
               <div className="work-row">
                 <label className="flab" htmlFor="wrWork">작업 내용 한 줄 <span className="opt">(오늘의 작업 · 필수)</span></label>
                 <div className="work-wrap">

@@ -51,6 +51,8 @@ export interface QuickSite {
   address: string;
   team: string;
   keys: string[];
+  /** 94단계 — 회사 sites 주소에서 뽑은 ‘이 현장에만 유일한’ 동/시/군/구 지명 (동적 지명 키) */
+  placeKeys?: string[];
   units: QuickUnit[];
 }
 
@@ -187,6 +189,85 @@ const GENERIC_MATCH = new Set<string>([
   '아울렛', '프리미엄', '신세계', '사이먼',
 ]);
 
+/* ── 전국 행정구역 지명 사전 (94단계 · 타사 공통 일반 규칙) ── */
+// 예전에는 경기 서북부 지명(파주·교하·운정·금촌·탄현·야당·동패·문발·일산)만 ‘지명’ 으로 봤다 → 타 지역 회사에서는
+// ‘해운대 3호기’ 같은 지명만 겹친 입력이 현장에 걸리거나, 반대로 지명으로 현장을 못 찾았다.
+// ① 전국 광역시·도·시·군·구 이름을 지명 사전에 더한다(지명만 겹친 매칭은 하지 않는다 — 기존 파주 규칙과 동일).
+// ② 회사 sites 주소에서 뽑은 동/시/군/구 토큰은 회사 안에서 ‘한 현장에만’ 나오면 그 현장의 지명 키가 된다
+//    (예: 부산 해운대구에 이 회사 현장이 하나뿐이면 ‘해운대 101동 1호기’ → 그 현장).
+//    여러 현장 주소에 걸친 지명(예: 파주 — 모든 현장)은 지역 이름일 뿐이라 키로 더하지 않는다.
+const NATIONWIDE_PLACES: string[] = (
+  '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주 ' +
+  '중구 동구 서구 남구 북구 ' +
+  '종로 용산 성동 광진 동대문 중랑 성북 강북 도봉 노원 은평 서대문 마포 양천 강서 구로 금천 영등포 동작 관악 서초 강남 송파 강동 ' +
+  '영도 부산진 동래 해운대 사하 금정 연제 수영 사상 기장 ' +
+  '수성 달서 달성 군위 미추홀 연수 남동 부평 계양 강화 옹진 유성 대덕 광산 울주 ' +
+  '수원 성남 의정부 안양 부천 광명 평택 동두천 안산 고양 과천 구리 남양주 오산 시흥 군포 의왕 하남 용인 파주 이천 안성 김포 화성 양주 포천 여주 연천 가평 양평 ' +
+  '장안 권선 팔달 영통 수정 중원 분당 만안 동안 상록 단원 덕양 일산동 일산서 처인 기흥 수지 원미 소사 오정 ' +
+  '춘천 원주 강릉 동해 태백 속초 삼척 홍천 횡성 영월 평창 정선 철원 화천 양구 인제 양양 ' +
+  '청주 충주 제천 보은 옥천 영동 증평 진천 음성 단양 괴산 상당 서원 흥덕 청원 ' +
+  '천안 공주 보령 아산 서산 논산 계룡 당진 금산 부여 서천 청양 홍성 예산 태안 ' +
+  '전주 군산 익산 정읍 남원 김제 완주 진안 무주 장수 임실 순창 고창 부안 완산 덕진 ' +
+  '목포 여수 순천 나주 광양 담양 곡성 구례 고흥 보성 화순 장흥 강진 해남 영암 무안 함평 영광 장성 완도 진도 신안 ' +
+  '포항 경주 김천 안동 구미 영주 영천 상주 문경 경산 의성 청송 영양 영덕 청도 고령 성주 칠곡 예천 봉화 울진 울릉 ' +
+  '창원 진주 통영 사천 김해 밀양 거제 양산 의령 함안 창녕 남해 하동 산청 함양 거창 합천 의창 성산 마산합포 마산회원 진해 ' +
+  '제주 서귀포'
+).split(/\s+/).filter(Boolean);
+const PLACE_STEMS = new Set<string>(NATIONWIDE_PLACES);
+const CITY_SUFFIX_RE = /(특별자치시|특별자치도|특별시|광역시|시|군|구|도)$/;
+
+/** 시·도·시·군·구 이름(접미사 포함 형태도) 인지 — 예: '해운대', '해운대구', '경기도', '부산광역시' */
+export function isPlaceName(word: string): boolean {
+  const w = String(word || '');
+  if (w.length < 2) return false;
+  if (PLACE_STEMS.has(w)) return true;
+  const stem = w.replace(CITY_SUFFIX_RE, '');
+  return stem !== w && stem.length >= 2 && PLACE_STEMS.has(stem);
+}
+
+/** 두 현장 주소의 공통부분이 행정구역 이름만으로 이뤄졌는지 (예: '경기도파주시' · '부산광역시해운대구') — 주소 근거로 치지 않는다 */
+function isPlaceOnlyText(text: string): boolean {
+  const t = String(text || '');
+  if (!t) return false;
+  let i = 0;
+  while (i < t.length) {
+    let step = 0;
+    for (let len = Math.min(7, t.length - i); len >= 2; len--) {
+      if (isPlaceName(t.slice(i, i + len))) { step = len; break; }
+    }
+    if (!step) {
+      // 사전에 없는 ‘OO동/읍/면/리’ 형태 (예: '탄현면' · '와동동' · '법흥리')
+      const m = /^[가-힣]{2,5}(동|읍|면|리)/.exec(t.slice(i));
+      if (m) step = m[0].length;
+    }
+    if (!step) return false;
+    i += step;
+  }
+  return true;
+}
+
+/** 주소 한 줄 → 동/시/군/구 지명 토큰 (접미사 뗀 형태 · 2글자 이상만) — '서울특별시 강남구 역삼동 12' → ['서울','강남','역삼'] */
+export function addressPlaceTokens(address: string | null | undefined): string[] {
+  const out: string[] = [];
+  const raw = String(address == null ? '' : address).trim();
+  if (!raw) return out;
+  for (const piece of raw.split(/[\s,()\[\]{}·/\\|~]+/)) {
+    const m = /^([가-힣]{2,6}?)(특별자치시|특별자치도|특별시|광역시|북도|남도|도|시|군|구|동|읍|면)$/.exec(piece);
+    if (!m) continue;
+    const stem = m[1];
+    if (stem.length < 2) continue;
+    if (!out.includes(stem)) out.push(stem);
+  }
+  return out;
+}
+
+/** 매칭된 글자가 ‘지명뿐’ 인지 — 기존 일반 문구(GENERIC_MATCH) + 전국 행정구역 지명 사전 */
+function isGenericMatched(matched: string): boolean {
+  if (!matched) return false;
+  if (GENERIC_MATCH.has(matched)) return true;
+  return isPlaceName(matched);
+}
+
 function normalizeSiteKeys(site: QuickSiteInput): string[] {
   const rawNames: string[] = [];
   const pushName = (v?: string | null) => {
@@ -281,7 +362,7 @@ export function buildQuickSites(sites: QuickSiteInput[], elevators: QuickElevato
     arr.push(toUnit(e, e.site_id));
     unitsBySite.set(e.site_id, arr);
   }
-  return (sites || [])
+  const base = (sites || [])
     .filter((s) => s && s.id)
     .map((s) => {
       const units = unitsBySite.get(s.id) || [];
@@ -296,6 +377,15 @@ export function buildQuickSites(sites: QuickSiteInput[], elevators: QuickElevato
         units,
       };
     });
+  // 94단계 — 회사 sites 주소에서 동/시/군/구 토큰을 모아 ‘한 현장에만 나오는 지명’ 을 그 현장의 지명 키로 삼는다
+  //          (여러 현장 주소에 걸친 지명은 지역 이름일 뿐 — 키로 더하지 않는다)
+  const tokenCount = new Map<string, number>();
+  const perSiteTokens = base.map((s) => addressPlaceTokens(s.address));
+  for (const toks of perSiteTokens) for (const t of toks) tokenCount.set(t, (tokenCount.get(t) || 0) + 1);
+  return base.map((s, i) => ({
+    ...s,
+    placeKeys: perSiteTokens[i].filter((t) => tokenCount.get(t) === 1),
+  }));
 }
 
 /* ── 0원 규칙 파서 ── */
@@ -382,8 +472,16 @@ function scoreSites(maskedText: string, sites: QuickSite[]): SiteScore[] {
       const lc = longestCommon(s, key);
       if (lc.len < 2) continue;
       const matched = s.slice(lc.aStart, lc.aStart + lc.len);
-      if (GENERIC_MATCH.has(matched)) continue;
+      if (isGenericMatched(matched)) continue;
       if (!best || lc.len > best.score) best = { site, score: lc.len, key: matched, keyStart: lc.aStart };
+    }
+    // 94단계 — 이 회사에서 이 현장 주소에만 나오는 동/시/군/구 지명이면 그 지명으로도 찾을 수 있다
+    //          (예: 부산 해운대구에 이 회사 현장이 하나뿐이면 ‘해운대 101동 1호기’ → 그 현장)
+    for (const key of site.placeKeys || []) {
+      if (key.length < 2) continue;
+      const lc = longestCommon(s, key);
+      if (lc.len < 2) continue;
+      if (!best || lc.len > best.score) best = { site, score: lc.len, key: s.slice(lc.aStart, lc.aStart + lc.len), keyStart: lc.aStart };
     }
     if (best) scored.push(best);
   }
@@ -650,8 +748,14 @@ function scoreKeyText(text: string, site: QuickSite): StructuredKeyScore {
     const lc = longestCommon(s, key);
     if (lc.len < 2) continue;
     const matched = s.slice(lc.aStart, lc.aStart + lc.len);
-    if (GENERIC_MATCH.has(matched)) continue;
+    if (isGenericMatched(matched)) continue;
     if (lc.len > best.score) best = { score: lc.len, key: matched };
+  }
+  // 94단계 — 이 현장 주소에만 있는 동/시/군/구 지명 (약한 부분 일치 점수 — 현장명 전체 키에는 쓰지 않는다)
+  for (const key of site.placeKeys || []) {
+    if (key.length < 2) continue;
+    const lc = longestCommon(s, key);
+    if (lc.len >= 2 && lc.len > best.score) best = { score: lc.len, key: s.slice(lc.aStart, lc.aStart + lc.len) };
   }
   return best;
 }
@@ -665,7 +769,8 @@ function scoreAddressText(text: string, site: QuickSite): StructuredKeyScore {
     const lc = longestCommon(s, sa);
     if (lc.len >= 6) {
       const matched = s.slice(lc.aStart, lc.aStart + lc.len);
-      if (!/^(경기|서울|인천|강원|충청|전라|경상|제주)(도|북도|남도)?(파주시|파주)?$/.test(matched)) {
+      // 행정구역 이름만 겹친 주소(예: '경기도파주시' · '부산광역시해운대구')는 주소 근거로 치지 않는다 — 전국 지명 공통 규칙
+      if (!isPlaceOnlyText(matched)) {
         const sc = Math.min(lc.len, 60);
         if (sc > best.score) best = { score: sc, key: matched };
       }
@@ -839,7 +944,10 @@ export function parseQuickFault(input: string, sites: QuickSite[]): QuickParse {
     const idx = cm.s.indexOf(top.key);
     if (idx >= 0) {
       const a = cm.map[idx];
-      const b = cm.map[idx + top.key.length - 1] + 1;
+      let b = cm.map[idx + top.key.length - 1] + 1;
+      // 94단계 — 주소 지명 키가 ‘탄현’ 처럼 접미사 없이 매칭되면 바로 뒤의 동/읍/면/시/군/구/도까지 현장 이름으로 본다
+      //          (‘탄현면 3호기’ → 증상에 ‘면’ 이 남지 않게)
+      if (/^[동읍면시군구도]/.test(maskedForSite.slice(b))) b += 1;
       siteSpan = [a, b];
     }
     if (tied.length === 1) site = top.site;
