@@ -7874,6 +7874,7 @@ body:has(.lf-mo) .aw { display: none !important; }
 .lf-qk-cand-list { display: flex; flex-direction: column; gap: 5px; }
 .lf-qk-cand { display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; text-align: left; background: var(--lf-surface); border: 1px solid var(--lf-border-strong); border-radius: 9px; padding: 6px 9px; cursor: pointer; }
 .lf-qk-cand:hover { border-color: var(--lf-accent); background: var(--lf-accent-soft); }
+.lf-qk-cand:hover .lf-qk-cand-chev { color: var(--lf-text-soft); }
 .lf-qk-cand-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .lf-qk-cand-name { font-size: 13px; font-weight: 700; color: var(--lf-text); line-height: 1.35; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .lf-qk-cand-meta { flex: none; font-size: 10.5px; font-weight: 700; color: var(--lf-tonal-text); white-space: nowrap; }
@@ -7898,6 +7899,17 @@ body:has(.lf-mo) .aw { display: none !important; }
 .lf-qk-u-chip span { font-size: 10.5px; font-weight: 600; color: var(--lf-muted); overflow-wrap: anywhere; }
 .lf-qk-u-chip.sel { border-color: var(--lf-accent); background: var(--lf-accent-soft); }
 .lf-qk-empty-note { font-size: 11.5px; color: var(--lf-muted); line-height: 1.4; padding: 4px 2px; }
+
+/* 92단계 — ‘N호기’ 여러 대 후보 강조(추천 후보) + 나머지 전체 호기 접기 */
+.lf-qk-rec-box { border: 1px solid var(--qk-warn-bd); background: var(--qk-warn-bg); border-radius: 10px; padding: 6px 7px 7px; min-width: 0; }
+.lf-qk-rec-head { margin: 0 1px 5px; font-size: 11.5px; font-weight: 800; line-height: 1.35; color: var(--qk-warn-ink); word-break: keep-all; }
+.lf-qk-u-chip.rec { background: var(--lf-surface); border: 1.5px solid var(--qk-warn-bd); border-radius: 9px; padding: 8px 9px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+.lf-qk-u-chip.rec b { font-size: 13.5px; }
+.lf-qk-u-chip.rec span { font-size: 11px; }
+.lf-qk-u-chip.rec:hover { border-color: var(--lf-accent); background: var(--lf-accent-soft); }
+.lf-qk-rec-toggle { display: block; width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px dashed var(--qk-warn-bd); border-radius: 8px; background: transparent; color: var(--qk-warn-ink); font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1.35; text-align: center; cursor: pointer; }
+.lf-qk-rec-toggle:hover { border-color: var(--lf-accent); }
+.lf-qk-u-rest { margin-top: 6px; }
 
 .lf-qk-cancel { flex: 0 0 68px; min-height: 40px; border-radius: 8px; border: 0; background: var(--qk-cancel-bg); color: var(--qk-cancel-fg); font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
 .lf-qk-cta {

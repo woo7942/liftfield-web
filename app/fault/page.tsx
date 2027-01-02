@@ -246,6 +246,8 @@ export default function FaultPage() {
   const [quickChoice, setQuickChoice] = useState<QuickChoice | null>(null);
   const [quickSiteEdit, setQuickSiteEdit] = useState(false);
   const [quickUnitEdit, setQuickUnitEdit] = useState(false);
+  // 92단계 — 후보가 여러 대일 때 '전체 호기 보기' 펼침 상태
+  const [quickUnitShowAll, setQuickUnitShowAll] = useState(false);
   const quickInputRef = useRef<HTMLTextAreaElement | null>(null);
 
 
@@ -693,7 +695,7 @@ export default function FaultPage() {
     setSiteSearch(''); setElevSearch(''); setManualHogi(false);
     setPickMembers(false); setSelectedMemberIds([]);
     // ⚡ 한 줄 빠른 접수 상태도 함께 초기화
-    setQuickRaw(''); setQuickChoice(null); setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setQuickRaw(''); setQuickChoice(null); setQuickSiteEdit(false); setQuickUnitEdit(false); setQuickUnitShowAll(false);
   };
 
     const resetDetailFields = () => {
@@ -1024,25 +1026,25 @@ const groupedElevators = useMemo(() => {
   };
 
   const onQuickInput = (value: string) => {
-    setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setQuickSiteEdit(false); setQuickUnitEdit(false); setQuickUnitShowAll(false);
     setManualHogi(false); setSiteSearch(''); setElevSearch('');
     applyQuickInput(value, null);
   };
 
   const clearQuick = () => {
-    setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setQuickSiteEdit(false); setQuickUnitEdit(false); setQuickUnitShowAll(false);
     setQuickRaw(''); setQuickChoice(null);
     resetForm();
   };
 
   const pickQuickSite = (siteId: string) => {
-    setQuickSiteEdit(false); setQuickUnitEdit(false);
+    setQuickSiteEdit(false); setQuickUnitEdit(false); setQuickUnitShowAll(false);
     setManualHogi(false); setSiteSearch(''); setElevSearch('');
     applyQuickInput(quickRaw, { forRaw: quickRaw, kind: 'site', siteId });
   };
 
   const pickQuickUnit = (siteId: string, unitId: string) => {
-    setQuickUnitEdit(false); setManualHogi(false);
+    setQuickUnitEdit(false); setQuickUnitShowAll(false); setManualHogi(false);
     applyQuickInput(quickRaw, { forRaw: quickRaw, kind: 'unit', siteId, unitId });
   };
 
@@ -1050,10 +1052,10 @@ const groupedElevators = useMemo(() => {
     if (!quickActive) { setManualHogi(v => !v); return; }
     if (!manualHogi) {
       // 등록 호기 칩 → 직접 입력으로 전환 (호기 칸을 비우고 입력을 기다린다)
-      setManualHogi(true); setQuickUnitEdit(false); setQuickChoice(null);
+      setManualHogi(true); setQuickUnitEdit(false); setQuickUnitShowAll(false); setQuickChoice(null);
       setForm(prev => ({ ...prev, hogiNo: '', elevatorNo: '', equipType: '' }));
     } else {
-      setManualHogi(false); setQuickUnitEdit(false); setQuickChoice(null);
+      setManualHogi(false); setQuickUnitEdit(false); setQuickUnitShowAll(false); setQuickChoice(null);
       const p = parseQuickFault(quickRaw, quickSites);
       applyQuickEffToForm(resolveQuickEffective(p, null, quickSites));
     }
@@ -1102,6 +1104,14 @@ const groupedElevators = useMemo(() => {
             : `‘${unitQueryText(quickEff.unitQuery)}’는 이 현장에 없어요 — 등록된 호기 중 선택`)
         : '등록된 호기 중 선택하세요')
     : '';
+
+  // 92단계 — ‘N호기’가 여러 대일 때: 호기 번호 + 감지 기종(E/L·E/S…)으로 좁힌 추천 후보만 위에 크게,
+  // 나머지 호기는 '전체 호기 보기' 접기 아래로 숨긴다.
+  const quickUnitRec = quickEff.kind === 'unit_missing' ? quickEff.unitCandidates : [];
+  const quickShowRec = quickEff.kind === 'unit_missing' && quickUnitRec.length > 1;
+  const quickUnitRest = quickEquipSite
+    ? quickEquipSite.units.filter((u) => !quickUnitRec.some((r) => r.id === u.id))
+    : [];
 
   const quickChips: ReactNode[] = [];
   if (quickActive) {
@@ -1739,7 +1749,7 @@ const groupedElevators = useMemo(() => {
                         <div className="lf-qk-sel-sub">{quickEff.unit.equipType}{quickEff.unit.elevatorNo ? ` · 등록번호 ${quickEff.unit.elevatorNo}` : ''}</div>
                       </div>
                       {quickEquipSite.units.length > 0 && (
-                        <button type="button" className="lf-qk-link" onClick={() => setQuickUnitEdit(true)}>변경</button>
+                        <button type="button" className="lf-qk-link" onClick={() => { setQuickUnitShowAll(false); setQuickUnitEdit(true); }}>변경</button>
                       )}
                     </div>
                   ) : (
@@ -1748,18 +1758,64 @@ const groupedElevators = useMemo(() => {
                         <div className="lf-qk-strip warn">{quickUnitMissingMsg}</div>
                       )}
                       {quickEquipSite.units.length > 0 ? (
-                        <div className="lf-qk-u-grid">
-                          {quickEquipSite.units.map((u) => (
-                            <button
-                              key={u.id}
-                              type="button"
-                              className={`lf-qk-u-chip${quickEff.kind === 'ok' && quickEff.unit.id === u.id ? ' sel' : ''}`}
-                              onClick={() => pickQuickUnit(u.siteId, u.id)}
-                            >
-                              <b>{u.label}</b><span>{u.equipType}</span>
-                            </button>
-                          ))}
-                        </div>
+                        quickShowRec ? (
+                          <div className="lf-qk-rec-box">
+                            <div className="lf-qk-rec-head">추천 후보 ({quickUnitRec.length}대)</div>
+                            <div className="lf-qk-u-grid">
+                              {quickUnitRec.map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  className="lf-qk-u-chip rec"
+                                  onClick={() => pickQuickUnit(u.siteId, u.id)}
+                                >
+                                  <b>{u.label}</b><span>{u.equipType}</span>
+                                </button>
+                              ))}
+                            </div>
+                            {quickUnitRest.length > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="lf-qk-rec-toggle"
+                                  aria-expanded={quickUnitShowAll}
+                                  onClick={() => setQuickUnitShowAll((v) => !v)}
+                                >
+                                  {quickUnitShowAll
+                                    ? `전체 호기 접기 (${quickUnitRest.length}대)`
+                                    : `전체 호기 보기 (${quickUnitRest.length}대)`}
+                                </button>
+                                {quickUnitShowAll && (
+                                  <div className="lf-qk-u-grid lf-qk-u-rest">
+                                    {quickUnitRest.map((u) => (
+                                      <button
+                                        key={u.id}
+                                        type="button"
+                                        className="lf-qk-u-chip"
+                                        onClick={() => pickQuickUnit(u.siteId, u.id)}
+                                      >
+                                        <b>{u.label}</b><span>{u.equipType}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="lf-qk-u-grid">
+                            {quickEquipSite.units.map((u) => (
+                              <button
+                                key={u.id}
+                                type="button"
+                                className={`lf-qk-u-chip${quickEff.kind === 'ok' && quickEff.unit.id === u.id ? ' sel' : ''}`}
+                                onClick={() => pickQuickUnit(u.siteId, u.id)}
+                              >
+                                <b>{u.label}</b><span>{u.equipType}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )
                       ) : (
                         <div className="lf-qk-empty-note">이 현장에 등록된 호기가 없어요 — 직접 입력을 이용하세요.</div>
                       )}

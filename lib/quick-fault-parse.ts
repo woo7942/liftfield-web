@@ -69,9 +69,13 @@ export interface QuickParseCandidate {
 
 export type QuickParseState = 'empty' | 'ok' | 'ambiguous' | 'unit_missing' | 'site_missing';
 
+/** 기종 구분 — elevator(엘리베이터) / escalator(에스컬레이터·무빙워크). 둘 다거나 없으면 null */
+export type DeviceKind = 'elevator' | 'escalator';
+
 export interface QuickParse {
   raw: string;
   state: QuickParseState;
+  deviceKind: DeviceKind | null;
   phone: string;
   phoneRange: [number, number] | null;
   unitQuery: UnitQuery | null;
@@ -123,6 +127,49 @@ function maskRanges(text: string, ranges: [number, number][]): string {
     for (let i = Math.max(0, a); i < Math.min(arr.length, b); i++) arr[i] = ' ';
   }
   return arr.join('');
+}
+
+/* ── 기종 감지 (92단계) — 타사 공통 일반 규칙 ── */
+// 입력 글에 E/L·엘리베이터·화물용… 이 있으면 elevator, E/S·에스컬레이터·무빙워크… 가 있으면 escalator.
+// 둘 다 언급되거나 둘 다 없으면 null — 모호할 땐 섣불리 한 기종만 고르지 않는다.
+const ELEVATOR_KIND_RES: RegExp[] = [
+  /E\s*\/\s*L/i,
+  /(?<![A-Za-z])EL(?![A-Za-z])/i,
+  /엘리베이터|엘레베이터|승강기|화물용|승객용|인화용|비상용|전망용|장애인용|덤웨이터/,
+];
+const ESCALATOR_KIND_RES: RegExp[] = [
+  /E\s*\/\s*S/i,
+  /(?<![A-Za-z])ES(?![A-Za-z])/i,
+  /에스컬레이터|에스칼레이터|무빙워크|무빙|M\s*\/\s*W/i,
+];
+
+export function detectDeviceKind(text: string): DeviceKind | null {
+  const t = String(text == null ? '' : text);
+  if (!t.trim()) return null;
+  const isElevator = ELEVATOR_KIND_RES.some((re) => re.test(t));
+  const isEscalator = ESCALATOR_KIND_RES.some((re) => re.test(t));
+  if (isElevator && isEscalator) return null;
+  if (isElevator) return 'elevator';
+  if (isEscalator) return 'escalator';
+  return null;
+}
+
+/** 등록 호기의 설비 종류 문자열 → 기종. 알 수 없는 값('' 등)은 null (어느 기종으로도 좁히지 않는다) */
+function unitDeviceKind(u: QuickUnit): DeviceKind | null {
+  const t = String(u.equipType || '').toLowerCase();
+  if (!t.trim()) return null;
+  if (/에스컬레이터|에스칼레이터|무빙워크|무빙|escalator|moving\s*walk/.test(t)) return 'escalator';
+  if (/엘리베이터|엘레베이터|elevator|승강기|덤웨이터|리프트|lift/.test(t)) return 'elevator';
+  return null;
+}
+
+/** 같은 호기 번호 후보들을 감지 기종으로 한 번 더 좁힌다. 맞는 게 없으면 원래 후보 유지(사용자가 고르게) */
+function narrowUnitsByKind(cands: QuickUnit[], kind: DeviceKind | null): QuickUnit[] {
+  if (!kind || cands.length <= 1) return cands;
+  const exact = cands.filter((u) => unitDeviceKind(u) === kind);
+  if (exact.length) return exact;
+  const unknown = cands.filter((u) => unitDeviceKind(u) === null);
+  return unknown.length ? unknown : cands;
 }
 
 /* ── 현장 이름 키(별칭 포함) ── */
@@ -359,6 +406,7 @@ interface StructuredField {
 
 interface StructuredSms {
   fields: StructuredField[];
+  deviceKind: DeviceKind | null;
   nameText: string;
   addressText: string;
   unitQuery: UnitQuery | null;
@@ -561,8 +609,15 @@ function parseStructuredSms(raw: string): StructuredSms | null {
     }
   }
 
+  // ④ 기종 — 계약상품·주소·최근30일·담당자·신고자 같은 부가 필드는 빼고 나머지 필드 값에서만 감지
+  const kindText = fields
+    .filter((f) => !/계약|주소|최근|담당|신고자|전화/.test(f.norm))
+    .map((f) => f.value)
+    .join('\n');
+
   return {
     fields,
+    deviceKind: detectDeviceKind(kindText),
     nameText,
     addressText,
     unitQuery,
@@ -620,6 +675,7 @@ function scoreAddressText(text: string, site: QuickSite): StructuredKeyScore {
 }
 
 function buildStructuredParse(raw: string, sms: StructuredSms, sites: QuickSite[]): QuickParse {
+  const deviceKind = sms.deviceKind;
   const ranked = sites.map((site) => {
     const n = scoreKeyText(sms.nameText, site);
     const a = scoreAddressText(sms.addressText, site);
@@ -676,14 +732,14 @@ function buildStructuredParse(raw: string, sms: StructuredSms, sites: QuickSite[
     const top = pool[0];
     siteKey = field === 'address' ? (top.addrKey || top.nameKey) : (top.nameKey || top.addrKey);
     candidates = pool.slice(0, 3).map((t) => {
-      const r = resolveUnit(t.site, sms.unitQuery);
+      const r = resolveUnit(t.site, sms.unitQuery, deviceKind);
       return { site: t.site, unit: r.status === 'ok' ? r.unit : null };
     });
   } else {
     site = pool[0].site;
     const top = pool[0];
     siteKey = field === 'address' ? (top.addrKey || top.nameKey) : (top.nameKey || top.addrKey);
-    const r = resolveUnit(site, sms.unitQuery);
+    const r = resolveUnit(site, sms.unitQuery, deviceKind);
     if (r.status === 'ok') {
       state = 'ok';
       unit = r.unit;
@@ -696,6 +752,7 @@ function buildStructuredParse(raw: string, sms: StructuredSms, sites: QuickSite[
   return {
     raw,
     state,
+    deviceKind,
     phone: sms.phone,
     phoneRange: sms.phoneRange,
     unitQuery: sms.unitQuery,
@@ -710,18 +767,19 @@ function buildStructuredParse(raw: string, sms: StructuredSms, sites: QuickSite[
   };
 }
 
-function resolveUnit(site: QuickSite, q: UnitQuery | null): { status: 'ok'; unit: QuickUnit } | { status: 'ambiguous'; candidates: QuickUnit[] } | { status: 'missing'; candidates: QuickUnit[] } {
+function resolveUnit(site: QuickSite, q: UnitQuery | null, deviceKind: DeviceKind | null = null): { status: 'ok'; unit: QuickUnit } | { status: 'ambiguous'; candidates: QuickUnit[] } | { status: 'missing'; candidates: QuickUnit[] } {
   if (!q) return { status: 'missing', candidates: [] };
   if (q.kind !== 'ho' && q.dong != null && q.ho != null) {
     const hit = site.units.find((u) => u.dongNo === q.dong && u.hoNo === q.ho);
     if (hit) return { status: 'ok', unit: hit };
     // 현장 호기 데이터에 동 번호가 아예 없을 때만 호기 번호 하나로 찾아 준다
     const hasDongData = site.units.some((u) => u.dongNo != null);
-    const byHo = site.units.filter((u) => u.hoNo === q.ho);
+    const byHo = narrowUnitsByKind(site.units.filter((u) => u.hoNo === q.ho), deviceKind);
     if (!hasDongData && byHo.length === 1) return { status: 'ok', unit: byHo[0] };
     return { status: 'missing', candidates: byHo };
   }
-  const cands = site.units.filter((u) => u.hoNo === q.ho);
+  // 호기 번호만 있을 때: 같은 번호 후보들 → 입력에 기종(E/L·E/S…)이 있으면 기종까지 맞는 것만
+  const cands = narrowUnitsByKind(site.units.filter((u) => u.hoNo === q.ho), deviceKind);
   if (cands.length === 1) return { status: 'ok', unit: cands[0] };
   if (cands.length > 1) return { status: 'ambiguous', candidates: cands };
   return { status: 'missing', candidates: [] };
@@ -748,7 +806,7 @@ export function parseQuickFault(input: string, sites: QuickSite[]): QuickParse {
   const raw = String(input == null ? '' : input);
   if (!raw.trim()) {
     return {
-      raw, state: 'empty', phone: '', phoneRange: null, unitQuery: null, unitRange: null,
+      raw, state: 'empty', deviceKind: null, phone: '', phoneRange: null, unitQuery: null, unitRange: null,
       site: null, siteKey: null, siteSpan: null, candidates: [], unit: null, unitCandidates: [], symptom: '',
     };
   }
@@ -757,6 +815,7 @@ export function parseQuickFault(input: string, sites: QuickSite[]): QuickParse {
   const structured = parseStructuredSms(raw);
   if (structured) return buildStructuredParse(raw, structured, sites);
 
+  const deviceKind = detectDeviceKind(raw);
   const phone = findPhone(raw);
   const phoneRange: [number, number] | null = phone ? [phone.start, phone.end] : null;
   const unitHit = findUnit(raw, phoneRange ? [phoneRange] : []);
@@ -802,15 +861,15 @@ export function parseQuickFault(input: string, sites: QuickSite[]): QuickParse {
   } else if (tied.length > 1) {
     state = 'ambiguous';
     candidates = tied.slice(0, 3).map((t) => {
-      const r = resolveUnit(t.site, unitHit ? unitHit.q : null);
+      const r = resolveUnit(t.site, unitHit ? unitHit.q : null, deviceKind);
       return { site: t.site, unit: r.status === 'ok' ? r.unit : null };
     });
     if (site) {
-      const r = resolveUnit(site, unitHit ? unitHit.q : null);
+      const r = resolveUnit(site, unitHit ? unitHit.q : null, deviceKind);
       unitCandidates = 'candidates' in r ? r.candidates : [];
     }
   } else {
-    const r = resolveUnit(site as QuickSite, unitHit ? unitHit.q : null);
+    const r = resolveUnit(site as QuickSite, unitHit ? unitHit.q : null, deviceKind);
     if (r.status === 'ok') {
       state = 'ok';
       unit = r.unit;
@@ -821,7 +880,7 @@ export function parseQuickFault(input: string, sites: QuickSite[]): QuickParse {
   }
 
   return {
-    raw, state,
+    raw, state, deviceKind,
     phone: phone ? phone.raw : '',
     phoneRange,
     unitQuery: unitHit ? unitHit.q : null,
@@ -862,7 +921,7 @@ export function resolveQuickEffective(p: QuickParse, choice: QuickChoice | null,
     if (ch && ch.kind === 'manual' && ch.siteId === s.id && ch.hogiNo) {
       return okEff(s, manualUnit(s.id, ch), p);
     }
-    const r = resolveUnit(s, p.unitQuery);
+    const r = resolveUnit(s, p.unitQuery, p.deviceKind);
     if (r.status === 'ok') return okEff(s, r.unit, p);
     return { kind: 'unit_missing', p, site: s, unitQuery: p.unitQuery, unitCandidates: r.candidates };
   };
@@ -887,7 +946,7 @@ export function resolveQuickEffective(p: QuickParse, choice: QuickChoice | null,
       const s2 = siteById(ch.siteId) || site;
       return fromSite(s2);
     }
-    const r = resolveUnit(site, p.unitQuery);
+    const r = resolveUnit(site, p.unitQuery, p.deviceKind);
     if (r.status === 'ok') return okEff(site, r.unit, p);
     return { kind: 'unit_missing', p, site, unitQuery: p.unitQuery, unitCandidates: r.candidates };
   }
