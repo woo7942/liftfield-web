@@ -2,6 +2,8 @@
    각종서류 저장소 — 내 PC(IndexedDB + localStorage 폴백)
    strict 모드에서도 통과하도록 모든 함수 인자에 타입을 붙였습니다.
    ───────────────────────────────────────────────────────────── */
+import { compressImageFile, DOCS_IMG_MAX_SIDE, DOCS_IMG_QUALITY } from '@/lib/docs-image';
+
 export type Photo = { label: string; src: string; fit?: 'cover' | 'contain'; pos?: string };
 export type Doc = Record<string, any>;
 export type DocType = 'photo' | 'report' | 'opinion';
@@ -173,31 +175,10 @@ export function saveProfile(p: Profile): void {
   try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* 무시 */ }
 }
 
-/* ── 이미지: 긴 변 기준 축소 + JPEG 압축 (A4 300dpi 인쇄에 충분) ── */
-export function readImage(file: File, maxSide = 1500, quality = 0.86): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onerror = () => reject(new Error('read-fail'));
-    fr.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('decode-fail'));
-      img.onload = () => {
-        const r = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const w = Math.round(img.width * r);
-        const h = Math.round(img.height * r);
-        const cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        const ctx = cv.getContext('2d');
-        if (!ctx) { reject(new Error('no-canvas')); return; }
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(cv.toDataURL('image/jpeg', quality));
-      };
-      img.src = String(fr.result);
-    };
-    fr.readAsDataURL(file);
-  });
+/* ── 이미지: 긴 변 1280px · WebP 우선(없으면 JPEG) 품질 0.78 자동 압축 (97단계 · A4 300dpi 인쇄에 충분) ──
+   작은 사진(긴 변 ≤1280px · ≤250KB)은 원본 그대로 통과, 변환 실패 시 원본 fallback — lib/docs-image.ts 공용 helper */
+export function readImage(file: File, maxSide = DOCS_IMG_MAX_SIDE, quality = DOCS_IMG_QUALITY): Promise<string> {
+  return compressImageFile(file, { maxSide, quality }).then((r) => r.dataUrl);
 }
 
 /* ── 파일명 자동 생성: 현장명_동호기_자재명_날짜 ── */

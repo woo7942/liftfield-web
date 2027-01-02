@@ -16,7 +16,8 @@ import HeaderButton from '@/components/ui/HeaderButton';
 import { useConfirm } from '@/components/ui/UiFeedbackProvider';
 import { LFH } from '@/lib/ui-tokens';
 import { PARTS as PARTS_DATA } from './opinion-data';
-import { loadDocs, saveDoc, removeDoc, readImage, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
+import { loadDocs, saveDoc, removeDoc, docTitle, uid, todayStr, type Doc } from '@/lib/docs-store';
+import { compressImageFile } from '@/lib/docs-image';
 import { exportOpinionPDF } from '@/lib/opinion-pdf';
 import { lookupInstallDate, type InstallCandidate } from '@/lib/opinion-install-date';
 import DocsSyncBanner from '@/components/docs/DocsSyncBanner';
@@ -76,26 +77,10 @@ const storeMap = (key: string, o: Record<string, string>) => {
   try { window.localStorage.setItem(key, JSON.stringify(o)); } catch (e) { /* 용량 초과 */ }
 };
 
-/* 긴 변 1400px / JPEG 0.82 — 원본 그대로 쌓이면 저장 공간이 금방 찬다 */
+/* 97단계 — 사진 자동 압축은 공용 helper(lib/docs-image.ts) 하나로 통일:
+   긴 변 1280px · WebP 우선(브라우저 지원 시) → JPEG · 품질 0.78 · 작은 사진(≤1280px·≤250KB) 통과 · EXIF 회전 · 실패 시 원본 */
 function shrink(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const max = 1280;
-        const s = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * s);
-        c.height = Math.round(img.height * s);
-        c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        resolve(c.toDataURL('image/jpeg', 0.78));
-      } catch (e) { URL.revokeObjectURL(url); reject(e); }
-    };
-    img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
-    img.src = url;
-  });
+  return compressImageFile(file).then((r) => r.dataUrl);
 }
 
 /* ───────── 사진 한 칸 ───────── */

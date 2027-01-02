@@ -5,9 +5,11 @@
 //   · 사진 원본은 비공개 Storage 버킷 docs-photos ({company_id}/{doc_id}/p{칸}.jpg) — DB 에 base64 금지
 //   · 로컬(IndexedDB) 은 그대로 캐시로 유지: 서버 실패·오프라인에서도 저장은 로컬에 남는다
 //   · 내 PC 저장본 → 서버로 올리기(이관) 는 id 로 중복을 막고, 로컬 데이터는 절대 지우지 않는다
+//   · 97단계 — docs-photos 업로드 직전 자동 압축(긴 변 1280px · WebP 우선 → JPEG · 품질 0.78 · 작은 사진 통과 · 실패 시 원본)
 // ─────────────────────────────────────────────────────────────
 import { supabase } from '@/lib/supabase';
 import { docTitle, docNoOf, type Doc, type Photo } from '@/lib/docs-store';
+import { compressImageDataUrl, dataUrlByteLength, dataUrlMime, DOCS_BUCKET_MAX_BYTES } from '@/lib/docs-image';
 
 export const DOCS_TABLE = 'site_documents';
 export const DOCS_BUCKET = 'docs-photos';
@@ -93,6 +95,17 @@ function extOfMime(mime: string): string {
 
 function photoPath(companyId: string, docId: string, idx: number, mime: string): string {
   return `${companyId}/${docId}/p${idx}.${extOfMime(mime)}`;
+}
+
+/* 97단계 — 업로드 직전 사진 자동 압축(실패해도 throw 금지 · 원본 fallback) */
+async function shrinkForUpload(dataUrl: string): Promise<{ dataUrl: string; bytes: number; mime: string; resized: boolean; fallback: boolean }> {
+  try {
+    const r = await compressImageDataUrl(dataUrl);
+    if (r && typeof r.dataUrl === 'string' && r.dataUrl.startsWith('data:image/')) {
+      return { dataUrl: r.dataUrl, bytes: r.bytes, mime: r.mime || dataUrlMime(r.dataUrl), resized: r.resized, fallback: r.fallback };
+    }
+  } catch { /* 아래 원본 fallback */ }
+  return { dataUrl, bytes: dataUrlByteLength(dataUrl), mime: dataUrlMime(dataUrl) || 'image/jpeg', resized: false, fallback: true };
 }
 
 /* ── 로그인 사용자 (회사·팀) ─────────────────────────────── */
@@ -260,16 +273,25 @@ async function uploadDocPhotos(doc: Doc, user: DocsSyncUser, id: string): Promis
   for (let i = 0; i < input.length; i++) {
     const p: SyncPhoto = { ...input[i] };
     if (p.src && p.src.startsWith('data:')) {
-      const hash = quickHash(p.src);
-      const blob = dataUrlToBlob(p.src);
+      /* 이미 같은 내용을 올려 둔 사진(해시 일치)은 압축도 다시 하지 않는다 */
+      if (p.path && p._hash && p._hash === quickHash(p.src)) { out.push(p); continue; }
+      /* 97단계 — 업로드 직전 자동 압축(긴 변 1280px · WebP 우선 · 0.78 · 작은 사진 통과 · 실패 시 원본) */
+      const shrunk = await shrinkForUpload(p.src);
+      const src = shrunk.dataUrl || p.src;
+      const blob = dataUrlToBlob(src) || dataUrlToBlob(p.src);
       if (!blob) { out.push(p); continue; }
-      const mime = blob.type || 'image/jpeg';
+      const hash = quickHash(src);
+      const mime = blob.type || shrunk.mime || 'image/jpeg';
       const target = photoPath(user.companyId, id, i, mime);
-      if (p.path === target && p._hash === hash) { out.push(p); continue; } // 바뀌지 않은 사진은 다시 올리지 않는다
+      if (p.path === target && p._hash === hash) { out.push({ ...p, src }); continue; } // 바뀌지 않은 사진은 다시 올리지 않는다
+      if (blob.size > DOCS_BUCKET_MAX_BYTES) {
+        return { photos: out, error: `사진 올리기 실패(${i + 1}번째 칸): 사진 용량이 5MB를 넘어요.` };
+      }
       const up = await supabase.storage.from(DOCS_BUCKET).upload(target, blob, { upsert: true, contentType: mime });
       if (up.error) return { photos: out, error: `사진 올리기 실패(${i + 1}번째 칸): ${up.error.message}` };
       const old = p.path && p.path !== target ? p.path : '';
       if (old) { try { await supabase.storage.from(DOCS_BUCKET).remove([old]); } catch { /* 정리 실패 무시 */ } }
+      p.src = src;   // 압축본을 로컬(IndexedDB)에도 남겨 저장 공간을 아낀다
       p.path = target;
       p._hash = hash;
       out.push(p);

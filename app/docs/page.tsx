@@ -12,6 +12,7 @@ import {
   DEF_LABELS, uid, type Doc, type Photo,
 } from '@/lib/docs-store';
 import { exportDocPDF } from '@/lib/docs-pdf';
+import { compactPhotoList } from '@/lib/docs-image';
 import DocsSyncBanner from '@/components/docs/DocsSyncBanner';
 import {
   getDocsSyncUser, loadServerDocs, mergeDocs, saveDocToServer, deleteDocOnServer,
@@ -616,7 +617,13 @@ export default function DocsPage() {
   const save = async () => {
     if (!doc) return;
     setSaving(true);
-    const stamped: Doc = { ...doc, updatedAt: new Date().toISOString(), docNo: docNoOf(doc) };
+    /* 97단계 — 저장 직전 사진 자동 압축(긴 변 1280px · WebP 우선 0.78). 새 사진은 고를 때 이미 압축되고,
+       예전 저장본·가져오기처럼 큰 원본 data URL 이 남아 있을 때만 여기서 줄인다 */
+    let stamped: Doc = { ...doc, updatedAt: new Date().toISOString(), docNo: docNoOf(doc) };
+    try {
+      const comp = await compactPhotoList(Array.isArray(doc.photos) ? doc.photos : []);
+      if (comp.changed) stamped = { ...stamped, photos: comp.photos };
+    } catch (e) { /* 압축 실패 시 원본 그대로 저장 */ }
     await saveDoc(stamped);
     let next: Doc = stamped;
     let syncNote = '';
@@ -735,7 +742,17 @@ export default function DocsPage() {
       const data = JSON.parse(await f.text());
       const list = Array.isArray(data) ? data : data.docs || [];
       if (!list.length) { notify('가져올 서류가 없습니다.'); return; }
-      for (const d of list) { d.id = d.id || uid(); await saveDoc(d); }
+      for (const d of list) {
+        d.id = d.id || uid();
+        /* 97단계 — 백업 JSON 의 큰 사진도 저장 전에 압축(작은 사진·실패는 그대로 통과) */
+        try {
+          if (Array.isArray(d.photos)) {
+            const comp = await compactPhotoList(d.photos);
+            if (comp.changed) d.photos = comp.photos;
+          }
+        } catch (e) { /* 원본 유지 */ }
+        await saveDoc(d);
+      }
       await refresh();
       notify(`${list.length}건을 가져왔습니다.`);
     } catch (e) {
