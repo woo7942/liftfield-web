@@ -2,7 +2,8 @@
 // ─────────────────────────────────────────────────────────────
 // 외부 API Phase 1 도구 11개 핸들러 + 응답 화이트리스트
 //  · 모든 조회·쓰기는 ctx.companyId 로 고정(다중 테넌트) · 현장 키는 ctx.teamName 범위로 서버 강제(타 팀·타사 404).
-//  · sites.password / access_code / email / emergency_phone(s) / memo 는 응답에 절대 넣지 않는다.
+//  · sites.access_code(현관 비밀번호)는 sites:read 조회 응답(sites.search·sites.get)에만 포함한다 — 같은 회사, 현장 키는 본인 팀 현장만.
+//  · sites.password / email / emergency_phone(s) / memo 는 응답에 절대 넣지 않는다.
 //  · reporter_phone 은 관리자 키에만 마스킹(010-****-5678), 현장 키에는 미제공.
 // ─────────────────────────────────────────────────────────────
 import { after, type NextRequest } from 'next/server';
@@ -193,7 +194,14 @@ export type SiteRow = {
   id: string; site_name?: string | null; name?: string | null; address?: string | null;
   team?: string | null; team_id?: string | null; elevator_count?: number | null;
   phone?: string | null; contract_type?: string | null; company_id?: string | null;
+  access_code?: string | null;
 };
+
+/** 현관 비밀번호(access_code) — 빈 값·공백은 null */
+function siteAccessCode(s: SiteRow): string | null {
+  const v = String(s.access_code ?? '').trim();
+  return v || null;
+}
 
 function siteBrief(s: SiteRow) {
   return {
@@ -205,13 +213,15 @@ function siteBrief(s: SiteRow) {
     elevator_count: typeof s.elevator_count === 'number' ? s.elevator_count : null,
     phone: String(s.phone ?? '').trim() || null,
     contract_type: String(s.contract_type ?? '').trim() || null,
+    // 현관 비밀번호 — sites:read 로만 내려가며 ctx.company_id(+현장 키는 본인 팀) 범위 안에서만 조회된다
+    access_code: siteAccessCode(s),
   };
 }
 
 export async function loadSiteForCtx(ctx: ExtCtx, siteId: string): Promise<{ site: SiteRow | null; forbidden: boolean; error?: any }> {
   const { data, error } = await ctx.supabase
     .from('sites')
-    .select('id, site_name, name, address, team, team_id, elevator_count, phone, contract_type, company_id')
+    .select('id, site_name, name, address, team, team_id, elevator_count, phone, contract_type, company_id, access_code')
     .eq('id', siteId)
     .eq('company_id', ctx.companyId)
     .maybeSingle();
@@ -233,7 +243,7 @@ export async function handleSitesSearch(ctx: ExtCtx, req: NextRequest): Promise<
   const qRaw = (sp.get('q') || '').trim().slice(0, 60);
   const q = qRaw.replace(/[(),%*\\]/g, ' ').replace(/\s+/g, ' ').trim();
   const limit = intParam(sp.get('limit'), 20, 1, 100);
-  let query = scopeSitesQuery(ctx, ctx.supabase.from('sites').select('id, site_name, name, address, team, team_id, elevator_count, phone, contract_type'));
+  let query = scopeSitesQuery(ctx, ctx.supabase.from('sites').select('id, site_name, name, address, team, team_id, elevator_count, phone, contract_type, access_code'));
   if (q) {
     query = query.or(`site_name.ilike.%${q}%,name.ilike.%${q}%,address.ilike.%${q}%`);
   }

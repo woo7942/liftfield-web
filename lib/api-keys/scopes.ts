@@ -30,7 +30,7 @@ export type ScopeDef = {
 export const SCOPE_GROUPS = ['현장·호기', '고장', '점검', '검사·지적', '견적', '자재·연차', '요약', '파괴적 작업'] as const;
 
 export const ADMIN_SCOPES: ScopeDef[] = [
-  { key: 'sites:read', group: '현장·호기', label: '현장 검색·조회', desc: '현장 검색과 상세(호기·최근 고장) 조회', adminDefault: true, field: true, phase: 1 },
+  { key: 'sites:read', group: '현장·호기', label: '현장 검색·조회', desc: '현장 검색과 상세(호기·최근 고장·현관 비밀번호) 조회', adminDefault: true, field: true, phase: 1 },
   { key: 'sites:write', group: '현장·호기', label: '현장 메모 수정', desc: '현장 메모·특이사항 수정', adminDefault: false, field: false, phase: 2 },
   { key: 'units:read', group: '현장·호기', label: '호기 조회', desc: '호기 상세·점검 이력 조회', adminDefault: true, field: true, phase: 1 },
   { key: 'faults:read', group: '고장', label: '고장 조회·파싱', desc: '고장 목록과 한 줄 파싱', adminDefault: true, field: true, phase: 1 },
@@ -82,11 +82,11 @@ export const TOOL_SCOPES: Record<string, ToolDef> = {
   // ── Phase 1 ───────────────────────────────────────────────
   'sites.search': {
     name: 'sites.search', method: 'GET', path: '/sites', scope: 'sites:read', write: false, fieldAllowed: true,
-    description: '현장 이름·주소로 검색 (현장 키는 본인 팀만)', phase: 1,
+    description: '현장 이름·주소로 검색 (현장 키는 본인 팀만 · 현관 비밀번호 access_code 포함)', phase: 1,
   },
   'sites.get': {
     name: 'sites.get', method: 'GET', path: '/sites/{siteId}', scope: 'sites:read', write: false, fieldAllowed: true,
-    description: '현장 상세 + 호기 목록 + 최근 고장 10건 (password·access_code·email 제외)', phase: 1,
+    description: '현장 상세 + 호기 목록 + 최근 고장 10건 (현관 비밀번호 access_code 포함 · password·email 제외)', phase: 1,
   },
   'units.get': {
     name: 'units.get', method: 'GET', path: '/units/{elevatorId}', scope: 'units:read', write: false, fieldAllowed: true,

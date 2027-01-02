@@ -18,12 +18,26 @@ const ID_PARAM_DESC: Record<string, string> = {
 
 function op(toolName: string, extra?: Record<string, unknown>) {
   const t = TOOL_SCOPES[toolName];
+  const { responses: extraResponses, ...rest } = extra || {};
   const params: any[] = [];
   if (t.path.includes('{siteId}')) params.push({ name: 'siteId', in: 'path', required: true, schema: { type: 'string' }, description: '현장 ID' });
   if (t.path.includes('{elevatorId}')) params.push({ name: 'elevatorId', in: 'path', required: true, schema: { type: 'string' }, description: '호기 ID' });
   if (t.path.includes('{id}')) params.push({ name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: ID_PARAM_DESC[t.name] || '대상 ID' });
   if (t.path.includes('{logId}')) params.push({ name: 'logId', in: 'path', required: true, schema: { type: 'string' }, description: ID_PARAM_DESC['audit.undo'] });
   const scopeLabel = t.scope ? `필요 Scope: ${t.scope}` : '별도 Scope 없음(이 키의 기록만 · 원래 도구 Scope 는 커밋 시 재확인)';
+  const responses: Record<string, unknown> = {
+    '200': {
+      description: t.write ? '성공(일부 쓰기 도구는 201 · dry_run=true 는 200 + preview)' : '성공',
+      content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
+    },
+    '401': { description: '키 없음·불일치·회수·만료', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    '403': { description: '구독 비활성·Scope 없음·현장 키 관리자 도구 차단', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    '404': { description: '대상 없음(타 회사·타 팀 포함)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    '409': { description: '충돌(이미 확정·만료·되돌릴 수 없음)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    '422': { description: '값 검증 실패 · 후보 2곳 이상', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    '429': { description: '레이트리밋 초과(Retry-After 헤더)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    ...(extraResponses as Record<string, unknown> | undefined),
+  };
   return {
     operationId: t.name.replace(/\./g, '_'),
     summary: t.description,
@@ -31,19 +45,8 @@ function op(toolName: string, extra?: Record<string, unknown>) {
     tags: [t.scope ? t.scope.split(':')[0] : 'meta'],
     security: [{ bearerKey: [] }],
     ...(params.length ? { parameters: params } : {}),
-    ...(extra || {}),
-    responses: {
-      '200': {
-        description: t.write ? '성공(일부 쓰기 도구는 201 · dry_run=true 는 200 + preview)' : '성공',
-        content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
-      },
-      '401': { description: '키 없음·불일치·회수·만료', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      '403': { description: '구독 비활성·Scope 없음·현장 키 관리자 도구 차단', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      '404': { description: '대상 없음(타 회사·타 팀 포함)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      '409': { description: '충돌(이미 확정·만료·되돌릴 수 없음)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      '422': { description: '값 검증 실패 · 후보 2곳 이상', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      '429': { description: '레이트리밋 초과(Retry-After 헤더)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-    },
+    ...rest,
+    responses,
   };
 }
 
@@ -77,8 +80,43 @@ export async function GET() {
       { name: 'q', in: 'query', required: false, schema: { type: 'string', maxLength: 60 }, description: '현장명·주소 검색어 (ilike)' },
       { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
     ],
+    responses: {
+      '200': {
+        description: '성공 — count · query · sites[] (각 현장에 현관 비밀번호 access_code 포함 · 등록되지 않은 현장은 null)',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                count: { type: 'integer' },
+                query: { type: ['string', 'null'] },
+                sites: { type: 'array', items: { $ref: '#/components/schemas/Site' } },
+              },
+            },
+          },
+        },
+      },
+    },
   }));
-  add('get', '/api/ext/v1/sites/{siteId}', op('sites.get'));
+  add('get', '/api/ext/v1/sites/{siteId}', op('sites.get', {
+    responses: {
+      '200': {
+        description: '성공 — site(현관 비밀번호 access_code 포함) · elevators[] · recent_faults[]',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                site: { $ref: '#/components/schemas/Site' },
+                elevators: { type: 'array', items: { type: 'object' } },
+                recent_faults: { type: 'array', items: { type: 'object' } },
+              },
+            },
+          },
+        },
+      },
+    },
+  }));
   add('patch', '/api/ext/v1/sites/{siteId}/memo', op('sites.update_memo', {
     ...jsonBody(['memo'], { memo: { type: 'string', maxLength: 1000, description: '현장 메모·특이사항 (빈 문자열이면 비움)' } }, DRY_RUN_PROP),
   }));
@@ -296,6 +334,7 @@ export async function GET() {
         '구독·체험이 만료되면 키는 보존되고 읽기 도구만 허용되며 쓰기 도구는 403 subscription_inactive_readonly 로 차단됩니다. ' +
         '모든 쓰기 도구는 body dry_run=true 로 미리보기(DB 쓰기 0 · api_previews 10분 TTL · 1회용)를 만든 뒤 POST /previews/{id}/commit 으로 확정할 수 있고, ' +
         '되돌릴 수 있는 작업은 GET /audit 에서 확인 후 POST /audit/{logId}/undo 로 snapshot_before 를 복원합니다(그 뒤 변경이 있으면 409). ' +
+        '현장 조회(GET /sites · /sites/{siteId}) 응답에는 현관 비밀번호(access_code)가 포함됩니다 — 같은 회사 키만, 현장 키(lf_fld_…)는 본인 팀 현장만. ' +
         '영구 삭제(delete:permanent) 도구는 없습니다.',
     },
     servers: [{ url: SERVER_URL, description: 'LiftField 운영 서버' }],
@@ -321,6 +360,21 @@ export async function GET() {
         Error: {
           type: 'object',
           properties: { error: { type: 'object', properties: { code: { type: 'string' }, message: { type: 'string' }, details: {} } } },
+        },
+        Site: {
+          type: 'object',
+          description: '현장 요약(sites.search 의 sites[] · sites.get 의 site). access_code 는 현관 비밀번호 — 같은 회사, 현장 키는 본인 팀 현장만 내려갑니다.',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string', description: '표시용 현장명' },
+            site_name: { type: 'string' },
+            address: { type: 'string' },
+            team: { type: 'string' },
+            elevator_count: { type: ['integer', 'null'] },
+            phone: { type: ['string', 'null'] },
+            contract_type: { type: ['string', 'null'] },
+            access_code: { type: ['string', 'null'], description: '현관 비밀번호(출입문 비밀번호) · 등록되지 않았거나 빈 값이면 null' },
+          },
         },
         ScopeCatalog: {
           type: 'object',
