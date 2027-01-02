@@ -8,7 +8,10 @@
 //                  · approved(반영 완료) · rejected(거절/반려) · canceled(취소)
 //   · 고장 자동 배정 규칙: dutyRoster ON + fault_auto_assign ON 일 때
 //       평일 work_start_time~work_end_time(기본 08:30~17:30) 외 · 주말 · 한국 공휴일 → 그날 당직·숙직자
-//     판정 로직은 DB 함수 lf_resolve_fault_recipients 와 같은 규칙(resolveFaultRecipientsPure)
+//     2027-01-02 정정(보스): 근무 하루의 경계는 교대 시각(work_start_time, 기본 08:30)이다.
+//       KST 00:00~08:29 는 전날의 근무(예: 토 08:30 ~ 일 08:29 = 토요일 근무자 24시간) → 근무 기준일로 판정·조회
+//     앱(서버 /api/fault/notify)은 resolveFaultRecipientsPure/faultRuleVerdict 를 쓴다.
+//     (DB 함수 lf_resolve_fault_recipients 는 예전 자정 기준 그대로 남아 있고 앱에서 더 부르지 않는다)
 //   · 날짜·시간 유틸은 출퇴근 애드온 공용 헬퍼(lib/attendance.ts) · 공휴일(lib/korean-holidays.ts) 재사용
 // ─────────────────────────────────────────────────────────────
 import { kstDateStr, kstParts, pad2, ymAdd, ymLabel, ymOf, datesOfMonth, dowOf, isoAddDays, leaveCovers } from './attendance';
@@ -566,7 +569,7 @@ export function autoFillEntries(o: {
   return { inserts, stats };
 }
 
-// ─── 고장 자동 배정 규칙 (순수 · DB lf_resolve_fault_recipients 와 같은 규칙) ───
+// ─── 고장 자동 배정 규칙 (순수 · 교대 시각 기준 근무 기준일) ───
 
 export function hhmmToMin(v: string | null | undefined): number | null {
   const s = String(v || '').trim();
@@ -580,23 +583,51 @@ export interface FaultTimeVerdict {
   /** 근무시간 외 → 당직·숙직자 자동 수신 대상인가 */
   applies: boolean;
   mode: FaultMode;
-  /** 그날이 한국 법정공휴일이면 이름 */
+  /** 근무 기준일이 한국 법정공휴일이면 이름 */
   holidayName: string;
+  /** 근무 기준일 YYYY-MM-DD — 교대 시각(work_start_time, 기본 08:30) 기준, 그 시각 전(00:00~08:29)은 전날 */
+  workDate: string;
+  /** 접수 시각의 KST 달력 날짜 YYYY-MM-DD */
+  calendarDate: string;
+  /** 근무 기준일의 요일 (0=일 … 6=토) */
+  workDow: number;
 }
 
-/** KST 날짜 + 분(0~1439) 기준 — 평일 근무시간(시작 이상 ~ 종료 미만)이면 false, 그 외·주말·공휴일이면 true */
+/**
+ * 교대 시각 기준 근무 기준일 — KST 달력 날짜(dateStr) + 분(0~1439) 이 교대 시각 전이면 전날이 그 근무일이다.
+ *   · start 08:30 → 2027-01-03(일) 07:00 은 2027-01-02(토) 근무 (토 08:30 ~ 일 08:29)
+ *   · 월초·연초도 안전 (2027-01-01 07:00 → 2026-12-31 · 2027-02-01 07:00 → 2027-01-31)
+ */
+export function dutyDateOf(dateStr: string, minutes: number, start?: string | null): string {
+  const s = hhmmToMin(start) ?? hhmmToMin(DUTY_DEFAULT_START)!;
+  return minutes < s ? isoAddDays(dateStr, -1) : dateStr;
+}
+
+/** ISO 시각(또는 Date) → 교대 시각 기준 근무 기준일 (KST YYYY-MM-DD) */
+export function dutyDateAt(at: Date | string | number, start?: string | null): string {
+  const p = kstParts(at);
+  return dutyDateOf(`${p.y}-${pad2(p.m)}-${pad2(p.d)}`, p.hh * 60 + p.mm, start);
+}
+
+/**
+ * KST 날짜 + 분(0~1439) 기준 판정 — 근무 기준일(교대 시각 전이면 전날)로 주말·공휴일·업무시간을 가른다.
+ *   · 근무 기준일이 공휴일 → holiday · 주말 → weekend
+ *   · 평일 근무시간(시작 이상 ~ 종료 미만)이면 applies=false(work_hours), 그 외는 true(off_hours)
+ */
 export function faultRuleVerdict(dateStr: string, minutes: number, start: string, end: string): FaultTimeVerdict {
-  const h = holidayOf(dateStr);
-  const dow = dowOf(dateStr);
-  if (h) return { applies: true, mode: 'holiday', holidayName: h.name };
-  if (dow === 0 || dow === 6) return { applies: true, mode: 'weekend', holidayName: '' };
   const s = hhmmToMin(start) ?? hhmmToMin(DUTY_DEFAULT_START)!;
   const e = hhmmToMin(end) ?? hhmmToMin(DUTY_DEFAULT_END)!;
+  const workDate = dutyDateOf(dateStr, minutes, start);
+  const h = holidayOf(workDate);
+  const dow = dowOf(workDate);
+  const base = { workDate, calendarDate: dateStr, workDow: dow };
+  if (h) return { ...base, applies: true, mode: 'holiday', holidayName: h.name };
+  if (dow === 0 || dow === 6) return { ...base, applies: true, mode: 'weekend', holidayName: '' };
   const inWork = s <= e ? (minutes >= s && minutes < e) : (minutes >= s || minutes < e);
-  return { applies: !inWork, mode: inWork ? 'work_hours' : 'off_hours', holidayName: '' };
+  return { ...base, applies: !inWork, mode: inWork ? 'work_hours' : 'off_hours', holidayName: '' };
 }
 
-/** ISO 시각(또는 Date) → KST 기준 판정 */
+/** ISO 시각(또는 Date) → KST·교대 시각 기준 판정 */
 export function faultVerdictAt(at: Date | string | number, settings: Pick<DutySettings, 'work_start_time' | 'work_end_time'>): FaultTimeVerdict {
   const p = kstParts(at);
   const ds = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
@@ -606,10 +637,10 @@ export function faultVerdictAt(at: Date | string | number, settings: Pick<DutySe
 export interface FaultRecipient { userId: string; name: string; team: string; shift: DutySlot; workDate: string; slot: 1 | 2 }
 
 /**
- * 고장 자동 배정 수신자 (순수) — DB lf_resolve_fault_recipients 와 같은 규칙.
+ * 고장 자동 배정 수신자 (순수) — 교대 시각 기준 근무 기준일의 근무표에서 고른다.
  *   · addonEnabled=false(애드온 OFF) 또는 fault_auto_assign=false → []
  *   · 평일 근무시간 안 → []
- *   · 그 외(평일 야간·주말·공휴일) → 그날 근무표의 숙직·당직자 (숙직 → 당직, 각 칸은 1번 → 2번)
+ *   · 그 외(평일 야간·주말·공휴일) → 근무 기준일(00:00~08:29 는 전날) 근무표의 숙직·당직자 (숙직 → 당직, 각 칸은 1번 → 2번)
  *   · 78단계: user_id 가 있는 실제 가입자만 — 미가입(이름만) 배정은 제외
  */
 export function resolveFaultRecipientsPure(o: {
@@ -622,8 +653,7 @@ export function resolveFaultRecipientsPure(o: {
   if (!o.addonEnabled) return { recipients: [], verdict };
   if (!o.settings || o.settings.fault_auto_assign !== true) return { recipients: [], verdict };
   if (!verdict.applies) return { recipients: [], verdict };
-  const p = kstParts(o.at);
-  const ds = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+  const ds = verdict.workDate; // 교대 시각 기준 근무 기준일(00:00~08:29 는 전날)
   const map = buildDayMap(o.entries);
   const recipients: FaultRecipient[] = [];
   for (const e of dayEntriesOf(map, ds)) {

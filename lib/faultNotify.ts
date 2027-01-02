@@ -5,17 +5,21 @@
 // 규칙 (2027-01-02 확정 · 보스: "주말·휴무·야간에는 현장 팀이 아니라 그날 근무자에게"):
 //   · dutyRoster 애드온 ON + fault_auto_assign ON 이고, 접수 시각(KST)이
 //       주말(토·일) · 한국 법정공휴일 · 업무시간 외(야간)
-//     → 그 날 duty_roster_entries 의 숙직(night)·당직(duty) 근무자(가입자 user_id 가 있는 행만)에게 알림
+//     → 근무 기준일 duty_roster_entries 의 숙직(night)·당직(duty) 근무자(가입자 user_id 가 있는 행만)에게 알림
+//   · 근무 기준일 = 교대 시각(work_start_time, 기본 08:30) 기준 — KST 00:00~08:29 는 전날이 근무일
+//       2027-01-03(일) 07:00 → 2027-01-02(토) 근무자 · 2027-01-01(신정) 08:30 ~ 01-02 08:29 = 01-01 공휴일 근무자
 //   · 평일 업무시간(work_start_time 이상 ~ work_end_time 미만) 안 → 기존대로 현장 담당 팀
 //   · 애드온 OFF · 규칙 OFF · 그날 근무표에 (가입자) 근무자가 없음 → 기존 규칙(현장 담당 팀)으로 폴백
 //   · 팀원 고르기(pickMembers)로 사람을 직접 고른 경우 → 그 선택 (route 에서 처리)
 //
-// 판정 자체는 lib/dutyRoster.ts 의 faultRuleVerdict (DB 함수 lf_resolve_fault_recipients 와 같은 규칙) 를 그대로 쓴다.
+// 판정 자체는 lib/dutyRoster.ts 의 faultRuleVerdict (교대 시각 기준 근무 기준일) 를 그대로 쓴다.
 // ─────────────────────────────────────────────────────────────
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { kstParts } from './attendance';
 import {
   faultRuleVerdict,
+  dutyDateAt,
+  dowOf,
   pad2,
   DUTY_DEFAULT_START,
   DUTY_DEFAULT_END,
@@ -49,11 +53,15 @@ export interface FaultNotifyPlan {
   dutyActive: boolean;
   /** 숙직·당직 규칙을 쓸 수 없었던 이유 (dutyActive 면 null) */
   dutySkip: FaultDutySkip;
-  /** KST 날짜 YYYY-MM-DD */
+  /** 근무 기준일 YYYY-MM-DD — 교대 시각(work_start_time, 기본 08:30) 기준 · 00:00~08:29 는 전날. 근무표 조회·판정 모두 이 날짜 */
   date: string;
-  /** '토' */
+  /** 위와 같은 값(근무 기준일) — 화면·API 에서 헷갈리지 않게 명시한 이름 */
+  dutyDate: string;
+  /** 접수 시각의 KST 달력 날짜 YYYY-MM-DD (근무 기준일과 다를 수 있다 — 00:00~08:29) */
+  calendarDate: string;
+  /** 근무 기준일의 요일 ('토') — '주말(토)' 라벨과 같은 날 */
   weekday: string;
-  /** KST HH:mm */
+  /** KST HH:mm (접수 시각) */
   time: string;
   team: string;
   targets: FaultNotifyTarget[];
@@ -106,17 +114,19 @@ export function buildFaultNotifyPlan(o: {
   addonOn: boolean;
   settings: FaultNotifySettings;
   at: Date | string | number;
-  /** 그 날짜(KST) 의 duty_roster_entries 행 (다른 날짜가 섞여 있어도 함수가 거르지 않고 shift 로만 거른다 — 날짜로 조회해 넘길 것) */
+  /** 근무 기준일(Y·M·D) 의 duty_roster_entries 행 (다른 날짜가 섞여 있어도 함수가 거르지 않고 shift 로만 거른다 — dutyDate 로 조회해 넘길 것) */
   roster: FaultRosterRow[];
   /** 회사 가입자 (활성 · 삭제 안 됨) */
   users: FaultUserRow[];
   team: string;
 }): FaultNotifyPlan {
   const p = kstParts(o.at);
-  const date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+  const calendarDate = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
   const minutes = p.hh * 60 + p.mm;
-  const v = faultRuleVerdict(date, minutes, o.settings.work_start_time, o.settings.work_end_time);
-  const weekday = DUTY_WEEKDAYS[p.dow] || '';
+  // 판정·근무표 조회 모두 근무 기준일(교대 시각 08:30 전이면 전날) — 예: 1/3(일) 07:00 → 1/2(토) 주말 근무자
+  const v = faultRuleVerdict(calendarDate, minutes, o.settings.work_start_time, o.settings.work_end_time);
+  const dutyDate = v.workDate;
+  const weekday = DUTY_WEEKDAYS[dowOf(dutyDate)] || '';
   const time = `${pad2(p.hh)}:${pad2(p.mm)}`;
   const ruleMode: FaultRuleMode = v.mode;
   const ruleLabel = v.mode === 'holiday' ? `공휴일(${v.holidayName})`
@@ -125,7 +135,7 @@ export function buildFaultNotifyPlan(o: {
     : '평일 근무시간';
   const team = String(o.team || '').trim();
 
-  const base = { ruleMode, ruleLabel, holidayName: v.holidayName, date, weekday, time, team };
+  const base = { ruleMode, ruleLabel, holidayName: v.holidayName, date: dutyDate, dutyDate, calendarDate, weekday, time, team };
 
   // ── 1) 주말·공휴일·업무시간 외 → 그날 숙직·당직 근무자 ──
   const eligible = v.applies && o.addonOn && o.settings.fault_auto_assign !== false;
@@ -203,8 +213,6 @@ export async function resolveFaultNotifyPlan(
   at: Date | string | number = new Date(),
 ): Promise<FaultNotifyPlan> {
   const cid = String(companyId || '').trim();
-  const p = kstParts(at);
-  const date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
   const fallback = (addonOn = false, settings = FAULT_NOTIFY_DEFAULT_SETTINGS, roster: FaultRosterRow[] = [], users: FaultUserRow[] = []) =>
     buildFaultNotifyPlan({ addonOn, settings, at, roster, users, team: String(team || '') });
 
@@ -241,7 +249,8 @@ export async function resolveFaultNotifyPlan(
     }
   }
 
-  // 3) 그 날 근무표 (숙직·당직 칸)
+  // 3) 근무 기준일(교대 시각 work_start_time 기준 · 00:00~08:29 는 전날)의 근무표 (숙직·당직 칸)
+  const dutyDate = dutyDateAt(at, settings.work_start_time);
   let roster: FaultRosterRow[] = [];
   if (addonOn && settings.fault_auto_assign !== false) {
     try {
@@ -249,7 +258,7 @@ export async function resolveFaultNotifyPlan(
         .from('duty_roster_entries')
         .select('user_id, user_name, team, shift, slot')
         .eq('company_id', cid)
-        .eq('work_date', date)
+        .eq('work_date', dutyDate)
         .in('shift', ['night', 'duty']);
       roster = ((rows || []) as any[]).map((r) => ({
         user_id: r.user_id != null ? String(r.user_id) : null,
