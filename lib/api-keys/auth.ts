@@ -7,8 +7,11 @@
 //   4) 구독·체험 상태(lf_company_api_state) — active / readonly(읽기 허용·쓰기 403) / none(403)
 //      + Scope 검사 (403 scope_denied · field_key_admin_scope)
 //   5) 레이트리밋(분/일) → 429 + Retry-After
+//      · 100단계 P2-2: DB 원자적 카운터 lf_api_rate_hit() 를 요청 시작 때 미리 1 증가(선(先)카운트)해 판정한다.
+//        한 문장 UPSERT 라 동시 버스트에도 한도 초과 통과가 없다. RPC 오류 시에만 기존 api_audit_logs 카운트로 대체.
 //   6) 실행 후 queueAudit() 가 응답 반환 **뒤**(after) 감사 로그·last_used_at 기록(성공·실패·차단 모두)
-//  · 속도(95단계): 3)~5) 의 독립 조회 5개를 Promise.all 로 병렬 1왕복에 모은다(캐시 없음 — 폐기·권한 축소·만료 즉시 반영).
+//  · 속도(95단계): 3)~5) 의 독립 조회 4개(팀원·구독 RPC·수동 차단 설정·레이트리밋 카운터)를 Promise.all 로 병렬 1왕복에 모은다(캐시 없음 — 폐기·권한 축소·만료 즉시 반영).
+//  · P2-1(100단계): 소유자·팀원이 status='suspended' 면 403 account_suspended 로 차단한다.
 //  · 다중 관리자(D-1): 키의 company_id 로만 격리 — 타 회사 키·대상은 전부 404.
 //  · D-2: 구독/체험 만료·해지 시 키는 보존되고 읽기 도구는 허용, 쓰기 도구는 403 subscription_inactive_readonly.
 // ─────────────────────────────────────────────────────────────
@@ -93,6 +96,7 @@ type UserRow = {
   is_active: boolean | null;
   deleted_at: string | null;
   name: string | null;
+  status: string | null;
 };
 
 export async function authenticateExt(
@@ -173,10 +177,11 @@ export async function authenticateExt(
   const tool: ToolDef | undefined = META_TOOLS[toolName] || TOOL_SCOPES[toolName];
   if (!tool) return reject(404, 'not_found');
 
-  // 3) 소유자·팀원 유효성 + 4) 구독 상태 + 5) 레이트리밋
-  //  · 서로 독립인 조회 5개(팀원·구독 RPC·수동 차단 설정·분 카운트·일 카운트)를 Promise.all 로 **병렬 1왕복**에 모은다.
+  // 3) 소유자·팀원 유효성 + 4) 구독 상태 + 5) 레이트리밋(원자적 카운터)
+  //  · 서로 독립인 조회 4개(팀원·구독 RPC·수동 차단 설정·레이트리밋 카운터 RPC)를 Promise.all 로 **병렬 1왕복**에 모은다.
   //  · 판정 순서와 응답 코드는 기존 그대로: 소유자 → 구독/체험 → Scope → 레이트리밋.
   //  · 캐시 없음 — 매 요청 DB 를 새로 읽으므로 폐기·권한 축소·팀 변경·구독 만료가 즉시 반영된다.
+  //  · 레이트리밋 카운터는 이 요청을 이미 1 증가시킨 뒤의 값이다(선(先)카운트 — 동시 버스트 우회 차단).
   const holderId = keyRow.role === 'admin' ? keyRow.owner_user_id : keyRow.member_user_id;
   const rate = ROLE_RATE[keyRow.role];
   const perMin = keyRow.rate_per_min && keyRow.rate_per_min > 0 ? keyRow.rate_per_min : rate.perMin;
@@ -191,12 +196,13 @@ export async function authenticateExt(
   type SettingsRes = { data: { api_enabled?: boolean | null; disabled_reason?: string | null } | null };
   type MinRes = { data: { created_at: string; status_code: number }[] | null };
   type DayRes = { count: number | null };
+  type RateRes = { data: any; error: { message?: string } | null };
 
   const holderP: Promise<HolderRes> = holderId
     ? Promise.resolve(
         supabase
           .from('users')
-          .select('id, company_id, role, team, is_active, deleted_at, name')
+          .select('id, company_id, role, team, is_active, deleted_at, name, status')
           .eq('id', holderId)
           .maybeSingle() as unknown as PromiseLike<HolderRes>
       ).catch(() => ({ data: null }))
@@ -211,37 +217,20 @@ export async function authenticateExt(
       .eq('company_id', keyRow.company_id)
       .maybeSingle() as unknown as PromiseLike<SettingsRes>
   ).catch(() => ({ data: null }));
-  const minP: Promise<MinRes> = Promise.resolve(
-    supabase
-      .from('api_audit_logs')
-      .select('created_at, status_code')
-      .eq('key_id', keyRow.id)
-      .eq('source', 'api')
-      .gte('created_at', minuteAgoIso)
-      .order('created_at', { ascending: true })
-      .limit(perMin + 1) as unknown as PromiseLike<MinRes>
-  ).catch((e: any) => {
-    console.warn('[api-keys] 레이트리밋 계산 예외(통과):', e?.message || e);
-    return { data: null };
-  });
-  const dayP: Promise<DayRes> = Promise.resolve(
-    supabase
-      .from('api_audit_logs')
-      .select('id', { count: 'exact', head: true })
-      .eq('key_id', keyRow.id)
-      .eq('source', 'api')
-      .gte('created_at', dayStartIso) as unknown as PromiseLike<DayRes>
-  ).catch((e: any) => {
-    console.warn('[api-keys] 레이트리밋 계산 예외(통과):', e?.message || e);
-    return { count: null };
-  });
+  const rateP: Promise<RateRes> = Promise.resolve(
+    supabase.rpc('lf_api_rate_hit', { p_key_id: keyRow.id, p_per_min: perMin, p_per_day: perDay }) as unknown as PromiseLike<RateRes>
+  ).catch((e: any) => ({ data: null, error: { message: e?.message || String(e) } }));
 
-  const [holderRes, stateRes, settingsRes, minRes, dayRes] = await Promise.all([holderP, stateP, settingsP, minP, dayP]);
+  const [holderRes, stateRes, settingsRes, rateRes] = await Promise.all([holderP, stateP, settingsP, rateP]);
 
   // 3) 소유자·팀원 유효성
   const holder: UserRow | null = holderRes?.data || null;
   if (!holder || holder.company_id !== keyRow.company_id || holder.deleted_at || holder.is_active === false) {
     return reject(403, keyRow.role === 'admin' ? 'owner_inactive' : 'member_inactive');
+  }
+  // P2-1(100단계): 정지된 계정(status='suspended')은 키 소유자·팀원 어느 쪽이든 차단
+  if (String(holder.status ?? '').trim().toLowerCase() === 'suspended') {
+    return reject(403, 'account_suspended');
   }
   if (keyRow.role === 'admin' && holder.role !== 'admin') return reject(403, 'owner_inactive');
   if (keyRow.role === 'field') {
@@ -281,21 +270,54 @@ export async function authenticateExt(
   }
   if (tool.scope && scopes[tool.scope] !== true) return reject(403, 'scope_denied');
 
-  // 5) 레이트리밋 — 위 병렬 조회에서 이미 받아 둔 값을 그대로 판정한다
+  // 5) 레이트리밋 — 병렬 조회에서 이미 받아 둔 원자적 카운터(lf_api_rate_hit) 결과로 판정한다
+  //    · 카운터는 이 요청을 포함해 이미 1 증가돼 있다 → 카운트 > 한도 이면 429.
+  //    · RPC 오류(함수 없음 · 일시 장애 등)일 때만 기존 api_audit_logs 카운트 방식으로 안전하게 대체한다.
   try {
-    const minList = (minRes?.data || []) as { created_at: string; status_code: number }[];
-    const lastMinuteCount = minList.length;
-    const dayCount = dayRes?.count;
-    if (lastMinuteCount >= perMin) {
-      const oldest = new Date(minList[0].created_at).getTime();
-      const wait = Math.max(1, Math.ceil((oldest + 60000 - nowMs) / 1000));
-      return reject(429, 'rate_limited', { headers: { 'Retry-After': String(wait) } });
-    }
-    if ((dayCount || 0) >= perDay) {
-      const kstNow = nowMs + 9 * 3600 * 1000;
-      const nextMidnight = (Math.floor(kstNow / 86400000) + 1) * 86400000;
-      const wait = Math.max(1, Math.ceil((nextMidnight - kstNow) / 1000));
-      return reject(429, 'rate_limited', { headers: { 'Retry-After': String(wait) } });
+    const rr = rateRes?.data;
+    const r = Array.isArray(rr) ? rr[0] : rr;
+    if (!rateRes?.error && r && typeof r === 'object' && typeof r.allowed === 'boolean') {
+      if (r.allowed === false) {
+        const fallbackWait = r.reason === 'day' ? 3600 : 60;
+        const wait = Math.max(1, Math.round(Number(r.retry_after) || fallbackWait));
+        return reject(429, 'rate_limited', { headers: { 'Retry-After': String(wait) } });
+      }
+    } else {
+      // ── fallback: 기존 감사 로그 카운트(요청 1회 추가 조회) ──
+      console.warn('[api-keys] lf_api_rate_hit 사용 불가 — 감사 로그 카운트로 대체:', rateRes?.error?.message || 'no data');
+      const [minRes, dayRes] = await Promise.all([
+        Promise.resolve(
+          supabase
+            .from('api_audit_logs')
+            .select('created_at, status_code')
+            .eq('key_id', keyRow.id)
+            .eq('source', 'api')
+            .gte('created_at', minuteAgoIso)
+            .order('created_at', { ascending: true })
+            .limit(perMin + 1) as unknown as PromiseLike<MinRes>
+        ).catch(() => ({ data: null })),
+        Promise.resolve(
+          supabase
+            .from('api_audit_logs')
+            .select('id', { count: 'exact', head: true })
+            .eq('key_id', keyRow.id)
+            .eq('source', 'api')
+            .gte('created_at', dayStartIso) as unknown as PromiseLike<DayRes>
+        ).catch(() => ({ count: null })),
+      ]);
+      const minList = (minRes?.data || []) as { created_at: string; status_code: number }[];
+      if (minList.length >= perMin) {
+        const oldest = new Date(minList[0].created_at).getTime();
+        const wait = Math.max(1, Math.ceil((oldest + 60000 - nowMs) / 1000));
+        return reject(429, 'rate_limited', { headers: { 'Retry-After': String(wait) } });
+      }
+      const dayCount = dayRes?.count;
+      if ((dayCount || 0) >= perDay) {
+        const kstNow = nowMs + 9 * 3600 * 1000;
+        const nextMidnight = (Math.floor(kstNow / 86400000) + 1) * 86400000;
+        const wait = Math.max(1, Math.ceil((nextMidnight - kstNow) / 1000));
+        return reject(429, 'rate_limited', { headers: { 'Retry-After': String(wait) } });
+      }
     }
   } catch (e: any) {
     console.warn('[api-keys] 레이트리밋 계산 예외(통과):', e?.message || e);

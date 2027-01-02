@@ -149,6 +149,12 @@ export async function GET(req: NextRequest) {
       return redirectTo(req, to);
     }
 
+    // P2-1(100단계): 정지된 계정(status='suspended')은 간편 로그인으로도 들어올 수 없다
+    if (String((row as any).status ?? '').trim().toLowerCase() === 'suspended') {
+      try { await supabase.auth.signOut(); } catch { /* noop */ }
+      return loginError(req, 'suspended');
+    }
+
     // 기존 계정 — 로그인과 같은 규칙으로 착지 경로 결정
     const isPersonal = row.account_type === 'personal';
     const isSuperAdmin = row.super_admin === true;

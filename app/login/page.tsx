@@ -149,6 +149,13 @@ function LoginContent() {
         return;
       }
 
+      // P2-1(100단계): 정지된 계정(status='suspended')은 로그인 차단 — 세션을 바로 해제한다
+      if (String((userData as any).status ?? '').trim().toLowerCase() === 'suspended') {
+        setFormError('정지된 계정이에요. 회사 관리자에게 문의해 주세요.');
+        await supabase.auth.signOut();
+        return;
+      }
+
       // 개인 계정 판별 (account_type 컬럼이 아직 없으면 'company' 로 본다)
       const isPersonal = accountTypeOf(userData) === 'personal';
 

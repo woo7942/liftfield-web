@@ -92,7 +92,7 @@ export async function requireApiUser(req: NextRequest): Promise<ApiAuthResult> {
     });
     const { data: row, error } = await supabaseAdmin
       .from('users')
-      .select('company_id, role, super_admin')
+      .select('company_id, role, super_admin, status')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -104,6 +104,19 @@ export async function requireApiUser(req: NextRequest): Promise<ApiAuthResult> {
     const companyId = typeof row.company_id === 'string' ? row.company_id.trim() : '';
     if (!companyId) {
       return unauthorized('회사 소속이 확인되지 않는 계정입니다.');
+    }
+
+    // P2-1(100단계): 정지된 계정(status='suspended')은 로그인 상태여도 API 를 쓸 수 없다.
+    //  · 운영자 콘솔의 계정 정지(lf_admin_set_user_status)가 실제로 막히도록 여기서 403 으로 끊는다.
+    //  · 기존 계정(active · null · approved)은 영향 없다.
+    if (String((row as any).status ?? '').trim().toLowerCase() === 'suspended') {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: '정지된 계정이에요. 회사 관리자에게 문의해 주세요.', code: 'account_suspended' },
+          { status: 403 },
+        ),
+      };
     }
 
     // 3) 대리접속(P1-2): 내 활성 세션이 있으면 함께 싣는다.

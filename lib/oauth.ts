@@ -93,6 +93,8 @@ export function oauthErrorMessage(code: string | null | undefined): string {
       return '이미 같은 이메일로 가입된 계정이 있어요. 이메일로 로그인해 주세요.';
     case 'no_access':
       return '접근 권한이 없습니다. 관리자에게 문의해 주세요.';
+    case 'suspended':
+      return '정지된 계정이에요. 회사 관리자에게 문의해 주세요.';
     case 'no_email':
       return '간편 계정에서 이메일 주소를 받지 못했어요. 이메일로 회원가입해 주세요.';
     case 'exchange_failed':

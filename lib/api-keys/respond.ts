@@ -18,6 +18,7 @@ export const EXT_ERRORS = {
   key_expired: '만료된 API 키예요. 새 키를 발급해 주세요.',
   owner_inactive: '키 소유 관리자가 비활성 상태예요.',
   member_inactive: '이 키의 팀원이 비활성(퇴사 포함) 상태예요.',
+  account_suspended: '정지된 계정이에요. 회사 관리자에게 문의해 주세요.',
   member_team_changed: '키를 발급받은 팀과 현재 소속 팀이 달라요. 새 현장 키를 발급해 주세요.',
   subscription_inactive: '구독·체험이 활성 상태가 아니어서 API 를 사용할 수 없어요.',
   subscription_inactive_readonly: '구독·체험이 만료되어 지금은 읽기만 가능해요. 재구독하면 같은 키로 자동 재개돼요.',
