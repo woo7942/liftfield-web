@@ -15,6 +15,7 @@ import { displaySiteName, rawSiteName } from '@/lib/site-name';
 import { buildQuickSites, parseQuickFault } from '@/lib/quick-fault-parse';
 import { collectExamOccurrences } from '@/lib/examAlerts';
 import { sendPushToUsers } from '@/lib/sendPush';
+import { resolveFaultNotifyPlan } from '@/lib/faultNotify';
 import { createPreviewRow, PREVIEW_TTL_SECONDS } from './previewStore';
 
 export type PreviewPlan = {
@@ -486,32 +487,30 @@ export async function applyFaultCreate(ctx: ExtCtx, plan: FaultCreatePlan): Prom
   if (insErr) throw insErr;
   const faultId = ins?.id ?? null;
 
-  // 담당 팀원 웹 푸시 (기존 앱 접수와 같은 문구·태그)
+  // 알림 수신자 — 앱(/fault)과 같은 규칙(lib/faultNotify): 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자,
+  // 평일 업무시간 · 애드온 OFF · 그날 근무자 없음 → 현장 담당 팀 (기존 동작)
   let notified = 0;
-  if (team) {
-    try {
-      const { data: members } = await ctx.supabase
-        .from('users')
-        .select('id, team')
-        .eq('company_id', ctx.companyId)
-        .eq('team', team)
-        .eq('is_active', true)
-        .is('deleted_at', null);
-      let ids = (members || []).map((u: any) => String(u.id)).filter(Boolean);
-      // 현장 키로 접수한 본인이 구독 중이면 본인에게는 보내지 않는다(앱 접수와 달리 현장 AI 대행이므로)
-      if (isField(ctx)) ids = ids.filter((id) => id !== ctx.actorUserId);
-      if (ids.length > 0) {
-        const res = await sendPushToUsers(ids, {
-          title: `🚨 ${siteName} 고장 접수`,
-          body: `${hogiNo} - ${content}`,
-          url: '/fault',
-          tag: `fault-${siteName}-${hogiNo}-${Date.now()}`,
-        });
-        notified = Number(res?.sent ?? 0);
-      }
-    } catch (e: any) {
-      console.warn('[api-keys] 고장 접수 푸시 예외:', e?.message || e);
+  let notifyMode = 'none';
+  let notifiedTo: string[] = [];
+  try {
+    const plan = await resolveFaultNotifyPlan(ctx.supabase, ctx.companyId, team, new Date());
+    let targets = plan.targets;
+    notifyMode = plan.mode;
+    // 현장 키로 접수한 본인이 구독 중이면 팀 폴백일 때는 본인에게는 보내지 않는다(앱 접수와 달리 현장 AI 대행이므로).
+    // 숙직·당직 근무자에게 가는 경우는 그 사람이 곧 수신 대상이므로 빼지 않는다.
+    if (isField(ctx) && plan.mode === 'team') targets = targets.filter((t) => t.id !== ctx.actorUserId);
+    notifiedTo = targets.map((t) => t.name);
+    if (targets.length > 0) {
+      const res = await sendPushToUsers(targets.map((t) => t.id), {
+        title: `🚨 ${siteName} 고장 접수`,
+        body: `${hogiNo} - ${content}`,
+        url: '/fault',
+        tag: `fault-${siteName}-${hogiNo}-${Date.now()}`,
+      });
+      notified = Number(res?.sent ?? 0);
     }
+  } catch (e: any) {
+    console.warn('[api-keys] 고장 접수 푸시 예외:', e?.message || e);
   }
   return created(
     {
@@ -522,6 +521,8 @@ export async function applyFaultCreate(ctx: ExtCtx, plan: FaultCreatePlan): Prom
       status: '접수대기',
       team: team || null,
       notified,
+      notify_mode: notifyMode,
+      notified_to: notifiedTo,
     },
     { target_type: 'fault_report', target_id: faultId != null ? String(faultId) : null, snapshot_after: { status: '접수대기', hogi_no: hogiNo, site_id: siteId } }
   );

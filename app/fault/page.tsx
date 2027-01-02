@@ -233,6 +233,8 @@ export default function FaultPage() {
   const [manualHogi, setManualHogi] = useState(false);
   const [pickMembers, setPickMembers] = useState(false);
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  // ── 지금 고장을 접수하면 누구에게 알림이 가는지 — 서버(/api/fault/notify)가 근무표 기준으로 계산한 미리보기 ──
+  const [notifyPreview, setNotifyPreview] = useState<any | null>(null);
   const [form, setForm] = useState({
     siteId: '', siteName: '', hogiNo: '', elevatorNo: '', equipType: '',
     content: '', reporterPhone: '', extra: '',
@@ -430,7 +432,8 @@ export default function FaultPage() {
     }
   };
 
-  // ── 고장 접수 시 알림 발송 (체크 안 하면 현장 담당팀 전체, 체크하면 선택한 팀원만) ──
+  // ── 고장 접수 시 알림 발송 — 서버 알림 경로(/api/fault/notify)가 실패했을 때만 쓰는 폴백(기존 /api/push/send) ──
+  //    평소에는 submitReport 가 /api/fault/notify 로 보내고, 서버가 주말·공휴일·야간이면 그날 숙직·당직 근무자에게 보낸다.
   const sendFaultPush = async (recipients: any[], siteName: string, hogiNo: string, content: string) => {
     const userIds = recipients.map((u) => u.id).filter(Boolean);
     if (userIds.length === 0) return;
@@ -490,42 +493,58 @@ export default function FaultPage() {
         return;
       }
 
-      // ── 알림 수신 대상 결정 ──
-      let recipients = pickMembers
-        ? users.filter(u => selectedMemberIds.includes(u.id))
-        : users.filter(u => u.team === siteTeam);
-      let autoDutyLabel = '';
-      // 근무표·숙직표 애드온(기본 OFF) — 평일 근무시간 외·주말/공휴일이면 그날 당직·숙직자에게 자동 배정.
-      //  · 애드온 OFF 회사 · 규칙 OFF · 평일 근무시간 → RPC 가 0행을 돌려주므로 기존 팀 알림 그대로(변경 0)
-      //  · 수신자를 직접 고른 경우(pickMembers)는 그 선택을 존중한다
-      if (!pickMembers && userInfo?.company_id) {
-        try {
-          const { data: rx, error: rxErr } = await supabase.rpc('lf_resolve_fault_recipients', {
-            p_company_id: userInfo.company_id,
-            p_at: now,
-          });
-          if (!rxErr && Array.isArray(rx) && rx.length > 0) {
-            const ids = new Set(rx.map((x: any) => String(x.user_id || x.userId || '')));
-            const picked = users.filter((u: any) => ids.has(String(u.id)));
-            if (picked.length > 0) {
-              recipients = picked;
-              autoDutyLabel = rx.map((x: any) => `${x.shift === 'night' ? '숙직' : '당직'} ${x.user_name || ''}`.trim()).join(' · ');
-            }
-          }
-        } catch { /* 애드온 미적용·함수 없음 → 기존 팀 알림 유지 */ }
+      // ── 알림 수신 대상 — 서버(/api/fault/notify)가 정한다 ──
+      //  · 팀원 고르기(pickMembers) → 고른 팀원만
+      //  · 아니면: 주말·법정공휴일·업무시간 외 → 그날 숙직·당직 근무자(근무표·숙직표 애드온 ON 일 때)
+      //             평일 업무시간 · 애드온 OFF · 규칙 OFF · 그날 근무자 없음 → 현장 담당 팀(기존 규칙)
+      let notify: any = null;
+      try {
+        const res = await apiFetch('/api/fault/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            siteName: form.siteName,
+            hogiNo: form.hogiNo,
+            content: form.content,
+            team: siteTeam,
+            ...(pickMembers ? { userIds: selectedMemberIds } : {}),
+          }),
+        });
+        if (res.ok) notify = await res.json().catch(() => null);
+      } catch (err) {
+        console.error('고장 알림 요청 실패:', err);
       }
 
-      await sendFaultPush(recipients, form.siteName, form.hogiNo, form.content);
+      if (!notify || !notify.ok) {
+        // 서버 알림 경로 실패 → 기존 방식(브라우저에서 팀·선택 팀원에게 /api/push/send)으로 폴백해 알림이 빠지지 않게
+        const recipients = pickMembers
+          ? users.filter(u => selectedMemberIds.includes(u.id))
+          : users.filter(u => u.team === siteTeam);
+        await sendFaultPush(recipients, form.siteName, form.hogiNo, form.content);
+        await loadData(userInfo);
+        setReportModal(false);
+        resetForm();
+        toast.success(
+          pickMembers
+            ? `고장신고가 접수되었습니다! 선택하신 팀원 ${recipients.length}명에게 알림이 전송됩니다.`
+            : '고장신고가 접수되었습니다! 해당 팀 전체에게 알림이 전송됩니다.'
+        );
+        return;
+      }
 
+      if (!pickMembers) setNotifyPreview(notify);
+      const sentCount = Array.isArray(notify.targets) ? notify.targets.length : 0;
       await loadData(userInfo);
       setReportModal(false);
       resetForm();
       toast.success(
         pickMembers
-          ? `고장신고가 접수되었습니다! 선택하신 팀원 ${recipients.length}명에게 알림이 전송됩니다.`
-          : autoDutyLabel
-            ? `근무시간 외 고장접수 — 오늘 ${autoDutyLabel}에게 자동 배정 알림을 전송했습니다.`
-            : '고장신고가 접수되었습니다! 해당 팀 전체에게 알림이 전송됩니다.'
+          ? `고장신고가 접수되었습니다! 선택하신 팀원 ${sentCount}명에게 알림이 전송됩니다.`
+          : notify.mode === 'duty'
+            ? `근무시간 외 고장접수 — 오늘 ${notify.summary}에게 알림을 전송했습니다.`
+            : notify.mode === 'team'
+              ? `고장신고가 접수되었습니다! 현장 담당 팀(${notify.team || siteTeam}) ${sentCount}명에게 알림이 전송됩니다.`
+              : '고장신고가 접수되었습니다! (알림 대상이 없어 푸시는 보내지 않았습니다.)'
       );
     } catch (e: any) {
       toast.error('오류: ' + e.message);
@@ -965,6 +984,21 @@ const groupedElevators = useMemo(() => {
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 30), 56)}px`;
   }, [quickRaw, reportModal]);
 
+  // ── 오늘 고장 알림 대상 미리보기 — 서버(/api/fault/notify)가 지금 시각·근무표 기준으로 계산 ──
+  //    · 주말·공휴일·업무시간 외 + 근무표에 근무자 있음 → '숙직 우경주 · 황인호' 처럼 표시
+  //    · 평일 업무시간·근무자 없음·애드온 OFF → 담당 팀 기준 (접수 창의 기존 안내 문구 그대로)
+  //    · nowMs(1분마다 갱신)로 08:30·17:30 경계를 넘어가면 다시 계산한다
+  useEffect(() => {
+    if (!userInfo || accountTypeOf(userInfo) === 'personal') { setNotifyPreview(null); return; }
+    let alive = true;
+    const team = sites.find((s: any) => s.id === form.siteId)?.team || '';
+    apiFetch(`/api/fault/notify${team ? `?team=${encodeURIComponent(team)}` : ''}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => { if (alive && json && json.ok) setNotifyPreview(json); })
+      .catch(() => { /* 미리보기 실패 → 기존 안내 문구 유지 */ });
+    return () => { alive = false; };
+  }, [userInfo, form.siteId, sites, reportModal, nowMs]);
+
   const applyQuickEffToForm = (eff: QuickEffective) => {
     if (eff.kind === 'empty') return;
     const qSite = eff.kind === 'ok' || eff.kind === 'unit_missing' ? eff.site : null;
@@ -1222,6 +1256,26 @@ const groupedElevators = useMemo(() => {
           </>
         }
       />
+
+      {/* ── 오늘 고장 알림 대상 — 주말·공휴일·업무시간 외에는 담당 팀 대신 그날 숙직·당직 근무자에게 간다 ── */}
+      {!isPersonal && notifyPreview?.mode === 'duty' && (
+        <div style={{ maxWidth: 920, margin: '0 auto', padding: '0 16px 10px' }}>
+          <div
+            data-duty-notice="1"
+            role="status"
+            style={{
+              display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+              padding: '9px 12px', borderRadius: 12,
+              background: tint(LF.accent, 10), border: `1px solid ${tint(LF.accent, 32)}`,
+              color: LF.text, fontSize: 12.5, fontWeight: 700, lineHeight: 1.45,
+            }}
+          >
+            <span aria-hidden="true">🌙</span>
+            <span>{notifyPreview.ruleLabel} · 오늘 고장 알림 대상</span>
+            <b style={{ color: LF.text, fontWeight: 800 }}>{notifyPreview.summary}</b>
+          </div>
+        </div>
+      )}
 
       {/* ── 상단 탭 2개만: 전체 고장 / 미처리콜 (v2) ── */}
       <div className="lf-fu2-tabbar" role="tablist" aria-label="고장 보기">
@@ -1856,15 +1910,24 @@ const composedHogi = hogiDisplay.trim();
                 {(() => {
                   const siteTeam = sites.find(s => s.id === form.siteId)?.team || '';
                   const teamMembers = users.filter(u => siteTeam && u.team === siteTeam);
+                  const dutyNow = notifyPreview && notifyPreview.mode === 'duty' ? notifyPreview : null;
                   return pickMembers ? (
                     <div className="mt-2 rounded-lg bg-blue-50 text-blue-700 text-xs font-medium px-3 py-2">
                       📩 체크한 팀원 <b>{selectedMemberIds.length}명</b>에게만 고장 문자(알림)가 발송됩니다.
+                    </div>
+                  ) : dutyNow ? (
+                    <div className="mt-2 rounded-lg bg-indigo-50 text-indigo-800 text-xs font-medium px-3 py-2 leading-relaxed">
+                      🌙 <b>{dutyNow.ruleLabel}</b> — 팀원을 선택하지 않으면 오늘 <b>{dutyNow.summary}</b>에게 고장 문자(알림)가 발송됩니다.
+                      <div className="mt-1 text-indigo-700 font-normal">지금은 담당 팀({siteTeam || '없음'})이 아니라 그날 숙직·당직 근무자에게 발송돼요.</div>
                     </div>
                   ) : (
                     <div className="mt-2 rounded-lg bg-amber-50 text-amber-800 text-xs font-medium px-3 py-2 leading-relaxed">
                       📩 팀원을 선택하지 않으면 <b>현장 담당 팀{siteTeam ? `(${siteTeam})` : ''} 전원{teamMembers.length ? ` ${teamMembers.length}명` : ''}</b>에게 고장 문자(알림)가 발송됩니다.
                       {form.siteId && teamMembers.length > 0 && (
-                        <div className="mt-1 text-amber-700/80 font-normal">{teamMembers.map(u => u.name).join(', ')}</div>
+                        <div className="mt-1 text-amber-700 font-normal">{teamMembers.map(u => u.name).join(', ')}</div>
+                      )}
+                      {notifyPreview?.dutySkip === 'no_duty' && (
+                        <div className="mt-1 text-amber-700 font-normal">오늘 등록된 숙직·당직 근무자가 없어 담당 팀으로 발송돼요.</div>
                       )}
                       {form.siteId && !siteTeam && <div className="mt-1 text-red-600">⚠ 이 현장은 담당 팀이 없어요. 팀원을 직접 선택해 주세요.</div>}
                     </div>

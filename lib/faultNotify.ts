@@ -1,0 +1,286 @@
+// lib/faultNotify.ts
+// ─────────────────────────────────────────────────────────────
+// 고장 접수 알림 수신자 결정 — 서버 전용 (service_role 클라이언트로 읽는다 · 브라우저에서 직접 부르지 않는다)
+//
+// 규칙 (2027-01-02 확정 · 보스: "주말·휴무·야간에는 현장 팀이 아니라 그날 근무자에게"):
+//   · dutyRoster 애드온 ON + fault_auto_assign ON 이고, 접수 시각(KST)이
+//       주말(토·일) · 한국 법정공휴일 · 업무시간 외(야간)
+//     → 그 날 duty_roster_entries 의 숙직(night)·당직(duty) 근무자(가입자 user_id 가 있는 행만)에게 알림
+//   · 평일 업무시간(work_start_time 이상 ~ work_end_time 미만) 안 → 기존대로 현장 담당 팀
+//   · 애드온 OFF · 규칙 OFF · 그날 근무표에 (가입자) 근무자가 없음 → 기존 규칙(현장 담당 팀)으로 폴백
+//   · 팀원 고르기(pickMembers)로 사람을 직접 고른 경우 → 그 선택 (route 에서 처리)
+//
+// 판정 자체는 lib/dutyRoster.ts 의 faultRuleVerdict (DB 함수 lf_resolve_fault_recipients 와 같은 규칙) 를 그대로 쓴다.
+// ─────────────────────────────────────────────────────────────
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { kstParts } from './attendance';
+import {
+  faultRuleVerdict,
+  pad2,
+  DUTY_DEFAULT_START,
+  DUTY_DEFAULT_END,
+  DUTY_WEEKDAYS,
+  DUTY_TIME_RE,
+  cellLabelOf,
+  entrySlot,
+  type DutySlot,
+} from './dutyRoster';
+
+export type FaultNotifyMode = 'duty' | 'team' | 'picked' | 'none';
+export type FaultRuleMode = 'weekend' | 'holiday' | 'off_hours' | 'work_hours';
+/** 숙직·당직 자동 배정을 쓰지 못한 이유 — null 이면 숙직·당직 대상으로 발송 */
+export type FaultDutySkip = 'work_hours' | 'addon_off' | 'auto_off' | 'no_duty' | null;
+
+export interface FaultNotifyTarget {
+  id: string;
+  name: string;
+  team: string;
+  /** '숙직' · '숙직 1번' · '숙직 2번' · '당직' — 팀 폴백·직접 선택이면 '' */
+  label: string;
+}
+
+export interface FaultNotifyPlan {
+  mode: FaultNotifyMode;
+  ruleMode: FaultRuleMode;
+  /** 사람이 읽는 기준 — '주말(토)' · '공휴일(신정)' · '업무시간 외(17:29)' · '평일 근무시간' */
+  ruleLabel: string;
+  holidayName: string;
+  /** 숙직·당직 근무자에게 가는가 (mode === 'duty') */
+  dutyActive: boolean;
+  /** 숙직·당직 규칙을 쓸 수 없었던 이유 (dutyActive 면 null) */
+  dutySkip: FaultDutySkip;
+  /** KST 날짜 YYYY-MM-DD */
+  date: string;
+  /** '토' */
+  weekday: string;
+  /** KST HH:mm */
+  time: string;
+  team: string;
+  targets: FaultNotifyTarget[];
+  /** '숙직 우경주 · 황인호' / '파주 2팀 3명' */
+  summary: string;
+  /** '우경주 · 황인호' */
+  names: string;
+}
+
+export interface FaultRosterRow {
+  user_id: string | null;
+  user_name?: string | null;
+  team?: string | null;
+  shift: string;
+  slot?: number | null;
+}
+
+export interface FaultUserRow {
+  id: string;
+  name: string;
+  team: string;
+  /** super_admin(운영자) — 담당 팀 폴백에서는 제외(기존 /fault 목록과 동일), 숙직·당직은 근무표에 있으면 포함 */
+  isSuper?: boolean;
+}
+
+export interface FaultNotifySettings {
+  fault_auto_assign: boolean;
+  work_start_time: string;
+  work_end_time: string;
+  slots_per_shift: 1 | 2;
+}
+
+export const FAULT_NOTIFY_DEFAULT_SETTINGS: FaultNotifySettings = {
+  fault_auto_assign: true,
+  work_start_time: DUTY_DEFAULT_START,
+  work_end_time: DUTY_DEFAULT_END,
+  slots_per_shift: 1,
+};
+
+/** 숙직·당직 대상 요약 — 같은 구분이면 '숙직 우경주 · 황인호', 섞이면 '숙직 우경주 · 당직 황인호' */
+export function dutyTargetsSummary(targets: FaultNotifyTarget[]): string {
+  if (!targets.length) return '';
+  const bases = targets.map((t) => (t.label || '').replace(/\s*\d+번$/, '') || '근무');
+  if (bases.every((b) => b === bases[0])) return `${bases[0]} ${targets.map((t) => t.name).join(' · ')}`.trim();
+  return targets.map((t) => `${t.label} ${t.name}`.trim()).join(' · ');
+}
+
+/** 순수 판정 — DB 없이 입력값만으로 수신자 계획을 만든다 (단위 테스트 대상) */
+export function buildFaultNotifyPlan(o: {
+  addonOn: boolean;
+  settings: FaultNotifySettings;
+  at: Date | string | number;
+  /** 그 날짜(KST) 의 duty_roster_entries 행 (다른 날짜가 섞여 있어도 함수가 거르지 않고 shift 로만 거른다 — 날짜로 조회해 넘길 것) */
+  roster: FaultRosterRow[];
+  /** 회사 가입자 (활성 · 삭제 안 됨) */
+  users: FaultUserRow[];
+  team: string;
+}): FaultNotifyPlan {
+  const p = kstParts(o.at);
+  const date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+  const minutes = p.hh * 60 + p.mm;
+  const v = faultRuleVerdict(date, minutes, o.settings.work_start_time, o.settings.work_end_time);
+  const weekday = DUTY_WEEKDAYS[p.dow] || '';
+  const time = `${pad2(p.hh)}:${pad2(p.mm)}`;
+  const ruleMode: FaultRuleMode = v.mode;
+  const ruleLabel = v.mode === 'holiday' ? `공휴일(${v.holidayName})`
+    : v.mode === 'weekend' ? `주말(${weekday})`
+    : v.mode === 'off_hours' ? `업무시간 외(${time})`
+    : '평일 근무시간';
+  const team = String(o.team || '').trim();
+
+  const base = { ruleMode, ruleLabel, holidayName: v.holidayName, date, weekday, time, team };
+
+  // ── 1) 주말·공휴일·업무시간 외 → 그날 숙직·당직 근무자 ──
+  const eligible = v.applies && o.addonOn && o.settings.fault_auto_assign !== false;
+  if (eligible) {
+    const byId = new Map<string, FaultUserRow>();
+    for (const u of o.users || []) if (u && u.id) byId.set(String(u.id), u);
+    const rows = (o.roster || [])
+      .filter((r) => r && (r.shift === 'night' || r.shift === 'duty') && r.user_id && byId.has(String(r.user_id)))
+      .sort((a, b) => (a.shift === b.shift
+        ? entrySlot(a as any) - entrySlot(b as any)
+        : (a.shift === 'night' ? -1 : 1)));
+    const seen = new Set<string>();
+    const targets: FaultNotifyTarget[] = [];
+    for (const r of rows) {
+      const uid = String(r.user_id);
+      if (seen.has(uid)) continue; // 한 사람에게는 한 번만
+      seen.add(uid);
+      const u = byId.get(uid)!;
+      targets.push({
+        id: uid,
+        name: u.name || r.user_name || '',
+        team: u.team || r.team || '',
+        label: cellLabelOf({ shift: r.shift as DutySlot, slot: entrySlot(r as any) }, o.settings.slots_per_shift),
+      });
+    }
+    if (targets.length > 0) {
+      return {
+        ...base,
+        mode: 'duty',
+        dutyActive: true,
+        dutySkip: null,
+        targets,
+        summary: dutyTargetsSummary(targets),
+        names: targets.map((t) => t.name).join(' · '),
+      };
+    }
+  }
+
+  const dutySkip: FaultDutySkip = !v.applies ? 'work_hours'
+    : !o.addonOn ? 'addon_off'
+    : o.settings.fault_auto_assign === false ? 'auto_off'
+    : 'no_duty';
+
+  // ── 2) 폴백: 현장 담당 팀 (기존 규칙) ──
+  const teamTargets: FaultNotifyTarget[] = team
+    ? (o.users || [])
+      .filter((u) => u && u.id && !u.isSuper && String(u.team || '').trim() === team)
+      .map((u) => ({ id: String(u.id), name: u.name || '', team: String(u.team || ''), label: '' }))
+    : [];
+
+  if (teamTargets.length > 0) {
+    return {
+      ...base,
+      mode: 'team',
+      dutyActive: false,
+      dutySkip,
+      targets: teamTargets,
+      summary: `${team} ${teamTargets.length}명`,
+      names: teamTargets.map((t) => t.name).join(' · '),
+    };
+  }
+
+  return { ...base, mode: 'none', dutyActive: false, dutySkip, targets: [], summary: '', names: '' };
+}
+
+function isTimeStr(v: unknown): boolean {
+  return DUTY_TIME_RE.test(String(v || '').trim());
+}
+
+/** DB(service_role)에서 오늘 근무표·설정·스위치를 읽어 수신자 계획을 만든다 */
+export async function resolveFaultNotifyPlan(
+  admin: SupabaseClient,
+  companyId: string,
+  team: string | null | undefined,
+  at: Date | string | number = new Date(),
+): Promise<FaultNotifyPlan> {
+  const cid = String(companyId || '').trim();
+  const p = kstParts(at);
+  const date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+  const fallback = (addonOn = false, settings = FAULT_NOTIFY_DEFAULT_SETTINGS, roster: FaultRosterRow[] = [], users: FaultUserRow[] = []) =>
+    buildFaultNotifyPlan({ addonOn, settings, at, roster, users, team: String(team || '') });
+
+  if (!cid) return fallback();
+
+  // 1) 회사 애드온 스위치 (companies.feature_flags.addons.dutyRoster)
+  let addonOn = false;
+  try {
+    const { data: co } = await admin.from('companies').select('feature_flags').eq('id', cid).maybeSingle();
+    const flags: any = (co as any)?.feature_flags || {};
+    addonOn = !!(flags && flags.addons && flags.addons.dutyRoster === true);
+  } catch {
+    addonOn = false;
+  }
+
+  // 2) 근무표 설정 — 행이 없으면 기본값(자동 배정 ON · 08:30~17:30 · 1명)
+  let settings: FaultNotifySettings = { ...FAULT_NOTIFY_DEFAULT_SETTINGS };
+  if (addonOn) {
+    try {
+      const { data: st } = await admin
+        .from('duty_roster_settings')
+        .select('fault_auto_assign, work_start_time, work_end_time, slots_per_shift')
+        .eq('company_id', cid)
+        .maybeSingle();
+      const s: any = st || {};
+      settings = {
+        fault_auto_assign: s.fault_auto_assign !== false,
+        work_start_time: isTimeStr(s.work_start_time) ? String(s.work_start_time) : DUTY_DEFAULT_START,
+        work_end_time: isTimeStr(s.work_end_time) ? String(s.work_end_time) : DUTY_DEFAULT_END,
+        slots_per_shift: Number(s.slots_per_shift) === 2 ? 2 : 1,
+      };
+    } catch {
+      settings = { ...FAULT_NOTIFY_DEFAULT_SETTINGS };
+    }
+  }
+
+  // 3) 그 날 근무표 (숙직·당직 칸)
+  let roster: FaultRosterRow[] = [];
+  if (addonOn && settings.fault_auto_assign !== false) {
+    try {
+      const { data: rows } = await admin
+        .from('duty_roster_entries')
+        .select('user_id, user_name, team, shift, slot')
+        .eq('company_id', cid)
+        .eq('work_date', date)
+        .in('shift', ['night', 'duty']);
+      roster = ((rows || []) as any[]).map((r) => ({
+        user_id: r.user_id != null ? String(r.user_id) : null,
+        user_name: r.user_name ?? null,
+        team: r.team ?? null,
+        shift: String(r.shift || ''),
+        slot: r.slot != null ? Number(r.slot) : null,
+      }));
+    } catch {
+      roster = [];
+    }
+  }
+
+  // 4) 회사 가입자 (활성 · 삭제 안 됨)
+  let users: FaultUserRow[] = [];
+  try {
+    const { data } = await admin
+      .from('users')
+      .select('id, name, team, is_active, deleted_at, super_admin')
+      .eq('company_id', cid);
+    users = ((data || []) as any[])
+      .filter((u) => u && u.id && u.is_active !== false && !u.deleted_at)
+      .map((u) => ({
+        id: String(u.id),
+        name: String(u.name || ''),
+        team: String(u.team || ''),
+        isSuper: u.super_admin === true,
+      }));
+  } catch {
+    users = [];
+  }
+
+  return fallback(addonOn, settings, roster, users);
+}
