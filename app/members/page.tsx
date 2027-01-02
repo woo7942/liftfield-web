@@ -16,6 +16,7 @@ import HeaderButton from '@/components/ui/HeaderButton';
 import AdminIcon from '@/components/ui/AdminIcon';
 import { useBackClose } from '@/lib/useBackClose';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
+import { authJsonFetch } from '@/lib/auth-fetch';
 
 interface Member {
   id: string;
@@ -41,6 +42,7 @@ export default function MembersPage() {
   const [editTeam, setEditTeam] = useState('');
   const [editAnnualLeave, setEditAnnualLeave] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [saveError, setSaveError] = useState('');
 
   const canEdit = userInfo?.role === 'admin' || userInfo?.super_admin === true;
@@ -162,25 +164,45 @@ export default function MembersPage() {
     }
   }
 
-  // ─── 직원 삭제 ───
+  // ─── 직원 강제 탈퇴(계정 삭제) ───
+  //  · 서버 API(DELETE /api/members/[id])가 push_subscriptions → public.users → auth.users 순으로 삭제(강제 탈퇴).
+  //  · 고장접수·현장·견적서 등 업무 자료는 그대로 남는다. 실패·0건 삭제는 절대 성공으로 표시하지 않는다.
   async function handleDeleteMember(memberId: string) {
+    if (deleting) return;
     const target = members.find(m => m.id === memberId);
     if (!(await confirm({
-      title: '직원을 삭제할까요?',
-      body: '삭제한 직원은 되돌릴 수 없어요.',
+      title: '팀원을 강제 탈퇴할까요?',
+      body: '로그인 계정이 삭제되어 다시 로그인할 수 없어요.\n고장접수·현장·견적서 등 회사 업무 자료는 그대로 남아요.',
       details: target ? [{ label: '이름', value: target.name }, { label: '이메일', value: target.email }] : undefined,
-      confirmLabel: '삭제',
+      confirmLabel: '강제 탈퇴',
       danger: true,
     }))) return;
+    setDeleting(true);
     try {
-      const { error } = await supabase.from('users').delete().eq('id', memberId);
-      if (error) throw error;
+      const res = await authJsonFetch<{ ok?: boolean; error?: string; code?: string }>(
+        `/api/members/${encodeURIComponent(memberId)}`,
+        { method: 'DELETE' },
+      );
+      const body = res.data || {};
+      if (!res.ok || body.ok !== true) {
+        // 실패·0건 삭제 → 성공 토스트 금지, 서버가 준 실제 오류만 보여 준다.
+        toast.error(body.error || '강제 탈퇴에 실패했어요.');
+        if (res.status === 401) router.push('/login');
+        if (res.status === 404 || res.status === 409) {
+          // 이미 삭제된 팀원 등 → 목록을 최신 상태로 다시 불러온다.
+          if (userInfo?.company_id) await loadData(userInfo.company_id);
+          setShowMemberModal(false);
+        }
+        return;
+      }
       setMembers(prev => prev.filter(m => m.id !== memberId));
       setShowMemberModal(false);
-      toast.success(target ? `${target.name} 님을 삭제했어요.` : '직원을 삭제했어요.');
+      toast.success(target ? `${target.name} 님을 강제 탈퇴했어요.` : '팀원을 강제 탈퇴했어요.');
     } catch (e: any) {
       console.error(e);
-      toast.error(String(e?.message || e || '삭제에 실패했어요.'));
+      toast.error('강제 탈퇴에 실패했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -367,11 +389,13 @@ export default function MembersPage() {
               )}
             </div>
             <div className="lf-p12-mdl-f">
-              <button type="button" className="lf-p12-b is-dng" onClick={() => handleDeleteMember(selectedMember.id)}>
-                <AdminIcon name="trash" size={15} />
-                <span>삭제</span>
-              </button>
-              <button type="button" className="lf-p12-b is-pri" style={{ flex: 2 }} onClick={handleSaveMember} disabled={saving}>
+              {selectedMember.id !== userInfo?.uid && (
+                <button type="button" className="lf-p12-b is-dng" onClick={() => handleDeleteMember(selectedMember.id)} disabled={deleting}>
+                  <AdminIcon name="trash" size={15} />
+                  <span>{deleting ? '처리 중...' : '강제 탈퇴'}</span>
+                </button>
+              )}
+              <button type="button" className="lf-p12-b is-pri" style={{ flex: 2 }} onClick={handleSaveMember} disabled={saving || deleting}>
                 <AdminIcon name="check" size={16} />
                 <span>{saving ? '저장 중...' : '저장'}</span>
               </button>
