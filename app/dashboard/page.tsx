@@ -22,6 +22,7 @@ import { fetchUserProfile } from '@/lib/account';
 import { superAdminConsoleTarget } from '@/lib/superAdminLanding';
 import { loadPendingDefects, type PendingDefect } from '@/lib/pendingDefects';
 import { displaySiteName } from '@/lib/site-name';
+import { normalizeHiddenTeams } from '@/lib/hiddenTeams';
 
 // ── 타입 ─────────────────────────────────────
 interface Me { uid: string; name: string; companyId: string; companyName: string; }
@@ -32,8 +33,8 @@ interface Member { name: string; team: string; role: string; }
 interface Fault { id: string; siteName: string; siteId: string; team: string; symptom: string; done: boolean; createdAt: string; }
 
 const RED = '#dc2626';
-// 홈 화면에서 숨길 팀 (관리용 팀 등)
-const HIDDEN_TEAMS = ['운영팀'];
+// 홈 화면에서 숨길 팀은 회사 설정(companies.hidden_teams)만 따른다 — 하드코딩 없음(91단계)
+//  · 예전 HIDDEN_TEAMS = ['운영팀'] 은 동성엘리베이터만의 설정으로 옮김 → 타사 '운영팀' 은 그대로 보인다
 // 슬레이트 네이비 → 스틸 램프 (팀 구분색)
 const TEAM_COLORS = ['#2B4257', '#4E6E8A', '#7B96AE', '#3B5872', '#A9BDCE', '#D5DEE7'];
 
@@ -56,6 +57,7 @@ export default function OpsHomePage() {
 
   const [me, setMe] = useState<Me | null>(null);
   const [teams, setTeams] = useState<string[]>([]);
+  const [hiddenTeams, setHiddenTeams] = useState<string[]>([]); // companies.hidden_teams — 회사가 정한 숨김 팀만
   const [sites, setSites] = useState<Site[]>([]);
   const [elevs, setElevs] = useState<Elev[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -119,7 +121,7 @@ export default function OpsHomePage() {
         return { data: all };
       };
 
-      const [tRes, sRes, eRes, uRes, mRes] = await Promise.all([
+      const [tRes, sRes, eRes, uRes, mRes, cRes] = await Promise.all([
         supabase.from('teams').select('name').eq('company_id', cid).order('name'),
         fetchAll(() => supabase.from('sites').select('id, site_name, name, address, team, contract_type, contract_start, contract_end, maintenance_fee').eq('company_id', cid).order('id')),
         fetchAll(() => supabase.from('elevators').select('id, site_id').eq('company_id', cid).order('id')),
@@ -127,8 +129,10 @@ export default function OpsHomePage() {
           .select('elevator_id, year, month, completed, completed_by')
           .eq('company_id', cid).gte('year', fromY).eq('completed', true).order('elevator_id')),
         fetchAll(() => supabase.from('users').select('name, team, role').eq('company_id', cid).or('super_admin.is.null,super_admin.eq.false').order('id')),
+        supabase.from('companies').select('hidden_teams').eq('id', cid).maybeSingle(),
       ]);
 
+      setHiddenTeams(normalizeHiddenTeams((cRes as any)?.data?.hidden_teams));
       setTeams((tRes.data || []).map((t: any) => t.name).filter(Boolean));
       setSites((sRes.data || []).map((s: any) => ({
         id: s.id, name: displaySiteName(s), address: s.address || '',
@@ -181,8 +185,8 @@ export default function OpsHomePage() {
     const fromSites = Array.from(new Set(sites.map(s => s.team).filter(Boolean)));
     return (teams.length ? teams : fromSites)
       .filter(t => fromSites.includes(t) || teams.includes(t))
-      .filter(t => !HIDDEN_TEAMS.includes(t));
-  }, [teams, sites]);
+      .filter(t => !hiddenTeams.includes(t));
+  }, [teams, sites, hiddenTeams]);
   const teamColor = (t: string) => TEAM_COLORS[Math.max(0, teamList.indexOf(t)) % TEAM_COLORS.length];
 
   const inTeam = (t: string) => team === '전체' || t === team;

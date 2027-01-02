@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { accountTypeOf } from '@/lib/account';
 import { notifyStatusChange } from '@/lib/statusPush';
+import { normalizeHiddenTeams } from '@/lib/hiddenTeams';
 import { useToast, useConfirm } from '@/components/ui/UiFeedbackProvider';
 import {
   calcLeaveDays,
@@ -42,7 +43,8 @@ export type LeaveView = View;
 type Hist = 'all' | 'approved' | 'rejected';
 
 const RED = '#DC2626';
-const HIDDEN_TEAMS = ['운영팀'];
+// 팀 목록·연차 현황에서 숨길 팀은 회사 설정(companies.hidden_teams)만 따른다 — 하드코딩 없음(91단계)
+//  · 예전 HIDDEN_TEAMS = ['운영팀'] 은 동성엘리베이터만의 설정으로 옮김 → 타사 '운영팀' 도 그대로 보인다
 const TEAM_COLORS = ['#2B4257', '#5B86A8', '#8CA3B8', '#0ca678', '#ae3ec9', '#1098ad', '#e8590c', '#2b8a3e'];
 /** 팀 칩 색 — 셸(app/leave/page.tsx)의 헤더 팀 칩과 같은 색을 쓰기 위해 export */
 export function leaveTeamColor(t: string, teams: string[]): string {
@@ -91,6 +93,7 @@ export default function LeaveAdminView({ view, onView, team, onTeam, onInfo }: L
   const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<Member[]>([]);
   const [teams, setTeams] = useState<string[]>([]);
+  const [hiddenTeams, setHiddenTeams] = useState<string[]>([]); // companies.hidden_teams — 회사가 정한 숨김 팀만
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [hist, setHist] = useState<Hist>('all');
   const [hq, setHq] = useState('');            // 처리 내역 검색어 (이름·사유·종류·팀)
@@ -122,18 +125,21 @@ export default function LeaveAdminView({ view, onView, team, onTeam, onInfo }: L
     try {
       // [42703 방지] users 테이블에 annual_leave 컬럼이 실제로 없어 이름으로 select 하면 조회가 통째로 실패한다(0명 기준)
       // → select('*') 로 받고 화면에서 annual_leave ?? 15 로 기본값 처리 (/members 와 동일).
-      const [mRes, tRes, lRes] = await Promise.all([
+      const [mRes, tRes, lRes, cRes] = await Promise.all([
         supabase.from('users').select('*').eq('company_id', companyId).or('super_admin.is.null,super_admin.eq.false'),
         supabase.from('teams').select('name').eq('company_id', companyId).order('name'),
         supabase.from('leave_requests').select('*').eq('company_id', companyId).order('created_at', { ascending: false }),
+        supabase.from('companies').select('hidden_teams').eq('id', companyId).maybeSingle(),
       ]);
       if (mRes.error) console.error('[leave] 직원 목록 조회 실패', mRes.error);
       const list: Member[] = (mRes.data || []).map((d: any) => ({
         id: d.id, name: d.name || '', team: d.team || '', annual_leave: d.annual_leave ?? 15,
       }));
       setMembers(list);
+      const hidden = normalizeHiddenTeams((cRes as any)?.data?.hidden_teams);
+      setHiddenTeams(hidden);
       const tn = (tRes.data || []).map((t: any) => t.name).filter(Boolean);
-      setTeams((tn.length ? tn : Array.from(new Set(list.map(m => m.team).filter(Boolean)))).filter((t: string) => !HIDDEN_TEAMS.includes(t)));
+      setTeams((tn.length ? tn : Array.from(new Set(list.map(m => m.team).filter(Boolean)))).filter((t: string) => !hidden.includes(t)));
       setLeaves((lRes.data || []) as LeaveRequest[]);
     } catch (e) { console.error(e); } finally { setLoading(false); }
   };
@@ -219,13 +225,13 @@ export default function LeaveAdminView({ view, onView, team, onTeam, onInfo }: L
     setHmonth(k);
   };
 
-  const balances = useMemo(() => members.filter(m => inTeam(m.team) && !HIDDEN_TEAMS.includes(m.team)).map(m => {
+  const balances = useMemo(() => members.filter(m => inTeam(m.team) && !hiddenTeams.includes(m.team)).map(m => {
     const mine = leaves.filter(l => l.user_id === m.id && l.status === 'approved' && (l.start_date || '').startsWith(String(year)));
     const used = round1(mine.filter(l => isLeaveDeductType(l.type)).reduce((a, l) => a + calcOf(l).deductedDays, 0));
     const other = mine.filter(l => !isLeaveDeductType(l.type)).reduce((a, l) => a + calcOf(l).totalDays, 0);
     const pend = leaves.filter(l => l.user_id === m.id && l.status === 'pending').length;
     return { ...m, used, other, left: round1(m.annual_leave - used), pend };
-  }).sort((a, b) => a.left - b.left), [members, leaves, team, year, teams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }).sort((a, b) => a.left - b.left), [members, leaves, team, year, teams, hiddenTeams]); // eslint-disable-line react-hooks/exhaustive-deps
   const avgUse = balances.length ? Math.round(balances.reduce((a, b) => a + (b.annual_leave ? Math.min(1, b.used / b.annual_leave) : 0), 0) / balances.length * 100) : 0;
   const lowCnt = balances.filter(b => b.left <= 3).length;
 

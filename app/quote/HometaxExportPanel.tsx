@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useBackClose } from '@/lib/useBackClose';
 import { supabase } from '@/lib/supabase';
+import { saveCompanyRecord } from '@/lib/companySave';
 import {
   BuyerDraft,
   SupplierDraft,
@@ -116,6 +117,8 @@ export interface HometaxExportDialogProps {
   quoteIds: string[];
   quotes: any[];
   company: any | null;
+  /** 내 워크스페이스 company_id — companies 행이 아직 없을 때 upsert 로 만들 id (91단계) */
+  companyId?: string | null;
   onClose: () => void;
   onRefresh: () => void | Promise<void>;
   onCompanyLocalPatch: (patch: Record<string, any>) => void;
@@ -153,6 +156,7 @@ export function HometaxExportDialog({
   quoteIds,
   quotes,
   company,
+  companyId,
   onClose,
   onRefresh,
   onCompanyLocalPatch,
@@ -323,25 +327,26 @@ export function HometaxExportDialog({
         jongmok: supplier.jongmok.trim(),
         email: supplier.email.trim(),
       };
-      const cMerged = { ...cBase, ...cPayloadAll };
+      // 행이 있으면 갱신, 없으면 새로 만든다(upsert) — 신규 회사·개인 워크스페이스 첫 입력도 공급자 정보가 DB에 저장된다(91단계)
+      const cid = String(cBase?.id || companyId || '').trim();
+      const cMerged = cid ? { ...cBase, id: cid, ...cPayloadAll } : { ...cBase, ...cPayloadAll };
       setCompanyDraft(cMerged);
-      if (cBase?.id) {
-        const { error } = await supabase.from('companies').update(cPayloadAll).eq('id', cBase.id);
-        if (error) {
-          dbFailed = true;
-          if (isMissingColumnError(error)) {
-            const legacy = {
-              company_name: cPayloadAll.company_name,
-              ceo_name: cPayloadAll.ceo_name,
-              biz_no: cPayloadAll.biz_no,
-              address: cPayloadAll.address,
-            };
-            const r2 = await supabase.from('companies').update(legacy).eq('id', cBase.id);
-            if (r2.error) dbFailed = true;
-          }
-        }
+      if (cid) {
+        const saved = await saveCompanyRecord(supabase, {
+          companyId,
+          existingId: cBase?.id,
+          payload: cPayloadAll,
+          legacyPayload: {
+            company_name: cPayloadAll.company_name,
+            ceo_name: cPayloadAll.ceo_name,
+            biz_no: cPayloadAll.biz_no,
+            address: cPayloadAll.address,
+          },
+          isMissingColumnError,
+        });
+        if (!saved.ok || saved.missingNewColumns) dbFailed = true;
       } else {
-        // 아직 회사 행이 없으면(개인 워크스페이스 첫 입력 등) 이번 세션 값으로만 사용
+        // 회사 id 자체를 모르면 이번 세션 값으로만 사용
         dbFailed = true;
       }
 

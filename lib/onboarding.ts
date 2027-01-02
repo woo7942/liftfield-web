@@ -130,5 +130,26 @@ export async function completeOnboarding(uid: string, email: string, meta: Onboa
   });
   if (insertError) throw insertError;
 
+  // 신규 회사 행 자동 생성(91단계 · P1-2) — 가입 직후부터 견적서 회사정보·홈택스 공급자 정보·운영 콘솔 스위치가 저장된다.
+  //  · companies RLS(companies_auth): id = my_company_id() 또는 owner_uid = auth.uid() — users 행을 막 넣은 뒤라 내 회사 id 로 통과
+  //  · 같은 id·이름(lower(name) unique) 행이 이미 있으면 무시(23505) — 회사 행 때문에 가입 자체가 실패하지 않도록 best-effort
+  //    (실패해도 이후 견적서 저장·홈택스 저장이 upsert 로 회사 행을 만들 수 있다)
+  try {
+    const { error: companyError } = await supabase.from('companies').insert({
+      id: newCompanyId,
+      name: companyName,
+      company_name: companyName,
+      owner_uid: uid,
+      owner_name: meta.name || '',
+      created_at: now,
+      updated_at: now,
+    });
+    if (companyError && companyError.code !== '23505') {
+      console.warn('[onboarding] companies 행 자동 생성 실패(가입은 계속):', companyError.message || companyError);
+    }
+  } catch (e) {
+    console.warn('[onboarding] companies 행 자동 생성 예외(가입은 계속):', e);
+  }
+
   return { ok: true, companyId: newCompanyId, team: '', accountType: 'company' as const };
 }

@@ -1561,6 +1561,7 @@ ${docHTML}
           quoteIds={hxDialogIds}
           quotes={quotes}
           company={company}
+          companyId={userInfo.company_id}
           onClose={() => setHxDialogIds(null)}
           onRefresh={loadQuotes}
           onCompanyLocalPatch={(patch) => {
