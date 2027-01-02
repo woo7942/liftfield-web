@@ -807,9 +807,10 @@ export default function DocsPage() {
           </p>
 
           {/* [lf-docs-bin-menu] 저장함은 '고르는 카드' — 지금 보는 곳 / 눌러서 전환을 글자로 표시 */}
+          {/* [99단계] 각종서류 5카드 → 3카드 — 견적서 바로가기 카드 제거(메뉴에 있음) · 승강기 점검 일정은 카드 아래 작은 보조 링크로 이동 */}
           <div className="binsw-h">
-            <b>각종서류 저장함 2개 · 소견서 · 점검 일정 · 견적서</b>
-            <span>앞의 두 카드는 서류 저장함 · 나머지는 각 화면으로 이동합니다</span>
+            <b>각종서류 저장함 2개 · 소견서</b>
+            <span>앞의 두 카드는 서류 저장함 · 소견서는 부품 교체 기준 자료입니다</span>
           </div>
 
           <div className="binsw" role="tablist" aria-label="저장함 선택">
@@ -860,43 +861,25 @@ export default function DocsPage() {
                 <span className="b2-m">엘리베이터 49 · 에스컬레이터 19</span>
               </span>
             </button>
-            {/* [lf-docs-schedule] 승강기 점검 일정 — 회사 로고가 들어간 A4 안내문. 누르면 일정 화면으로 간다 */}
-            <button role="tab" aria-selected={false} onClick={() => { window.location.href = '/docs/schedule'; }}
-              className="bin2 d">
-              <span className="b2-top">
-                <span className="b2-ic" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3.6" y="5" width="16.8" height="15" rx="2.2" /><path d="M3.6 9.6h16.8M8 3.4v3.2M16 3.4v3.2" /><path d="M12 12.6v2.6l1.8 1.1" />
-                  </svg>
-                </span>
-                <b className="b2-tt">승강기 점검 일정</b>
-                <span className="b2-n">A4</span>
+          </div>
+
+          {/* [99단계] 승강기 점검 일정 — 3카드에서 빠졌지만 /docs/schedule 도구는 그대로.
+              카드 대신 아래 한 줄 보조 링크로 남겨 기존 사용자가 잃어버리지 않게 한다. */}
+          <div className="docs-aux" data-testid="docs-aux">
+            <a className="docs-aux-link" href="/docs/schedule" data-testid="docs-schedule-link">
+              <span className="docs-aux-ic" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3.6" y="5" width="16.8" height="15" rx="2.2" /><path d="M3.6 9.6h16.8M8 3.4v3.2M16 3.4v3.2" /><path d="M12 12.6v2.6l1.8 1.1" />
+                </svg>
               </span>
-              <span className="b2-d">점검 날짜 · 시작/종료 시간 · 회사 로고 안내문</span>
-              <span className="b2-ft">
-                <span className="b2-s">눌러서 열기</span>
-                <span className="b2-m">자동 저장 · PDF</span>
+              <span className="docs-aux-tx">
+                <b>승강기 점검 일정 안내문</b>
+                <span>점검 날짜 · 회사 로고 A4 안내문 (자동 저장 · PDF)</span>
               </span>
-            </button>
-            {/* [Phase 2] 견적서 — 현장 견적 화면으로 가는 빠른 링크 카드 (조회·저장 없음) */}
-            <button role="tab" aria-selected={false} onClick={() => { window.location.href = '/quote'; }}
-              className="bin2 e">
-              <span className="b2-top">
-                <span className="b2-ic" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M6.4 3.4h7.6l4.6 4.6v12.6H6.4z" /><path d="M13.8 3.6v4.6h4.6" />
-                    <path d="M9.2 12.4h4.2M9.2 15.6h4.2" /><path d="M15.6 17.6h.01" />
-                  </svg>
-                </span>
-                <b className="b2-tt">견적서</b>
-                <span className="b2-n">A4</span>
-              </span>
-              <span className="b2-d">현장 견적 작성·승인·PDF</span>
-              <span className="b2-ft">
-                <span className="b2-s">눌러서 열기</span>
-                <span className="b2-m">승인 · 인쇄</span>
-              </span>
-            </button>
+              <svg className="docs-aux-go" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 5l7 7-7 7" />
+              </svg>
+            </a>
           </div>
 
           {isOpinion ? (

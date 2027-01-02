@@ -29,6 +29,7 @@ import {
 } from '@/lib/tbm';
 import { TbmIcon, TbmStatusBadge } from '@/components/tbm/parts';
 import SignaturePad, { type SignaturePadHandle } from '@/components/tbm/SignaturePad';
+import { compressImageForUpload } from '@/lib/docs-image';
 
 interface Me { uid: string; name: string; team: string; role: string; companyId: string }
 interface Member { id: string; name: string; team: string; role: string }
@@ -400,11 +401,14 @@ export default function TbmPage() {
     const uploaded: string[] = [];
     try {
       // 1) 현장 사진 업로드 (비공개 버킷 tbm-assets)
+      //    99단계 — 공용 사진 압축(lib/docs-image.ts compressImageForUpload: 긴 변 1280px · WebP 우선/JPEG 0.78 · EXIF 회전 ·
+      //    ≤250KB 통과 · 실패 시 원본 fallback)을 거쳐 올린다. 서명 PNG(캔버스)는 그대로 둔다.
       const photoPaths: string[] = [];
       for (const p of photos) {
-        const path = tbmAssetPath(me.companyId, me.uid, photoExt(p.file), 'photo-');
+        const up = await compressImageForUpload(p.file);
+        const path = tbmAssetPath(me.companyId, me.uid, up.ext || photoExt(p.file), 'photo-');
         const { error: upErr } = await supabase.storage.from(TBM_BUCKET)
-          .upload(path, p.file, { upsert: false, contentType: p.file.type || undefined });
+          .upload(path, up.blob, { upsert: false, contentType: up.mime || p.file.type || undefined });
         if (upErr) throw new Error('현장 사진을 올리지 못했어요: ' + (upErr.message || '저장소 오류'));
         uploaded.push(path);
         photoPaths.push(path);

@@ -26,9 +26,10 @@ import { normalizeFeatureFlags } from '@/lib/featureFlags';
 import {
   EXPENSE_CATEGORIES, EXPENSE_MEMO_MAX, EXPENSE_PAY_METHODS, EXPENSE_RECEIPT_BUCKET,
   amountOf, catOf, claimDateRange, dateFull, dateKo, dateShort, digitsOf, expenseDbError, kstDateStr, kstDateTime, num,
-  receiptStoragePath, validateClaimInput, validateReceiptFile, won, ymAdd, ymLabel, ymOf,
+  receiptStoragePath, receiptExt, validateClaimInput, validateReceiptFile, won, ymAdd, ymLabel, ymOf,
   type ExpenseCategory, type ExpenseClaim, type ExpensePayMethod,
 } from '@/lib/expense';
+import { compressImageForUpload } from '@/lib/docs-image';
 import ExpModal from '@/components/expense/ExpModal';
 import { CatChip, ExpIcon, KvGrid, PayPill, StatusBadge } from '@/components/expense/parts';
 import {
@@ -383,9 +384,14 @@ export default function ExpensePage() {
     try {
       let receiptPath = editing?.receipt_path || '';
       if (file) {
-        const path = receiptStoragePath(me.companyId, me.uid, file);
+        /* 99단계 — 업로드 전 공용 사진 압축(lib/docs-image.ts: 긴 변 1280px · WebP 우선/JPEG 0.78 · EXIF 회전 · ≤250KB 통과 ·
+           실패 시 원본 fallback). OCR(runReceiptOcr)과 미리보기는 기존처럼 고른 원본 파일로 돌아 글자가 더 선명하다. */
+        const up = await compressImageForUpload(file);
+        const upExt = up.ext || receiptExt(file);
+        const upMime = up.mime || file.type || undefined;
+        const path = receiptStoragePath(me.companyId, me.uid, { name: `receipt.${upExt}`, type: upMime });
         const { error: upErr } = await supabase.storage.from(EXPENSE_RECEIPT_BUCKET)
-          .upload(path, file, { upsert: false, contentType: file.type || undefined });
+          .upload(path, up.blob, { upsert: false, contentType: upMime });
         if (upErr) throw new Error('영수증 사진을 올리지 못했어요: ' + (upErr.message || '저장소 오류'));
         receiptPath = path;
       }

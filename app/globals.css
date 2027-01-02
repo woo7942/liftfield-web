@@ -4945,6 +4945,12 @@ button.d2-kpi:active { background: #FAFBFC; }
 body:has(.lf-tsm-ov) .aw,
 body:has(.lf-fault-modal-ov) .aw,
 body:has(.lf-mo) .aw { display: none !important; }
+/* 99단계: 모바일 전체메뉴 시트(#lf-ad-sheet · z 46)가 열려 있는 동안엔 시트 위로 떠 있던
+   미처리 업무 칩(.aw · z 60) · 알림음 토글(.lf-alert-sound · z 79) · 검사 벨(.lf-bell · z 43)을 숨긴다.
+   시트 타일을 가리던 겹침(390 실측 1,026px²)을 없앤다 — 시트를 닫으면 원래 자리로 그대로 돌아온다. */
+body:has(#lf-ad-sheet) .aw,
+body:has(#lf-ad-sheet) .lf-alert-sound,
+body:has(#lf-ad-sheet) .lf-bell { visibility: hidden !important; pointer-events: none !important; }
 /* 모바일(≤767 = 하단 알약 바가 뜨는 폭): 바 12+62 · 힌트 21+27(칩 19+간격 4+핸들 4) → 힌트 꼭대기 122px + 10 여유 = 132px.
    힌트('위로 올리면 전체메뉴')·알약 바와 위젯(칩·펼친 카드·오류 카드)의 교차 0. */
 @media (max-width: 767px) {
@@ -5682,6 +5688,11 @@ body:has(.lf-mo) .aw { display: none !important; }
   -webkit-tap-highlight-color: transparent;
 }
 .lf-bell.is-admin { right: 14px; bottom: calc(var(--lf-aw-top, 84px) + 60px); }
+/* 99단계: 팀원 모바일 벨 — 하단 페이드·알약바 영역(알약바 바로 위 오른쪽 끝 · bottom 74)에 도킹.
+   「전체 보기」 링크가 있는 콘텐츠 영역 위로 떠 있지 않고(기본 화면 겹침 0px²), 스크롤 끝에서는 아래 여백으로 벨 위까지 올라온다(가림 0px²). */
+@media (max-width: 767px) {
+  .lf-bell:not(.is-admin) { right: 12px; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); width: 44px; height: 44px; }
+}
 .lf-bell.is-open { background: #FAF8FF; border-color: #7C3AED; }
 .lf-bell:hover { background: #FAF8FF; }
 .lf-bell:focus-visible { outline: 2px solid #7C3AED; outline-offset: 2px; }

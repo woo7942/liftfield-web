@@ -257,7 +257,7 @@ export default function AdminAlerts() {
         title={soundOn ? '알림음 끄기' : '알림음 켜기'}
         aria-label={soundOn ? '알림음 끄기' : '알림음 켜기'}
       >
-        {soundOn ? '🔔' : '🔕'}
+        {soundOn ? '🔊' : '🔇'}
       </button>
       <style>{`@keyframes lfToastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}`}</style>
     </>

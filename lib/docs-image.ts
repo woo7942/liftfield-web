@@ -220,6 +220,64 @@ export async function compressImageFile(file: Blob, opts: CompressOptions = {}):
   return compressBlob(file, originalDataUrl, originalMime, originalBytes, opts);
 }
 
+/** MIME → Storage 확장자 (허용 목록 밖이면 빈 문자열) */
+export function uploadExtForMime(mime: string): string {
+  const m = String(mime || '').toLowerCase();
+  if (m === 'image/webp') return 'webp';
+  if (m === 'image/jpeg' || m === 'image/jpg') return 'jpg';
+  if (m === 'image/png') return 'png';
+  if (m === 'image/heic') return 'heic';
+  if (m === 'image/heif') return 'heif';
+  return '';
+}
+
+export type UploadImage = {
+  /** Storage 에 그대로 올릴 Blob — 작은 사진·변환 실패 시 원본 파일 그대로 */
+  blob: Blob;
+  mime: string;
+  /** Storage 경로에 붙일 확장자(모르면 빈 문자열 → 호출부의 기존 helper 로 폴백) */
+  ext: string;
+  bytes: number;
+  width: number;
+  height: number;
+  resized: boolean;
+  passed: boolean;
+  fallback: boolean;
+};
+
+/**
+ * Storage 업로드용 사진 압축 — compressImageFile(긴 변 1280px · WebP 우선/JPEG 0.78 · EXIF 회전 · ≤250KB 통과 ·
+ * 실패 시 원본 fallback)을 그대로 재사용해 업로드할 Blob 을 돌려준다.
+ * · 작은 사진(≤1280px·≤250KB)이나 변환 실패 시에는 원본 Blob 을 그대로 돌려준다(바이트 동일 · 재인코딩 0).
+ * · 어떤 경우에도 throw 하지 않는다 — 원본 fallback: true. 호출부는 이걸 그대로 upload() 에 넘기면 된다.
+ */
+export async function compressImageForUpload(file: Blob, opts: CompressOptions = {}): Promise<UploadImage> {
+  const origMime = String((file as any)?.type || '').toLowerCase();
+  const origBytes = Number((file as any)?.size) || 0;
+  const keepOriginal = (flag: boolean): UploadImage => {
+    /* 브라우저가 타입을 안 준 파일(확장자만 있는 HEIC 등)은 mime·ext 를 비워 호출부의 기존 helper 가 확장자를 고르게 한다 */
+    const mime = origMime && origMime.startsWith('image/') ? origMime : '';
+    return {
+      blob: file, mime, ext: uploadExtForMime(mime), bytes: origBytes,
+      width: 0, height: 0, resized: false, passed: !flag, fallback: flag,
+    };
+  };
+  if (!file) return { blob: file, mime: '', ext: '', bytes: 0, width: 0, height: 0, resized: false, passed: false, fallback: true };
+  try {
+    const r = await compressImageFile(file, opts);
+    /* 작은 사진 통과 · 변환 실패 fallback → 원본 파일 그대로(바이트 동일) */
+    if (!r || !r.dataUrl || r.passed || r.fallback || !r.resized) return keepOriginal(!!r?.fallback);
+    const blob = dataUrlToBlob(r.dataUrl);
+    if (!blob || !blob.size) return keepOriginal(true);
+    const mime = (blob.type || r.mime || '').toLowerCase();
+    const ext = uploadExtForMime(mime);
+    if (!ext) return keepOriginal(true);
+    return { blob, mime, ext, bytes: blob.size, width: r.width, height: r.height, resized: true, passed: false, fallback: false };
+  } catch {
+    return keepOriginal(true);
+  }
+}
+
 /** data URL 길이(용량)가 기준을 넘는 사진인지 — 로컬 저장본 정리용 빠른 판정 */
 export function isLargeImageDataUrl(src: unknown, bytes = DOCS_IMG_PASS_BYTES): boolean {
   return typeof src === 'string' && /^data:image\//i.test(src) && dataUrlByteLength(src) > bytes;

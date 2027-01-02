@@ -592,16 +592,38 @@ table.doc-info th, table.doc-info td {
 /* ============================================================================
    [lf-docs-schedule] 승강기 점검 일정 카드 — 저장함 카드 줄의 네 번째
    ============================================================================ */
-/* [Phase 2] 저장함 카드 5개(견적서 빠른 링크 포함)가 줄맞춰 들어가도록 auto-fit */
-.docsRoot .binsw {grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));}
+/* [99단계] 각종서류 5카드 → 3카드 — 사진철 · 고장처리 보고서 · 소견서만 한 줄에 나란히 */
+.docsRoot .binsw {grid-template-columns: repeat(3, minmax(0, 1fr));}
 .docsRoot .bin2.d .b2-ic {background: #eaf5f0; color: var(--lf-ok);}
 .docsRoot .bin2.e .b2-ic {background: var(--lf-accent-soft); color: var(--lf-accent);}
 @media (max-width: 1080px) {
-  .docsRoot .binsw {grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));}
+  .docsRoot .binsw {grid-template-columns: repeat(3, minmax(0, 1fr));}
 }
 @media (max-width: 860px) {
   .docsRoot .binsw {grid-template-columns: 1fr;}
 }
+/* [99단계] 승강기 점검 일정 — 3카드 아래 한 줄 보조 링크(/docs/schedule) */
+.docsRoot .docs-aux {margin: -10px 0 18px;}
+.docsRoot .docs-aux-link {
+  display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 12px;
+  border: 1px dashed var(--line); border-radius: 11px; background: transparent; color: var(--ink2);
+  text-decoration: none; transition: border-color .15s, background .15s;
+}
+.docsRoot .docs-aux-link:hover {border-color: #cfd4dc; background: #fff;}
+.docsRoot .docs-aux-ic {flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: #eaf5f0; color: var(--lf-ok);}
+.docsRoot .docs-aux-tx {display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1;}
+.docsRoot .docs-aux-tx b {font-size: 12.5px; font-weight: 800; color: var(--ink); letter-spacing: -.2px;}
+.docsRoot .docs-aux-tx span {font-size: 11px; color: var(--ink3); line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;}
+.docsRoot .docs-aux-go {flex: none; color: #a2a9b4;}
+@media (max-width: 430px) {
+  .docsRoot .docs-aux-tx span {white-space: normal;}
+}
+:root[data-theme="dark"] .docsRoot .docs-aux-link {border-color: #475569; color: #CBD5E1;}
+:root[data-theme="dark"] .docsRoot .docs-aux-link:hover {background: #1E293B; border-color: #64748B;}
+:root[data-theme="dark"] .docsRoot .docs-aux-tx b {color: #F1F5F9;}
+:root[data-theme="dark"] .docsRoot .docs-aux-tx span {color: #94A3B8;}
+:root[data-theme="dark"] .docsRoot .docs-aux-ic {background: #13412C; color: #34D399;}
+:root[data-theme="dark"] .docsRoot .docs-aux-go {color: #94A3B8;}
 
 /* ============================================================================
    [12단계 · 2026-12-29] 다크모드 — 각종서류(/docs · /docs/schedule · /docs/opinion)

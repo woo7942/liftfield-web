@@ -17,7 +17,7 @@
  *   9) 출퇴근 지각       attendance_records 오늘(KST) + isLateClockIn(clock_in_at) → /attendance/admin?date={오늘}
  *   · OFF 인 애드온은 조회 자체를 건너뛴다. 근무표(숙직표)는 기본 메뉴라 기본 메뉴 스위치 members 가 OFF 일 때만 숨긴다.
  *
- * · 닫기(×) 없음 — 접기/펼치기만. 접힘 상태는 localStorage 에 기억.
+ * · 닫기(×) 없음 — 접기/펼치기만. 접힘 상태는 localStorage 에 기억. 기본값은 접힘(배지 요약 · 99단계).
  * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 조회한 항목이 **모두 성공**했을 때만.
  * · 하나라도 조회 에러가 나면 절대 「모두 처리됨」으로 덮지 않고 「일부 조회 실패」+「재시도」를 표시.
  * · 60초 폴링 + 포커스/탭 복귀 갱신 + Supabase realtime 변경 시 재조회.
@@ -466,7 +466,10 @@ export default function AdminPendingWidget() {
     } catch { return null; }
   });
   const rootRef = useRef<HTMLDivElement>(null);
-  const collapsed = collapsedPref === null ? narrow : collapsedPref;
+  /* 99단계: 사용자가 직접 펼침/접힘을 저장(localStorage)한 적이 없으면 PC·모바일 모두 접힌 배지 요약으로 시작.
+     · 예전에는 collapsedPref===null 이면 narrow(모바일)만 접힘 → PC(1920)에서 316×555 카드가 기본 펼침으로 우측 콘텐츠를 덮었음.
+     · 사용자가 펼침(localStorage '0')을 저장한 경우엔 그 설정을 그대로 존중한다. */
+  const collapsed = collapsedPref === null ? true : collapsedPref;
 
   // 모바일 판정: 사이드바 폭(body paddingLeft)을 뺀 본문 폭 < 900
   useEffect(() => {
