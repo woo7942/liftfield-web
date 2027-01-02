@@ -23,7 +23,6 @@ import PageTitleLogo from '@/components/PageTitleLogo';
 import { accountTypeOf } from '@/lib/account';
 import LeaveAdminView, { leaveTeamColor, type LeaveView } from '@/components/leave/LeaveAdminView';
 import DutyAdminView from '@/components/duty/DutyAdminView';
-import { MgCalendar, MgMoon } from '@/components/duty/mergeIcons';
 
 type MainTab = 'leave' | 'duty';
 type DutyInfo = { filled: number; ym: string; todayNames: string; todayLabel: string };
@@ -170,15 +169,15 @@ function LeaveInner() {
               type="button" role="tab" className="mg-tab" data-tab="leave" data-testid="mg-tab-leave"
               aria-selected={tab === 'leave'} onClick={() => switchTab('leave')}
             >
-              <MgCalendar size={16} />연차·휴가
-              {pending > 0 && <span className="mg-cnt">승인 대기 {pending}</span>}
+              연차·휴가
+              {pending > 0 && <span className="mg-cnt" data-testid="mg-cnt-leave">승인 대기 {pending}</span>}
             </button>
             <button
               type="button" role="tab" className="mg-tab" data-tab="duty" data-testid="mg-tab-duty"
               aria-selected={tab === 'duty'} onClick={() => switchTab('duty')}
             >
-              <MgMoon size={16} />근무표·숙직표
-              {dutyBadge && <span className="mg-cnt">{dutyBadge}</span>}
+              근무표·숙직표
+              {dutyBadge && <span className="mg-cnt" data-testid="mg-cnt-duty">{dutyBadge}</span>}
             </button>
           </div>
           <span className="mg-dhint" data-testid="mg-dhint">{tab === 'duty' ? dutyHint : <>휴가 신청·연차 현황은 <b>연차·휴가</b> 탭 그대로</>}</span>

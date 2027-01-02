@@ -5,8 +5,8 @@
  *
  * - 보스 승인 시안: work/ui-audit/duty-menu-mockup/ (추천안 — 메뉴 수 변화 0)
  * - 기존 `휴가신청` 자리 그대로 → 메뉴 이름 `근무·휴가`
- * - 화면 안 탭 2개: `내 휴가` | `숙직표`
- *     · 내 휴가 = 기존 /my-leave 화면 그대로 (components/leave/MyLeaveView)
+ * - 화면 안 탭 2개: `내 연차·휴가` | `숙직표` (98단계 — 아이콘 없는 50:50 텍스트 탭 · 연차 라벨 추가)
+ *     · 내 연차·휴가 = 기존 /my-leave 화면 그대로 (components/leave/MyLeaveView)
  *     · 숙직표  = 기존 /duty(근무표) 화면 그대로 (components/duty/DutyMemberView)
  *       └ 안에 기존 내 근무 / 전체 근무표 / 교대 요청 sub-tab 유지
  * - 숙직표 데이터가 없는 회사: 숙직표 탭에 빈 화면 안내만 (휴가·연차는 그대로)
@@ -20,7 +20,6 @@ import TabBar from '@/components/TabBar';
 import PageTitleLogo from '@/components/PageTitleLogo';
 import MyLeaveView from '@/components/leave/MyLeaveView';
 import DutyMemberView from '@/components/duty/DutyMemberView';
-import { MgCalendar, MgMoon } from '@/components/duty/mergeIcons';
 
 type MainTab = 'leave' | 'duty';
 
@@ -118,15 +117,15 @@ function MyLeaveInner() {
             aria-selected={tab === 'leave'}
             onClick={() => switchTab('leave')}
           >
-            <MgCalendar size={16} />내 휴가
+            내 연차·휴가
           </button>
           <button
             type="button" role="tab" className="mg-tab" data-tab="duty" data-testid="mg-tab-duty"
             aria-selected={tab === 'duty'}
             onClick={() => switchTab('duty')}
           >
-            <MgMoon size={16} />숙직표
-            {dutyHasData && todayLabel && <span className="mg-cnt">오늘 {todayLabel}</span>}
+            숙직표
+            {dutyHasData && todayLabel && <span className="mg-cnt" data-testid="mg-cnt-duty">오늘 {todayLabel}</span>}
           </button>
         </div>
 

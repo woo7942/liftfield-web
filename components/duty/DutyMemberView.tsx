@@ -331,7 +331,7 @@ export default function DutyMemberView({ embedded = false, onHasData }: { embedd
           <div className="mg-empty" data-testid="duty-empty">
             <span className="ic" aria-hidden="true"><MgCalClock size={26} /></span>
             <h3>아직 등록된 근무표가 없어요</h3>
-            <p>관리자가 근무표를 등록하면 오늘·내일 숙직자가 여기에 표시돼요. 휴가는 <b>내 휴가</b> 탭에서 그대로 신청할 수 있어요.</p>
+            <p>관리자가 근무표를 등록하면 오늘·내일 숙직자가 여기에 표시돼요. 휴가는 <b>내 연차·휴가</b> 탭에서 그대로 신청할 수 있어요.</p>
             <span className="mg-ehint">숙직표를 따로 쓰지 않는 회사도 이 메뉴를 그대로 씁니다</span>
           </div>
         </main>
