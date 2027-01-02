@@ -68,8 +68,8 @@ const MAKER_MERGE: Record<string, string> = { '동양': '티케이' };
 const PICK_MAKERS = MAKERS.filter((m) => !MAKER_MERGE[m]);
 const mergeMaker = (m?: string | null) => { const n = normalizeMaker(m); return MAKER_MERGE[n] || n; };
 
-// 에러집 보유 제조사 순서 (티케이 · 현대 · 오티스 · 삼일엘텍)
-const MAKER_PREF: Record<string, number> = { '티케이': 0, '현대': 1, '오티스': 2, '삼일엘텍': 3 };
+// 에러집 보유 제조사 순서 (티케이 · 현대 · 오티스 · 삼일엘텍 · 대성)
+const MAKER_PREF: Record<string, number> = { '티케이': 0, '현대': 1, '오티스': 2, '삼일엘텍': 3, '대성': 4 };
 
 const modelKey = (m?: string | null) => (m || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const sameModel = (a?: string | null, b?: string | null) => { const x = modelKey(a), y = modelKey(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
@@ -121,6 +121,16 @@ const faultNoQuery = (t: string) => {
   if (!/^\d{1,4}$/.test(t)) return '';
   const n = parseInt(t, 10);
   return n >= 1 && n <= 999 ? String(n) : '';
+};
+// 16진수 코드 표기(대성 KJD 등 note 머리 '16진수 0x0C · ...') — 답안 카드 배지·16진수 검색 판별
+const hexOf = (r: { note?: string | null }) => {
+  const m = /^\s*16진수\s*0[xX]([0-9A-Fa-f]{2})(?=\s|·|$)/.exec(String(r?.note || ''));
+  return m ? '0x' + m[1].toUpperCase() : '';
+};
+// 16진수 검색어(0x00~0x7F, 2자리) → 10진수 코드 후보(0x0C → '12')
+const hexToDec = (t: string) => {
+  const m = /^0X([0-9A-F]{2})$/.exec(String(t || '').toUpperCase());
+  return m ? String(parseInt(m[1], 16)) : '';
 };
 const listTitle = (r: { title?: string | null; cause?: string | null; code?: string | null; code_norm?: string | null; note?: string | null }) => {
   const base = splitTitle(r.title)[0] || firstPara(r.cause) || r.code || r.code_norm || '제목 없음';
@@ -227,21 +237,25 @@ const sortRows = (rows: ListRow[], cat: Catalog | null) => {
 async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): Promise<SearchResult> {
   const toks = tokenInfos(qStr);
   if (!toks.length) return { kind: 'empty', filtered: false };
-  type TokRes = { ti: TokInfo; rows: ListRow[]; direct: ListRow[]; fault: ListRow[]; exact: boolean };
+  type TokRes = { ti: TokInfo; lookup: string; rows: ListRow[]; direct: ListRow[]; fault: ListRow[]; exact: boolean };
   const res: TokRes[] = [];
   for (const ti of toks) {
     let rows: ListRow[] = [];
     let direct: ListRow[] = [];
     let fault: ListRow[] = [];
     let exact = false;
+    // 16진수 검색어(0x0C)는 10진수 코드(12)로 바꿔 조회하되, note 에 그 16진수를 가진 행만 남긴다
+    const hexDec = ti.kind === 'code' ? hexToDec(ti.text) : '';
+    const lookup = hexDec || ti.text;
     try {
       if (ti.kind === 'code') {
-        const vs = variants(ti.text);
+        const vs = variants(lookup);
         const r1 = await supabase.from('error_code_book').select(LIST_COLS).in('code_norm', vs).limit(CODE_LIMIT);
         if (r1.error) console.warn('[에러집] 코드 검색 실패:', r1.error.message);
-        direct = ((r1.data || []) as unknown as ListRow[]).filter((r) => !isJunk(r) && r && r.id);
+        direct = ((r1.data || []) as unknown as ListRow[]).filter((r) => !isJunk(r) && r && r.id
+          && (!hexDec || hexOf(r).toUpperCase() === ti.text));
         // 현대 WBVF 맨 앞 '고장 코드 N'으로도 검색 — note 머리 '고장 코드 N · ...' 조회 후 번호가 정확히 N 인 행만
-        const fn = faultNoQuery(ti.text);
+        const fn = hexDec ? '' : faultNoQuery(ti.text);
         if (fn) {
           const r3 = await supabase.from('error_code_book').select(LIST_COLS)
             .ilike('note', `고장 코드 ${fn}%`).limit(PREFIX_LIMIT);
@@ -273,7 +287,7 @@ async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): 
         }
       }
     } catch (e) { console.warn('[에러집] 검색 예외:', e); }
-    res.push({ ti, rows, direct, fault, exact });
+    res.push({ ti, lookup, rows, direct, fault, exact });
   }
 
   const allExact = res.every((r) => r.ti.kind === 'code' && r.exact);
@@ -285,7 +299,7 @@ async function searchBook(qStr: string, mkFilter: string, cat: Catalog | null): 
     const cands: TokCand[] = res.map((r) => {
       const codes: string[] = [];
       if (r.direct.length) {
-        const hit = r.direct.find((x) => normCode(x.code_norm) === r.ti.text) || r.direct[0];
+        const hit = r.direct.find((x) => normCode(x.code_norm) === normCode(r.lookup)) || r.direct[0];
         const c = (hit.code || hit.code_norm || r.ti.text).trim();
         if (c) codes.push(c);
       }
@@ -1034,6 +1048,7 @@ function ErrorSearchInner() {
         <div className="esb-badges">
           <span className="esb-selbadge"><span className="esb-dotm" aria-hidden />{it.mk} · {badgeModel}</span>
           {row && faultNoOf(row) ? <span className="esb-fault">고장 코드 {faultNoOf(row)}</span> : null}
+          {row && hexOf(row) ? <span className="esb-fault">16진수 {hexOf(row)}</span> : null}
           {row?.severity === '운행정지' ? <span className="esb-sev stop">운행정지</span>
             : row?.severity === '경고' ? <span className="esb-sev warn">경고</span> : null}
           {a ? (pool > 0 ? <span className="esb-pool">현장 {pool}건</span> : <span className="esb-pool none">현장 기록 없음</span>) : null}
