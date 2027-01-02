@@ -5,7 +5,9 @@
 // '회사별 전용 메뉴 · 기능 스위치' 패널 — companies.feature_flags(JSONB)
 //   기준 시안: work/ui-audit/operator-console-mockup/mock.js › menuPanel()
 //
-//  · 회사 칩으로 회사를 고르고, 기본 메뉴 10종 ON/OFF + 전용 메뉴 애드온 4종(출퇴근 · 경비·영수증 · TBM 일지 · 근무표·숙직표) 스위치
+//  · 회사 칩으로 회사를 고르고, 기본 메뉴 10종 ON/OFF + 전용 메뉴 애드온 3종(출퇴근 · 경비·영수증 · TBM 일지) 스위치
+//  · 2027-01-02 「근무·휴가」 통합 메뉴: 근무표·숙직표 관리 스위치를 없앰 → [기본 메뉴로 이동] 안내 카드로 대체
+//    (companies.feature_flags.addons.dutyRoster 값은 읽지 않고 보존 — 기본 메뉴 스위치 members OFF 로 메뉴 통째로 끔)
 //  · (없애기) 예전 '전용 커스텀 메뉴 애드온' 박스(마스터 스위치·메뉴 이름 입력칸)는 앱에 실제 메뉴 렌더러가 없어 화면에서 뺐다
 //    — DB JSON 의 기존 customAddonEnabled · customMenus 값은 그대로 보존해 다른 곳에서 읽어도 손상되지 않는다
 //  · [저장] → 사유 입력 다이얼로그(2자 이상) → lf_admin_update_company_feature_flags RPC
@@ -93,7 +95,7 @@ export default function CompanyFeatureFlagsPanel({
     const reason = await reasonDlg.ask({
       title: `"${company.name}" 메뉴 설정을 저장할까요?`,
       targetLabel: company.name,
-      description: '기본 메뉴 ON/OFF와 전용 메뉴 애드온(출퇴근 · 경비·영수증 · TBM 일지 · 근무표·숙직표) 스위치를 저장해요. 이 회사 사용자 화면에만 적용되고, 변경은 사유와 함께 감사 로그에 기록돼요.',
+      description: '기본 메뉴 ON/OFF와 전용 메뉴 애드온(출퇴근 · 경비·영수증 · TBM 일지) 스위치를 저장해요. 이 회사 사용자 화면에만 적용되고, 변경은 사유와 함께 감사 로그에 기록돼요.',
       confirmLabel: '저장',
       requireReason: true,
     });
@@ -142,7 +144,7 @@ export default function CompanyFeatureFlagsPanel({
                 data-testid={`flag-company-${c.id}`}
                 onClick={() => onSelect(c.id)}
               >
-                {c.name} <span className="n">애드온 {enabledAddonCount(f)}/4</span>
+                {c.name} <span className="n">애드온 {enabledAddonCount(f)}/3</span>
               </button>
             );
           })}
@@ -292,49 +294,24 @@ export default function CompanyFeatureFlagsPanel({
           </div>
         </div>
 
-        {/* 전용 메뉴 애드온 · 근무표 · 숙직표 (기본 OFF · companies.feature_flags.addons.dutyRoster) */}
-        <div className={`ops-attaddon${draft.addons.dutyRoster ? ' is-on' : ''}`} data-testid="addon-duty-card" style={{ marginTop: 10 }}>
+        {/* 2027-01-02 「근무·휴가」 통합 메뉴 — 근무표·숙직표는 스위치 없이 모든 회사 기본 제공 (기존 addons.dutyRoster 값은 읽지 않고 보존) */}
+        <div className="ops-attaddon is-retired" data-testid="addon-duty-retired" style={{ marginTop: 10 }}>
           <div className="ops-attaddon-head">
             <div style={{ minWidth: 0 }}>
-              <div className="ops-attaddon-kicker">전용 메뉴 애드온 · 기본 OFF</div>
+              <div className="ops-attaddon-kicker is-retired">기본 메뉴로 이동 · 스위치 없음</div>
               <h4 className="ops-attaddon-title">
                 <span className="ops-swic"><AdminIcon name="calendar" size={17} /></span>
-                근무표·숙직표 관리
+                근무표·숙직표
               </h4>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draft.addons.dutyRoster}
-              aria-label={`${company.name} 근무표·숙직표 관리 애드온 ${draft.addons.dutyRoster ? '끄기' : '켜기'}`}
-              className="ops-sw ops-sw-lg"
-              data-testid="flag-addon-duty"
-              onClick={() => setDraft((d) => ({ ...d, addons: { ...d.addons, dutyRoster: !d.addons.dutyRoster } }))}
-            >
-              <span />
-            </button>
           </div>
+          <div className="ops-attaddon-retire-note">✓ 기본 제공 — 모든 회사 기본 메뉴 「근무·휴가」 안에 포함</div>
           <p className="ops-attaddon-desc">
-            팀원은 오늘·내일 당직·숙직자에게 바로 전화하거나 고장을 접수하고, 내 근무 날짜를 눌러 맞교대·대타를 요청합니다. 관리자는 월간 근무표를 자동 순번으로 채우고 연차 충돌을 확인하며, 근무시간 외·주말/공휴일 고장을 당직·숙직자에게 자동 배정합니다.
+            애드온 스위치를 없앴습니다. 팀원은 <b>근무·휴가 &gt; 숙직표</b>, 관리자는 <b>근무·휴가 &gt; 근무표·숙직표</b> 탭에서 그대로 씁니다.
+            근무표가 없는 회사는 숙직표 탭에 빈 화면 안내만 보이고, 휴가·연차는 지금처럼 동작해요.
           </p>
-          <ul className="ops-attaddon-feats">
-            <li><AdminIcon name="check" size={13} /><span>팀원: 오늘·내일 당직·숙직자 카드(전화·고장접수) · 내 근무 · 전체 근무표 · 교대 요청</span></li>
-            <li><AdminIcon name="check" size={13} /><span>맞교대·대타 요청 → 상대 수락 → (즉시 자동 반영 또는 관리자 승인) → 양쪽 근무표·오늘 카드 즉시 갱신</span></li>
-            <li><AdminIcon name="check" size={13} /><span>관리자: 월간 달력 ↔ 매트릭스 · 자동 순번 채우기(연차 회피) · 표 인쇄·PDF · 밴드 공지 문구 복사</span></li>
-            <li><AdminIcon name="check" size={13} /><span>고장 자동 배정: 평일 근무시간 외·주말/공휴일 → 그날 당직·숙직자 (스위치 1개 · 기본 ON)</span></li>
-          </ul>
-          <div className="ops-attaddon-state">
-            <span className={`ops-attaddon-pill${draft.addons.dutyRoster ? ' is-on' : ''}`} data-testid="flag-addon-duty-state">
-              {draft.addons.dutyRoster ? 'ON' : 'OFF'}
-            </span>
-            <span className="ops-attaddon-state-txt">
-              {draft.addons.dutyRoster
-                ? `${company.name}에 적용 예정 — [저장]을 누르면 이 회사 관리자 사이드바·팀원 전체메뉴에 근무표·숙직표 메뉴가 붙어요`
-                : `${company.name}에는 꺼져 있음 (기본값 OFF) — 켠 회사만 사이드바·전체메뉴에 근무표·숙직표 메뉴가 붙어요`}
-            </span>
-          </div>
           <div className="ops-attaddon-meta">
-            저장 위치 <code>companies.feature_flags.addons.dutyRoster</code> · 기본값 OFF · 출퇴근·경비·TBM 스위치와 서로 덮어쓰지 않고 함께 보존됩니다
+            기존 저장값 <code>companies.feature_flags.addons.dutyRoster</code> 는 읽지 않음(값은 보존 — 롤백 대비) · 메뉴를 통째로 끄려면 기본 메뉴 스위치 <code>members</code>(팀원·연차) OFF
           </div>
         </div>
 

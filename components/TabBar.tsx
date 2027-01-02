@@ -54,14 +54,14 @@ const TABS: Tab[] = [
   { key: "manual",     path: "/manual",     icon: Icon.zap,       label: "매뉴얼" },
   { key: "quote",      path: "/quote",      icon: Icon.fileText,  label: "견적서" },
   { key: "docs", path: "/docs", icon: DocsIcon, label: "각종서류" },
-  { key: "myleave",    path: "/my-leave",   icon: AIcon.calendar, label: "휴가신청" },
+  { key: "myleave",    path: "/my-leave",   icon: AIcon.calendar, label: "근무·휴가" },
 ];
 
 // 관리자 전용 메뉴 (하단바에는 안 나옴)
 // ※ path 는 프로젝트의 app 폴더 기준 — 다르면 여기만 고치면 됩니다.
 const ADMIN_ONLY: Tab[] = [
   { key: "members", path: "/members", icon: AIcon.users,    label: "팀원 관리" },
-  { key: "leave",   path: "/leave",   icon: AIcon.calendar, label: "연차/휴가" },
+  { key: "leave",   path: "/leave",   icon: AIcon.calendar, label: "근무·휴가" },
   { key: "team",    path: "/team",    icon: AIcon.userPlus, label: "팀원 초대" },
   { key: "settings", path: "/settings", icon: Icon.settings, label: "설정" },
 ];
@@ -102,14 +102,12 @@ const TBM_ADDON_TABS: { member: Tab; admin: Tab } = {
 };
 
 // ─────────────────────────────────────────────
-// 전용 메뉴 애드온 · 근무표 · 숙직표 (companies.feature_flags.addons.dutyRoster === true 일 때만 노출)
-//   · 기본값 없음 / false(OFF) → 기존 회사는 메뉴 변화 0
-//   · 팀원: /duty (오늘·내일 당직·숙직자 · 내 근무 · 교대 요청) · 관리자: /duty/admin (근무표 관리)
+// 2027-01-02 「근무·휴가」 통합 메뉴 — 근무표·숙직표는 애드온 스위치(addons.dutyRoster)에서 빠져
+//   기본 메뉴로 들어갔다. 팀원은 휴가신청 자리(/my-leave) → `근무·휴가`(탭: 내 휴가 | 숙직표),
+//   관리자는 연차/휴가 자리(/leave) → `근무·휴가`(탭: 연차·휴가 | 근무표·숙직표).
+//   메뉴 수 변화 0 · 안쪽 내용은 기존 /my-leave · /leave · /duty · /duty/admin 화면 그대로.
+//   (companies.feature_flags.addons.dutyRoster 값은 읽지 않고 보존 — 롤백 대비)
 // ─────────────────────────────────────────────
-const DUTY_ADDON_TABS: { member: Tab; admin: Tab } = {
-  member: { key: "duty", path: "/duty", icon: AIcon.calendar, label: "근무표" },
-  admin: { key: "duty", path: "/duty/admin", icon: AIcon.calendar, label: "근무표·숙직표" },
-};
 
 // ─────────────────────────────────────────────
 // 개인 계정 메뉴 (1인 작업공간 — 휴가·팀원·관리자 대시보드 없음)
@@ -343,14 +341,14 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
   const [isSuper, setIsSuper] = useState(false);
   const pending = useAdminPending();
 
-  // 승인 대기 배지 — 견적 · 자재 · 연차/휴가 (고장·검사는 제외)
-  //  · 73단계: 애드온 4종(경비·근무표·TBM·출퇴근) — 스위치 OFF 회사는 pending 배열이 항상 비어 0 이다
+  // 승인 대기 배지 — 견적 · 자재 · 근무·휴가(연차/휴가 + 근무표 교대 승인 대기) (고장·검사는 제외)
+  //  · 73단계: 애드온 3종(경비·TBM·출퇴근) — 스위치 OFF 회사는 pending 배열이 항상 비어 0 이다
+  //  · 2027-01-02: 근무표·숙직표는 「근무·휴가」 기본 메뉴로 들어와 leave 배지에 함께 셀는다
   const badgeOf: Record<string, number> = {
     quote: pending.quote.length,
     material: pending.material.length,
-    leave: pending.leave.length,
+    leave: pending.leave.length + pending.duty.length,
     expense: pending.expense.length,
-    duty: pending.duty.length,
     tbm: pending.tbm.length,
     attendance: pending.attendance.length,
   };
@@ -393,8 +391,8 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
     filterTabsByFlags([...TABS, ...ADMIN_ONLY], flags).map((t) => [t.key, { ...t, path: ADMIN_PATH_OVERRIDE[t.key] || t.path }])
   );
   // 전용 메뉴 애드온(관리자 사이드바) — 스위치가 ON 인 것만, TBM 일지 → 경비·영수증 → 출퇴근 순. OFF 면 빈 배열(기존과 동일)
+  //  (2027-01-02: 근무표·숙직표는 기본 메뉴 「근무·휴가」로 이동 — 사이드바 팀 관리 그룹의 leave 항목)
   const addonSideItems: Tab[] = [
-    ...(flags?.addons?.dutyRoster === true ? [DUTY_ADDON_TABS.admin] : []),
     ...(flags?.addons?.tbm === true ? [TBM_ADDON_TABS.admin] : []),
     ...(flags?.addons?.expense === true ? [EXPENSE_ADDON_TABS.admin] : []),
     ...(flags?.addons?.attendance === true ? [ATTENDANCE_ADDON_TABS.admin] : []),
@@ -451,7 +449,7 @@ function AdminSidebar({ active, flags }: { active: string; flags: NormalizedFeat
             })}
           </div>
         ))}
-        {/* 전용 메뉴 애드온 — 회사 스위치(addons.dutyRoster · addons.tbm · addons.expense · addons.attendance)가 ON 일 때만 (각각 독립) */}
+        {/* 전용 메뉴 애드온 — 회사 스위치(addons.tbm · addons.expense · addons.attendance)가 ON 일 때만 (각각 독립) */}
         {addonSideItems.length > 0 && (
           <div className="lf-as-grp is-addon">
             {!mini && <div className="lf-as-gtitle is-addon">애드온</div>}
@@ -528,7 +526,7 @@ const AD_SWIPE_CLOSE = 48; // 시트 핸들에서 아래로 스와이프 → 시
 // 같은 맥락끼리 3그룹 (전체메뉴 시트)
 //   현장 업무: 홈 · 팀별현장 · 고장접수 · 점검 · 검사
 //   자재·기술: 자재 · 에러검색 · 매뉴얼
-//   서류·휴가: 견적서 · 각종서류 · (휴가신청 | 연차/휴가 | 설정)
+//   서류·휴가: 견적서 · 각종서류 · (근무·휴가 | 설정)  — 2027-01-02 휴가신청/연차·휴가 → 근무·휴가(myleave/leave)
 const AD_GROUPS: { id: string; name: string; keys: string[] }[] = [
   { id: "field", name: "현장 업무", keys: ["home", "sites", "fault", "inspection", "inspect"] },
   { id: "tech",  name: "자재·기술", keys: ["material", "errorsearch", "manual"] },
@@ -563,7 +561,7 @@ function tabsFor(mode: AccountMode): Tab[] {
   if (mode !== "company_admin") return TABS;
   return [
     ...TABS.map((t) =>
-      t.key === "myleave" ? { ...t, key: "leave", path: "/leave", label: "연차/휴가" } :
+      t.key === "myleave" ? { ...t, key: "leave", path: "/leave", label: "근무·휴가" } :
       t.key === "home" ? { ...t, path: ADMIN_PATH_OVERRIDE.home || t.path } : t
     ),
     // 관리자 모바일 전체메뉴에서도 /settings 로 갈 수 있게 (검사일정 알림 ON/OFF 등)
@@ -578,7 +576,7 @@ function adGroupsFor(tabs: Tab[]): { id: string; name: string; items: Tab[] }[] 
     .map((g) => ({ id: g.id, name: g.name, items: g.keys.map((k) => byKey.get(k)).filter(Boolean) as Tab[] }))
     .filter((g) => g.items.length > 0);
   // 전용 메뉴 애드온(TBM 일지 · 경비·영수증 · 출퇴근) — 켜진 회사만 맨 앞 '애드온' 그룹에 붙는다(TBM → 경비 → 출퇴근 순)
-  const addonItems = [byKey.get("duty"), byKey.get("tbm"), byKey.get("expense"), byKey.get("attendance")].filter(Boolean) as Tab[];
+  const addonItems = [byKey.get("tbm"), byKey.get("expense"), byKey.get("attendance")].filter(Boolean) as Tab[];
   if (addonItems.length > 0) groups.unshift({ id: "addon", name: "애드온", items: addonItems });
   return groups;
 }
@@ -589,7 +587,6 @@ function BottomTabBar({ active, mode, flags }: { active: string; mode: AccountMo
   // 전용 메뉴 애드온(TBM 일지 · 경비·영수증 · 출퇴근) — 스위치가 true 일 때만 전체메뉴 맨 앞에 추가(개인 계정 제외)
   //  · 셋 다 OFF 면 baseTabs 배열을 그대로 넘긴다(기존 화면 변화 0)
   const addonTabs: Tab[] = mode === "personal" ? [] : [
-    ...(flags?.addons?.dutyRoster === true ? [mode === "company_admin" ? DUTY_ADDON_TABS.admin : DUTY_ADDON_TABS.member] : []),
     ...(flags?.addons?.tbm === true ? [mode === "company_admin" ? TBM_ADDON_TABS.admin : TBM_ADDON_TABS.member] : []),
     ...(flags?.addons?.expense === true ? [mode === "company_admin" ? EXPENSE_ADDON_TABS.admin : EXPENSE_ADDON_TABS.member] : []),
     ...(flags?.addons?.attendance === true ? [mode === "company_admin" ? ATTENDANCE_ADDON_TABS.admin : ATTENDANCE_ADDON_TABS.member] : []),
@@ -767,7 +764,7 @@ function AdCompactBar({ active, tabs, mode }: { active: string; tabs: Tab[]; mod
                   {g.items.map((t) => {
                     const on = t.key === active;
                     const fault = t.key === "fault";
-                    const addon = t.key === "attendance" || t.key === "expense" || t.key === "tbm" || t.key === "duty";
+                    const addon = t.key === "attendance" || t.key === "expense" || t.key === "tbm";
                     return (
                       <button
                         key={t.key}

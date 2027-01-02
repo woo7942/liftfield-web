@@ -70,7 +70,7 @@ const WATCH: WatchItem[] = [
   {
     table: 'duty_swap_requests',
     kind: '근무표',
-    path: '/duty/admin?tab=requests',
+    path: '/leave?tab=duty&sub=requests',
     title: (r: any) => `근무표 승인 대기 · ${r.requester_name || '팀원'} → ${r.target_name || '상대'}`,
     body: (r: any) => [r.work_date, r.shift === 'night' ? '숙직' : '당직', r.kind === 'swap' ? '맞교대' : '대타'].filter(Boolean).join(' · '),
   },

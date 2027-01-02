@@ -9654,3 +9654,68 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 .lf-delbtn .ic { font-size: 14px; }
 .lf-delbtn.is-lg { height: 40px; padding: 0 14px; border-radius: 11px; font-size: 13.5px; }
 .lf-delbtn.is-icon { width: 32px; padding: 0; }
+
+/* ============================================================================
+   「근무·휴가」 통합 메뉴 (2027-01-02) — mg-* : 묶음 탭 · 탭 스트립 · 빈 화면
+   · 팀원 /my-leave (내 휴가 | 숙직표) · 관리자 /leave (연차·휴가 | 근무표·숙직표)
+   · 기준 시안: work/ui-audit/duty-menu-mockup/mock-extra.css (.mg-*)
+   ============================================================================ */
+.mg-tabs { display: flex; gap: 5px; padding: 4px; border-radius: 14px; background: #E4EAF1; border: 1px solid #CBD5E1; }
+:root[data-theme="dark"] .mg-tabs { background: #1B2839; border-color: #334155; }
+.mg-tab { flex: 1; min-width: 0; height: 42px; padding: 0 10px; border: 0; border-radius: 11px; background: transparent; color: #475569; font-size: 13.5px; font-weight: 700; letter-spacing: -.2px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; cursor: pointer; }
+:root[data-theme="dark"] .mg-tab { color: #B7C5D6; }
+.mg-tab svg { flex: none; }
+.mg-tab[aria-selected="true"] { background: #2B4257; color: #fff; font-weight: 800; box-shadow: 0 6px 14px -8px rgba(43, 66, 87, .65); }
+:root[data-theme="dark"] .mg-tab[aria-selected="true"] { background: #EEF2F6; color: #1F3245; }
+.mg-tab .mg-cnt { font-size: 10.5px; font-weight: 800; font-family: ui-monospace, monospace; line-height: 17px; padding: 0 6px; border-radius: 9px; background: rgba(43, 66, 87, .12); color: #2B4257; }
+.mg-tab[aria-selected="true"] .mg-cnt { background: rgba(255, 255, 255, .2); color: #fff; }
+:root[data-theme="dark"] .mg-tab .mg-cnt { background: rgba(148, 163, 184, .22); color: #CBD5E1; }
+:root[data-theme="dark"] .mg-tab[aria-selected="true"] .mg-cnt { background: #2B4257; color: #fff; }
+
+/* 팀원: .lm-main 안에서 탭 줄 · 숙직표가 전체 폭 차지 — 내 휴가 내용은 .lm-cols(모바일 display:contents · ≥680px 그리드) */
+.lm-cols { display: contents; }
+.lm-main .lf-duty .emp-wrap { max-width: none; padding: 0 0 120px; }
+@media (min-width: 680px) {
+  .lm-main { display: flex; flex-direction: column; gap: 14px; }
+  .lm-cols { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); grid-template-areas: "hero hero" "cal side"; gap: 14px; align-items: start; }
+}
+
+/* 관리자: 헤더 아래 탭 스트립 (본문과 같은 1400px 정렬) */
+.mg-dbar { background: #fff; border-bottom: 1px solid #E2E8F0; }
+:root[data-theme="dark"] .mg-dbar { background: #1E293B; border-bottom-color: #334155; }
+.mg-dbarin { max-width: 1400px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 14px; }
+.mg-dbar .mg-tabs { width: 520px; max-width: 100%; }
+.mg-dbar .mg-tab { height: 40px; font-size: 13.5px; }
+.mg-dhint { font-size: 12px; font-weight: 600; color: #64748B; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+:root[data-theme="dark"] .mg-dhint { color: #94A3B8; }
+.mg-dhint b { color: #2B4257; }
+:root[data-theme="dark"] .mg-dhint b { color: #CBD5E1; }
+.lv .mg-dbar + .lv-main { padding-top: 14px; }
+
+/* 관리자 통합 탭 안의 숙직표(.lf-duty embedded) — 페이지 껍데기 없이 탭 내용으로 */
+.lf-duty[data-embedded] { min-height: 0; background: transparent; }
+.lf-duty[data-embedded] .adm-main { min-height: 0; }
+.lf-duty[data-embedded] .adm-top { position: static; background: transparent; border-bottom: 0; padding: 0 0 10px; }
+.lf-duty[data-embedded] .adm-body { padding: 0 0 120px; max-width: none; }
+
+/* 빈 화면 — 숙직표를 안 쓰는 회사 (팀원 · 관리자) */
+.mg-empty { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 26px 20px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+:root[data-theme="dark"] .mg-empty { background: #1E293B; border-color: #334155; }
+.mg-empty .ic { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; background: #EEF2F6; color: #2B4257; }
+:root[data-theme="dark"] .mg-empty .ic { background: #2A394E; color: #CBD5E1; }
+.mg-empty h3, .lf-duty .mg-empty h3 { margin: 6px 0 0; font-size: 16px; font-weight: 800; letter-spacing: -.3px; color: #0F172A; }
+:root[data-theme="dark"] .mg-empty h3, :root[data-theme="dark"] .lf-duty .mg-empty h3 { color: #F1F5F9; }
+.mg-empty p, .lf-duty .mg-empty p { margin: 0; font-size: 13px; font-weight: 600; color: #4E5D73; line-height: 1.6; max-width: 430px; }
+:root[data-theme="dark"] .mg-empty p, :root[data-theme="dark"] .lf-duty .mg-empty p { color: #A9BACD; }
+.mg-empty .mg-ebtn, .lf-duty .mg-empty .mg-ebtn { margin-top: 8px; height: 42px; padding: 0 18px; border: 0; border-radius: 11px; background: #2B4257; color: #fff; font-size: 13.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+:root[data-theme="dark"] .mg-empty .mg-ebtn, :root[data-theme="dark"] .lf-duty .mg-empty .mg-ebtn { background: #EEF2F6; color: #1F3245; }
+.mg-empty .mg-ebtn:disabled { opacity: .6; cursor: default; }
+.mg-empty .mg-ehint, .lf-duty .mg-empty .mg-ehint { font-size: 11.5px; font-weight: 600; color: #5F6E84; }
+:root[data-theme="dark"] .mg-empty .mg-ehint, :root[data-theme="dark"] .lf-duty .mg-empty .mg-ehint { color: #9DB0C6; }
+
+@media (max-width: 767px) {
+  .mg-dbarin { padding: 8px 12px; }
+  .mg-dbar .mg-tabs { width: 100%; }
+  .mg-dhint { display: none; }
+  .lv .mg-dbar + .lv-main { padding-top: 10px; }
+}

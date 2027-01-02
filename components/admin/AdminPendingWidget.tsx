@@ -9,12 +9,13 @@
  *   3) 연차/휴가 승인 대기 leave_requests.status = 'pending'  → /leave
  *   4) 미답변 QnA        qna.answer_count = 0            → /qna
  *   5) 검사 지적사항     safety_inspections.status = '미대응' (호기별 최신 검사 기준 · lib/pendingDefects.ts) → /inspect?filter=pending
- *   ── 2027-01-01(73단계) 애드온 4종 — 회사 스위치(companies.feature_flags.addons)가 ON 인 애드온만 조회한다 ──
+ *   ── 2027-01-01(73단계) 애드온 3종 — 회사 스위치(companies.feature_flags.addons)가 ON 인 애드온만 조회한다 ──
  *   6) 경비 승인 대기    expense_claims.status = 'pending'              → /expense/admin?status=pending
- *   7) 근무표 승인 대기  duty_swap_requests.status = 'pending_admin'    → /duty/admin?tab=requests
+ *   ── 2027-01-02 「근무·휴가」 통합 메뉴: 근무표·숙직표는 기본 메뉴 (addons.dutyRoster 스위치 안 읽음) ──
+ *   7) 근무표 승인 대기  duty_swap_requests.status = 'pending_admin'    → /leave?tab=duty&sub=requests
  *   8) TBM 미서명        tbm_logs.status in ('unsig','nophoto') 최근 30일 → /tbm/admin?status=unsig
  *   9) 출퇴근 지각       attendance_records 오늘(KST) + isLateClockIn(clock_in_at) → /attendance/admin?date={오늘}
- *   · OFF 인 애드온은 조회 자체를 건너뛴다 — 기본 OFF 회사는 기존 5종과 100% 동일하다.
+ *   · OFF 인 애드온은 조회 자체를 건너뛴다. 근무표(숙직표)는 기본 메뉴라 기본 메뉴 스위치 members 가 OFF 일 때만 숨긴다.
  *
  * · 닫기(×) 없음 — 접기/펼치기만. 접힘 상태는 localStorage 에 기억.
  * · 0건이면 초록 「✓ 모두 처리됨」 칩 — 단, 조회한 항목이 **모두 성공**했을 때만.
@@ -37,7 +38,7 @@ import { leaveDisplayDays } from "@/lib/korean-holidays";
 import { loadPendingDefects, type PendingDefect } from "@/lib/pendingDefects";
 import { isLateClockIn, isoAddDays, kstDateStr, kstHM } from "@/lib/attendance";
 import { slotLabel } from "@/lib/dutyRoster";
-import { normalizeFeatureFlags } from "@/lib/featureFlags";
+import { isTabKeyHidden, normalizeFeatureFlags } from "@/lib/featureFlags";
 
 // ── 아이콘 (24 그리드) ───────────────────────────────
 const ico = (d: React.ReactNode, s: number, sw = 2) => (
@@ -89,7 +90,7 @@ export type PendingSnapshot = {
   qna: QnaRow[];
   /** 미대응 검사 지적사항 — lib/pendingDefects.ts 기준(호기별 최신 검사 · failRow.status='미대응') */
   inspect: PendingDefect[];
-  /** 애드온 4종 — 회사 스위치가 OFF 인 애드온은 항상 빈 배열(조회 자체를 건너뛴다) */
+  /** 애드온 3종 + 근무표(기본 메뉴) — 스위치가 OFF 인 애드온은 항상 빈 배열(조회 자체를 건너뛴다) */
   expense: ExpenseRow[];
   duty: DutyRow[];
   tbm: TbmRow[];
@@ -151,19 +152,22 @@ async function fetchPending(force = false) {
     }
     const cid = companyId;
 
-    // 애드온 4종 스위치(companies.feature_flags.addons) — OFF 인 애드온은 조회 자체를 건너뛴다.
+    // 애드온 3종 스위치(companies.feature_flags.addons) — OFF 인 애드온은 조회 자체를 건너뛴다.
     //  · 기본 OFF 회사는 기존 5종과 100% 동일 (애드온 쿼리 0)
     //  · flags 조회 실패는 기존 5종 표시를 막지 않는다 (애드온 OFF 로 간주)
-    let addons = { attendance: false, expense: false, tbm: false, dutyRoster: false };
+    //  · 2027-01-02: 근무표(숙직표)는 애드온에서 빠져 기본 메뉴 「근무·휴가」 — 기본 메뉴 스위치 members 가 OFF 일 때만 숨긴다
+    let flagsNorm = normalizeFeatureFlags(null);
     if (cid) {
       try {
         const { data: co } = await supabase.from("companies").select("feature_flags").eq("id", cid).maybeSingle();
-        if (co) addons = normalizeFeatureFlags((co as any).feature_flags).addons;
+        if (co) flagsNorm = normalizeFeatureFlags((co as any).feature_flags);
       } catch { /* flags 조회 실패 → 애드온 OFF 로 간주 */ }
     }
+    const addons = flagsNorm.addons;
+    const dutyOn = !isTabKeyHidden("duty", flagsNorm);
     addonKeysUsed = [
       ...(addons.expense ? (["expense"] as PendingKey[]) : []),
-      ...(addons.dutyRoster ? (["duty"] as PendingKey[]) : []),
+      ...(dutyOn ? (["duty"] as PendingKey[]) : []),
       ...(addons.tbm ? (["tbm"] as PendingKey[]) : []),
       ...(addons.attendance ? (["attendance"] as PendingKey[]) : []),
     ];
@@ -194,11 +198,11 @@ async function fetchPending(force = false) {
       cid
         ? loadPendingDefects(supabase, cid)
         : Promise.resolve({ data: [] as PendingDefect[], error: null }),
-      // ── 애드온 4종 (ON 인 회사만 조회 · OFF 는 none()) ──
+      // ── 애드온 3종 + 근무표(기본 메뉴) ──
       cid && addons.expense
         ? supabase.from("expense_claims").select("*").eq("company_id", cid).eq("status", "pending").order("created_at", { ascending: false })
         : none(),
-      cid && addons.dutyRoster
+      cid && dutyOn
         ? supabase.from("duty_swap_requests").select("*").eq("company_id", cid).eq("status", "pending_admin").order("created_at", { ascending: false })
         : none(),
       cid && addons.tbm
@@ -225,7 +229,7 @@ async function fetchPending(force = false) {
     };
     collect("quote", qRes); collect("material", mRes); collect("leave", lRes); collect("qna", nRes); collect("inspect", dRes);
     if (addons.expense) collect("expense", eRes);
-    if (addons.dutyRoster) collect("duty", duRes);
+    if (dutyOn) collect("duty", duRes);
     if (addons.tbm) collect("tbm", tRes);
     if (addons.attendance) { collect("attendance", aRes); }
 
@@ -408,7 +412,7 @@ export function buildPendingRows(s: PendingSnapshot): PendingRow[] {
     const slot = first.shift === "night" || first.shift === "duty" ? slotLabel(first.shift) : slotLabel("duty");
     const sub = [`${first.requester_name || "팀원"} → ${first.target_name || "상대"}`, `${mdd} ${slot}`.trim()].filter(Boolean).join(" · ")
       + (s.duty.length > 1 ? ` 외 ${s.duty.length - 1}건` : "");
-    rows.push({ key: "duty", label: "근무표 승인 대기", sub, n: s.duty.length, href: "/duty/admin?tab=requests" });
+    rows.push({ key: "duty", label: "근무표 승인 대기", sub, n: s.duty.length, href: "/leave?tab=duty&sub=requests" });
   }
   if (s.tbm.length) {
     const first = s.tbm[0];
