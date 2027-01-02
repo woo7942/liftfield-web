@@ -615,7 +615,7 @@ export default function DutyMemberView({ embedded = false, onHasData }: { embedd
         </div>
       )}
 
-      <TabBar active="myleave" />
+      {!embedded && <TabBar active="myleave" />}
     </div>
   );
 }
