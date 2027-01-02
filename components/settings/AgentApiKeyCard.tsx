@@ -3,7 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 // /settings 「AI 자동화 API 키」 카드 (회사 관리자 전용 · 개인 계정 미표시)
 //  · 상태 배지(활성/체험/읽기 전용) + 최초 관리자 키 받기 배너 + 발급(스코프·만료) + 1회 평문 모달(복사)
-//  · 같은 회사 키 목록(마스킹) · 편집(이름·스코프·만료) · 회수(P1-1 공통 ConfirmSheet) · 최근 감사 로그
+//  · 같은 회사 키 목록(마스킹) · 편집(이름·스코프·만료) · 원버튼 연장(+90일 / +1년) · 회수(P1-1 공통 ConfirmSheet) · 최근 감사 로그
 //  · 모든 요청은 로그인 세션의 access_token 을 Bearer 로 보내고, 응답 평문은 상태에만 두었다가 모달을 닫으면 버린다
 //    (localStorage·sessionStorage 저장 금지).
 // ─────────────────────────────────────────────────────────────
@@ -13,6 +13,13 @@ import UiButton from "@/components/ui/UiButton";
 import { authJsonFetch, AUTH_EXPIRED_MESSAGE } from "@/lib/auth-fetch";
 import { useToast, useConfirm } from "@/components/ui/UiFeedbackProvider";
 import { LF } from "@/lib/ui-tokens";
+import {
+  daysUntilExpiry,
+  kstDateOf,
+  KEY_EXPIRY_ALERT_DAYS,
+  EXTEND_DAYS_SHORT,
+  EXTEND_DAYS_LONG,
+} from "@/lib/api-keys/expiry";
 
 type ScopeOption = { key: string; group: string; label: string; desc: string; locked?: boolean; default?: boolean; phase?: number };
 type KeyView = {
@@ -327,6 +334,25 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
     }
     toast.success("키 설정을 저장했어요.");
     setEditId(null);
+    await load();
+  };
+
+  // ── 원버튼 연장 (+90일 / +1년) — 키 교체 없이 남은 만료일 위에 누적 ──
+  const extendKey = async (k: KeyView, days: number) => {
+    if (busy) return;
+    setBusy(`extend:${k.id}:${days}`);
+    const r = await call<any>(`/api/admin/api-keys/${k.id}`, "PATCH", { extend_days: days });
+    setBusy(null);
+    if (!r.ok) {
+      toast.error(r.data?.error || "키 만료일을 연장하지 못했어요.");
+      if (r.status === 409) await load();
+      return;
+    }
+    const exp = r.data?.key?.expires_at;
+    const expMs = exp ? new Date(exp).getTime() : NaN;
+    const dateLabel = Number.isFinite(expMs) ? kstDateOf(expMs) : "";
+    const cappedNote = r.data?.extension?.capped ? " (최대 3,650일)" : "";
+    toast.success(`${dateLabel}까지 연장했어요.${cappedNote}`);
     await load();
   };
 
@@ -735,6 +761,9 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
             const canEdit = k.status !== "revoked" && (k.role === "field" || k.is_mine) && !!uid;
             const isEditing = editId === k.id;
             const logsOpen = logsKeyId === k.id;
+            const daysLeft = daysUntilExpiry(k.expires_at);
+            const expiringSoon = k.status === "active" && daysLeft !== null && daysLeft >= 0 && daysLeft <= KEY_EXPIRY_ALERT_DAYS;
+            const extBusy = busy === `extend:${k.id}:${EXTEND_DAYS_SHORT}` || busy === `extend:${k.id}:${EXTEND_DAYS_LONG}`;
             return (
               <article key={k.id} className={`lf-ak-key${k.status === "revoked" ? " is-revoked" : ""}`} data-testid={`ak-key-${k.id}`} data-role={k.role} data-status={k.status}>
                 <div className="lf-ak-key-head">
@@ -742,6 +771,9 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
                   <span className="lf-ak-name">{k.name}</span>
                   {k.is_mine && <span className="lf-ak-badge lf-ak-badge--mine">내 키</span>}
                   <span className={`lf-ak-badge lf-ak-badge--${k.status === "active" ? "ok" : k.status === "expired" ? "warn" : "off"}`} data-testid="ak-key-status">{statusLabel(k.status)}</span>
+                  {expiringSoon && (
+                    <span className="lf-ak-badge lf-ak-badge--warn" data-testid="ak-key-expiry-badge" data-days-left={daysLeft}>D-{daysLeft} 만료 임박</span>
+                  )}
                 </div>
                 <div className="lf-ak-mask" data-testid="ak-key-mask">{k.masked}</div>
                 <div className="lf-ak-meta">
@@ -760,6 +792,16 @@ export default function AgentApiKeyCard({ uid, companyId, name, role, superAdmin
                 </div>
 
                 <div className="lf-ak-key-actions">
+                  {canEdit && (
+                    <>
+                      <button type="button" className="lf-ak-mini lf-ak-mini--extend" data-testid="ak-key-extend-90" data-days={EXTEND_DAYS_SHORT} onClick={() => extendKey(k, EXTEND_DAYS_SHORT)} disabled={extBusy}>
+                        {busy === `extend:${k.id}:${EXTEND_DAYS_SHORT}` ? "연장 중…" : "+90일"}
+                      </button>
+                      <button type="button" className="lf-ak-mini lf-ak-mini--extend" data-testid="ak-key-extend-365" data-days={EXTEND_DAYS_LONG} onClick={() => extendKey(k, EXTEND_DAYS_LONG)} disabled={extBusy}>
+                        {busy === `extend:${k.id}:${EXTEND_DAYS_LONG}` ? "연장 중…" : "+1년"}
+                      </button>
+                    </>
+                  )}
                   <button type="button" className="lf-ak-mini" data-testid="ak-key-logs" aria-expanded={logsOpen} onClick={() => toggleLogs(k)}>
                     {logsOpen ? "이력 닫기" : "최근 이력"}
                   </button>

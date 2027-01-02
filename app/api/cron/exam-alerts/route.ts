@@ -430,6 +430,18 @@ async function handle(req: NextRequest) {
     apiMaintenance = { error: e?.message || String(e) };
   }
 
+  // ── API 키 만료 D-7 ~ D-0 알림 (같은 일일 크론에 편승 · 실패해도 본 크론 결과는 그대로) ──
+  //   · 관리자 키: 소유자 + 같은 회사 활성 관리자 / 현장 키: 팀원 본인 + 같은 회사 활성 관리자
+  //   · 하루 같은 키·같은 수신자 1회만 (api_audit_logs action='key.expiry_alert') · dryRun=1 이면 발송 없이 계획만
+  let apiKeyAlerts: any = null;
+  try {
+    const { runApiKeyExpiryAlerts } = await import("@/lib/api-keys/expiryAlerts");
+    apiKeyAlerts = await runApiKeyExpiryAlerts(sb, { dryRun, nowMs: Date.now() });
+  } catch (e: any) {
+    warnings.push(`API 키 만료 알림 훅 실패: ${e?.message || e}`);
+    apiKeyAlerts = { error: e?.message || String(e) };
+  }
+
   return NextResponse.json({
     ok: true,
     dryRun,
@@ -451,6 +463,7 @@ async function handle(req: NextRequest) {
     plans: dryRun ? dryPlans : undefined,
     weekly,
     apiMaintenance,
+    apiKeyAlerts,
   });
 }
 

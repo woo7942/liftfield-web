@@ -8939,6 +8939,8 @@ button.lf-pdfm-row:hover { background: var(--pm-row-hover); border-color: var(--
 .lf-ak-mini:hover { background: var(--lf-bg); }
 .lf-ak-mini:disabled { opacity: .55; cursor: default; }
 .lf-ak-mini--danger { color: var(--lf-danger-text); border-color: var(--lf-danger-line); background: var(--lf-danger-soft); }
+.lf-ak-mini--extend { color: var(--lf-text); border-color: var(--lf-accent-line); background: var(--lf-accent-soft); font-weight: 800; }
+.lf-ak-mini--extend:hover { background: var(--lf-accent-soft); border-color: var(--lf-accent); }
 
 .lf-ak-edit-actions { display: flex; gap: 8px; margin-top: 14px; }
 .lf-ak-logs { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--lf-border); }

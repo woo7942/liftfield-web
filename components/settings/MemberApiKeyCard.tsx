@@ -1,10 +1,11 @@
 "use client";
 // components/settings/MemberApiKeyCard.tsx
 // ─────────────────────────────────────────────────────────────
-// /settings 「내 AI 연동 (현장 키)」 카드 — 회사 팀원(role='member') 전용 · 보안 마스킹 읽기 전용
+// /settings 「내 AI 연동 (현장 키)」 카드 — 회사 팀원(role='member') 전용 · 보안 마스킹 읽기만 + 본인 키 +90일 연장
 //  · GET /api/me/api-key (로그인 세션 access_token 을 Bearer 로) — 본인 현장 키 메타데이터만 받는다
-//  · 원문 키·key_hash 는 서버가 아예 반환하지 않는다 · 이 카드는 조회·MCP 주소 복사만 가능
+//  · 원문 키·key_hash 는 서버가 아예 반환하지 않는다 · 조회·MCP 주소 복사 + 본인 키 1개 +90일 연장(POST /api/my/api-key/extend)
 //    (발급·수정·회수·타 팀원 키 조회 불가)
+//  · 만료 D-7 ~ D-0 키는 주황색 `D-N 만료 임박` 배지·상단 안내로 알리고, 만료된 키도 같은 버튼으로 연장
 //  · 기존 .lf-ak-* 슬레이트 네이비 토큰·다크/라이트·Toast 재사용
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useState } from "react";
@@ -12,6 +13,7 @@ import { useRouter } from "next/navigation";
 import UiButton from "@/components/ui/UiButton";
 import { useToast } from "@/components/ui/UiFeedbackProvider";
 import { authJsonFetch, AUTH_EXPIRED_MESSAGE } from "@/lib/auth-fetch";
+import { daysUntilExpiry, kstDateOf, KEY_EXPIRY_ALERT_DAYS } from "@/lib/api-keys/expiry";
 
 type AccessState = "active" | "readonly" | "expired" | "inactive";
 
@@ -67,7 +69,7 @@ function statusLabel(s: AccessState): string {
   return s === "active" ? "활성" : s === "readonly" ? "읽기 전용" : s === "expired" ? "만료" : "사용 중지";
 }
 function statusTone(s: AccessState): "ok" | "warn" | "off" {
-  return s === "active" ? "ok" : s === "readonly" ? "warn" : "off";
+  return s === "active" ? "ok" : s === "readonly" || s === "expired" ? "warn" : "off";
 }
 
 function IconKey({ s = 14 }: { s?: number }) {
@@ -88,6 +90,7 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
   const [authExpired, setAuthExpired] = useState(false);
   const [data, setData] = useState<MeApiKeyData | null>(null);
   const [mcpOpen, setMcpOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,6 +127,25 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
   const mcpUrl =
     data?.mcp_endpoint ||
     (typeof window !== "undefined" ? `${window.location.origin}/api/ext/v1/mcp` : "https://liftfield.co.kr/api/ext/v1/mcp");
+
+  // ── 팀원 본인 +90일 연장 (본인 현장 키 1개 · 같은 키 그대로) ──
+  const extendKey = async (k: MemberKey) => {
+    if (busy) return;
+    setBusy("extend:" + k.id);
+    const r = await authJsonFetch<any>("/api/my/api-key/extend", { method: "POST", body: { key_id: k.id } });
+    setBusy(null);
+    if (!r.ok) {
+      toast.error(r.data?.error || "현장 키를 연장하지 못했어요.");
+      if (r.status === 409) await load();
+      return;
+    }
+    const exp = r.data?.key?.expires_at ?? r.data?.extension?.expires_at;
+    const expMs = exp ? new Date(exp).getTime() : NaN;
+    const dateLabel = Number.isFinite(expMs) ? kstDateOf(expMs) : "";
+    const cappedNote = r.data?.extension?.capped ? " (최대 3,650일)" : "";
+    toast.success(`${dateLabel}까지 연장했어요.${cappedNote}`);
+    await load();
+  };
 
   const copyMcp = async () => {
     try {
@@ -177,6 +199,12 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
   const readonly = data.api_state === "readonly";
   const inactive = data.api_state === "none";
   const allExpired = hasKey && keys.every((k) => k.access_state === "expired");
+  const keyDays = (k: MemberKey) => {
+    const d = daysUntilExpiry(k.expires_at);
+    return d !== null && k.access_state !== "expired" && d >= 0 && d <= KEY_EXPIRY_ALERT_DAYS ? d : null;
+  };
+  const soonDays = keys.map(keyDays).filter((d): d is number => d !== null);
+  const minSoonDays = soonDays.length > 0 ? Math.min(...soonDays) : null;
 
   return (
     <section className="lf-ak-card" data-testid="member-api-key-card" aria-label="내 AI 연동 (현장 키)">
@@ -194,11 +222,25 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
           <span>구독·체험이 활성 상태가 되면 같은 키로 다시 쓸 수 있어요. 자세한 내용은 관리자에게 문의해 주세요.</span>
         </div>
       )}
+      {minSoonDays !== null && (
+        <div className="lf-ak-banner lf-ak-banner--warn" data-testid="mak-expiry-banner" style={{ marginTop: 0, marginBottom: 12 }}>
+          <b>만료 임박한 현장 키가 있어요 (D-{minSoonDays}).</b>
+          <span>아래 [+90일 연장]을 누르면 같은 키 그대로 90일 더 쓸 수 있어요.</span>
+        </div>
+      )}
+      {minSoonDays === null && allExpired && (
+        <div className="lf-ak-banner lf-ak-banner--warn" data-testid="mak-expired-banner" style={{ marginTop: 0, marginBottom: 12 }}>
+          <b>만료된 현장 키가 있어요.</b>
+          <span>아래 [+90일 연장]을 누르면 같은 키 그대로 90일 더 쓸 수 있어요.</span>
+        </div>
+      )}
 
       {hasKey ? (
         <>
           <div className="lf-ak-list" style={{ marginTop: 0 }} data-testid="mak-key-list">
-            {keys.map((k) => (
+            {keys.map((k) => {
+              const soon = keyDays(k);
+              return (
               <article
                 className="lf-ak-key"
                 key={k.id}
@@ -214,6 +256,9 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
                   >
                     <i aria-hidden>●</i> {statusLabel(k.access_state)}
                   </span>
+                  {soon !== null && (
+                    <span className="lf-ak-badge lf-ak-badge--warn" data-testid="mak-key-expiry-badge" data-days-left={soon}>D-{soon} 만료 임박</span>
+                  )}
                 </div>
                 <div className="lf-ak-mask" data-testid="mak-key-mask">{maskKey(k.key_prefix, k.key_last4)}</div>
                 <div className="lf-ak-meta" data-testid="mak-key-meta">
@@ -222,13 +267,26 @@ export default function MemberApiKeyCard({ uid, companyId }: MemberApiKeyCardPro
                   <span><i>만료</i> {k.expires_at ? fmtDate(k.expires_at) : "없음"}</span>
                   <span><i>마지막 호출</i> {k.last_used_at ? fmtDateTime(k.last_used_at) : "없음"}</span>
                 </div>
+                <div className="lf-ak-key-actions">
+                  <button
+                    type="button"
+                    className="lf-ak-mini lf-ak-mini--extend"
+                    data-testid="mak-key-extend"
+                    data-key-id={k.id}
+                    onClick={() => extendKey(k)}
+                    disabled={busy === "extend:" + k.id}
+                  >
+                    {busy === "extend:" + k.id ? "연장 중…" : "+90일 연장"}
+                  </button>
+                </div>
               </article>
-            ))}
+              );
+            })}
           </div>
 
           {allExpired && (
             <p className="lf-ak-hint" data-testid="mak-expired-note">
-              만료된 현장 키예요. 계속 쓰려면 관리자에게 재발급을 요청해 주세요.
+              만료된 현장 키예요. 각 키의 [+90일 연장] 버튼으로 바로 연장하거나 관리자에게 재발급을 요청해 주세요.
             </p>
           )}
 

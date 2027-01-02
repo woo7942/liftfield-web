@@ -1,10 +1,12 @@
-// PATCH /api/admin/api-keys/{id} — 이름 · Scope · 만료일 변경 (키 원문 변경 없음 · 같은 회사만)
+// PATCH /api/admin/api-keys/{id} — 이름 · Scope · 만료일 변경·연장 (키 원문 변경 없음 · 같은 회사만)
 //  · 관리자 키는 소유자 본인(또는 super_admin)만 수정 · 현장 키는 회사 관리자 누구나(Scope 는 고정 7종)
+//  · expires_in_days = 지금부터 N일로 덮어쓰기 / extend_days = 남은 만료일 위에 N일 누적(이미 만료면 지금부터 · 최대 3,650일)
 import { NextRequest } from 'next/server';
 import { requireCompanyAdmin, adminError, presentKey, daysFromNowIso, keyStatus, type ApiKeyRowView } from '@/lib/api-keys/admin';
 import { NO_STORE_HEADERS } from '@/lib/api-keys/respond';
 import { normalizeScopes, FIELD_SCOPES } from '@/lib/api-keys/scopes';
 import { writeAudit } from '@/lib/api-keys/audit';
+import { computeExtendedExpiry, MAX_KEY_DAYS } from '@/lib/api-keys/expiry';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -66,10 +68,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     upd.scopes = fixed;
   }
-  if (body.expires_in_days !== undefined && body.expires_in_days !== null && body.expires_in_days !== '') {
+  let extension: { days: number; capped: boolean } | null = null;
+  const hasExpiresIn = body.expires_in_days !== undefined && body.expires_in_days !== null && body.expires_in_days !== '';
+  const hasExtend = body.extend_days !== undefined && body.extend_days !== null && body.extend_days !== '';
+  if (hasExpiresIn && hasExtend) {
+    return adminError(422, 'validation_failed', 'expires_in_days 와 extend_days 는 함께 보낼 수 없어요.');
+  }
+  if (hasExpiresIn) {
     const n = Number(body.expires_in_days);
     if (!Number.isFinite(n) || n < 1 || n > 3650) return adminError(422, 'validation_failed', 'expires_in_days 는 1~3650 사이여야 해요.');
     upd.expires_at = daysFromNowIso(Math.floor(n));
+  }
+  if (hasExtend) {
+    const n = Number(body.extend_days);
+    if (!Number.isFinite(n) || n < 1 || n > MAX_KEY_DAYS) return adminError(422, 'validation_failed', `extend_days 는 1~${MAX_KEY_DAYS} 사이여야 해요.`);
+    const ext = computeExtendedExpiry(cur.expires_at, Math.floor(n), Date.now());
+    if (!ext.changed) {
+      return adminError(409, 'cap_reached', `이미 최대 만료일(지금부터 ${MAX_KEY_DAYS.toLocaleString('ko-KR')}일)까지 연장돼 있어요.`);
+    }
+    upd.expires_at = ext.expiresAt;
+    extension = { days: Math.floor(n), capped: ext.capped };
   }
   if (Object.keys(upd).length === 0) return adminError(422, 'validation_failed', '바꿀 값이 없어요.');
 
@@ -103,8 +121,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     target_id: cur.id,
     status_code: 200,
     snapshot_before: { name: cur.name, scopes: cur.scopes, expires_at: cur.expires_at },
-    snapshot_after: { name: next.name, scopes: next.scopes, expires_at: next.expires_at },
+    snapshot_after: {
+      name: next.name,
+      scopes: next.scopes,
+      expires_at: next.expires_at,
+      ...(extension ? { extend_days: extension.days, capped: extension.capped } : {}),
+    },
   });
 
-  return Response.json({ key: presentKey(next, ctx.auth.userId) }, { status: 200, headers: NO_STORE_HEADERS });
+  return Response.json(
+    { key: presentKey(next, ctx.auth.userId), ...(extension ? { extension } : {}) },
+    { status: 200, headers: NO_STORE_HEADERS }
+  );
 }
