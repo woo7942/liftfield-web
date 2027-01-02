@@ -137,6 +137,7 @@ const GENERIC_MATCH = new Set<string>([
   '파주', '교하', '운정', '금촌', '탄현', '야당', '동패', '문발', '일산',
   '승강기', '엘리베이터', '에스컬레이터', '무빙워크', '고장', '수리', '점검', '정지', '도어',
   '안열림', '안닫힘', '문열림', '문닫힘', '소음', '이상', '갇힘', '사람', '전원', '오류',
+  '아울렛', '프리미엄', '신세계', '사이먼',
 ]);
 
 function normalizeSiteKeys(site: QuickSiteInput): string[] {
@@ -343,6 +344,372 @@ function scoreSites(maskedText: string, sites: QuickSite[]): SiteScore[] {
   return scored;
 }
 
+/* ── 구조화 문자(▶ 필드) 파서 — 티케이엘리베이터 콜센터 · MAX 알림 양식 ── */
+// 예: "▶ 현장명/호기 : 파주신세계싸이먼(첼시)아울렛(신세계 사이먼 파주점)/#03", "▶ 접수내용 : …", "▶ 신고자전화번호 : 010-4725-6740"
+//     "▶ 현장명 : 운정와이즈병원", "▶ 호기 : #04", "▶ 고장 발생 층 : 6층 정지", "▶ 고장코드 : 2013"
+// 줄바꿈으로 이어지는 다중 행 값도 한 필드로 묶고, 증상과 무관한 필드(계약상품·주소·최근30일고장정보·담당자 전화 등)는 증상에서 뺀다.
+
+interface StructuredField {
+  label: string;
+  norm: string;
+  value: string;
+  lineStart: number;
+  spanEnd: number;
+}
+
+interface StructuredSms {
+  fields: StructuredField[];
+  nameText: string;
+  addressText: string;
+  unitQuery: UnitQuery | null;
+  unitRange: [number, number] | null;
+  phone: string;
+  phoneRange: [number, number] | null;
+  symptom: string;
+}
+
+function normFieldLabel(label: string): string {
+  return label.replace(/[\s:：]+/g, '').toLowerCase();
+}
+
+function splitLinesWithOffset(raw: string): { text: string; start: number }[] {
+  const out: { text: string; start: number }[] = [];
+  let pos = 0;
+  for (const p of raw.split('\n')) {
+    out.push({ text: p.replace(/\r$/, ''), start: pos });
+    pos += p.length + 1;
+  }
+  return out;
+}
+
+function extractStructuredFields(raw: string): StructuredField[] {
+  const lines = splitLinesWithOffset(raw);
+  const starts: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].text.trim().startsWith('▶')) starts.push(i);
+  }
+  const fields: StructuredField[] = [];
+  for (let k = 0; k < starts.length; k++) {
+    const i = starts[k];
+    const nextIdx = k + 1 < starts.length ? starts[k + 1] : lines.length;
+    const head = lines[i].text.trim().replace(/^▶\s*/, '');
+    const m = /[:：]/.exec(head);
+    let label = head;
+    let firstVal = '';
+    if (m) {
+      label = head.slice(0, m.index);
+      firstVal = head.slice(m.index + 1);
+    }
+    const valLines: string[] = [];
+    if (firstVal.trim()) valLines.push(firstVal.trim());
+    for (let j = i + 1; j < nextIdx; j++) {
+      const t = lines[j].text.trim();
+      if (!t) continue;
+      // 푸터(안내 문구·인사말)는 필드 값에 넣지 않는다
+      if (/^(※|감사합니다|\[Web발신\])/.test(t)) continue;
+      valLines.push(t);
+    }
+    const labelT = label.trim();
+    fields.push({
+      label: labelT,
+      norm: normFieldLabel(labelT),
+      value: valLines.join('\n').replace(/[ \t]+/g, ' ').trim(),
+      lineStart: lines[i].start,
+      spanEnd: nextIdx < lines.length ? lines[nextIdx].start : raw.length,
+    });
+  }
+  return fields;
+}
+
+/** 구조화 호기 토큰 → UnitQuery (#03 · #3 · 03호기 · 3호기 · 3 · 1-4 · 101동 2호기) */
+export function parseUnitToken(tok: string): UnitQuery | null {
+  const t = String(tok || '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  let m = /^#?\s*(\d{1,4})\s*동\s*(\d{1,3})\s*(?:호기?)?$/.exec(t);
+  if (m) {
+    const dong = Number(m[1]);
+    const ho = Number(m[2]);
+    return { kind: 'dongho', raw: m[0].trim(), dong, ho, code: `${dong}-${ho}` };
+  }
+  m = /^#?\s*(\d{1,4})\s*[-–—]\s*(\d{1,3})\s*(?:호기?)?$/.exec(t);
+  if (m) {
+    const dong = Number(m[1]);
+    const ho = Number(m[2]);
+    return { kind: 'code', raw: m[0].trim(), dong, ho, code: `${dong}-${ho}` };
+  }
+  m = /^#?\s*(\d{1,3})\s*(?:호기?)?$/.exec(t);
+  if (m) return { kind: 'ho', raw: m[0].trim(), dong: null, ho: Number(m[1]), code: null };
+  return null;
+}
+
+function cleanStructuredValue(v: string): string {
+  return v.replace(/\s+/g, ' ').trim();
+}
+
+function tidyStructuredSymptom(s: string): string {
+  return String(s)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\s,;:·/+\-]+|[\s,;:·/+\-]+$/g, '');
+}
+
+function buildStructuredSymptom(fields: StructuredField[]): string {
+  const pick = (test: (norm: string) => boolean): StructuredField | null => fields.find((f) => test(f.norm)) || null;
+  const acc = pick((n) => n.includes('접수내용') || n.includes('접수사항'));
+  const req = pick((n) => n.includes('요청내용') || n.includes('요청사항'));
+  const extra = pick((n) => n.includes('고장내용') || n.includes('고장상세'));
+  const floor = pick((n) => n.includes('발생층') || (n.includes('고장') && n.includes('층')));
+  const code = pick((n) => n.includes('고장코드'));
+
+  const parts: string[] = [];
+  for (const f of [acc, req, extra]) {
+    if (!f) continue;
+    const t = cleanStructuredValue(f.value);
+    if (t) parts.push(t);
+  }
+  let out = parts.join(' — ');
+  if (floor) {
+    const t = cleanStructuredValue(floor.value);
+    if (t) out = out ? `${out} — ${t}` : t;
+  }
+  if (code) {
+    const m = /[0-9A-Za-z]+/.exec(cleanStructuredValue(code.value));
+    const c = m ? m[0] : cleanStructuredValue(code.value);
+    if (c) out = out ? `${out} (고장코드 ${c})` : `고장코드 ${c}`;
+  }
+  return tidyStructuredSymptom(out);
+}
+
+function parseStructuredSms(raw: string): StructuredSms | null {
+  if (!raw.includes('▶')) return null;
+  const fields = extractStructuredFields(raw);
+  if (fields.length < 2) return null;
+  const known = fields.some((f) => /현장명|호기|접수내용|요청내용|고장내용|고장코드|고장발생층|신고자/.test(f.norm));
+  if (!known) return null;
+
+  const find = (test: (f: StructuredField) => boolean): StructuredField | null => fields.find(test) || null;
+
+  // ① 현장명 / 호기 — '현장명/호기' 한 필드에 '현장명/호기단위' 로 오거나, 현장명·호기 필드가 따로 온다
+  let nameText = '';
+  let unitToken = '';
+  const nameUnitField = find((f) => f.norm.includes('현장명') && f.norm.includes('호기'));
+  if (nameUnitField) {
+    const v = cleanStructuredValue(nameUnitField.value);
+    const segs = v.split(/[\/|]/);
+    const last = segs.length > 1 ? segs[segs.length - 1].trim() : '';
+    if (last && parseUnitToken(last)) {
+      unitToken = last;
+      nameText = segs.slice(0, -1).join('/').trim();
+    } else {
+      nameText = v;
+    }
+  }
+  if (!nameText) {
+    const nf = find((f) => f.norm.startsWith('현장명') && !f.norm.includes('호기'));
+    if (nf) nameText = cleanStructuredValue(nf.value);
+  }
+  const addrField = find((f) => f.norm === '주소' || f.norm === '현장주소');
+  const addressText = addrField ? cleanStructuredValue(addrField.value) : '';
+  if (!unitToken) {
+    const uf = find((f) => f.norm === '호기' || f.norm === '호기번호' || f.norm === '설비호기');
+    if (uf) unitToken = cleanStructuredValue(uf.value);
+  }
+
+  // ② 신고자 연락처 — '신고자…' 라벨 우선, 없으면 본문 일반 번호(단, '현장 담당자' 줄 제외)
+  const reporterField = find((f) => f.norm.includes('신고자')) || null;
+  let phoneRaw = '';
+  let phoneRange: [number, number] | null = null;
+  if (reporterField) {
+    const p = findPhone(reporterField.value);
+    if (p) {
+      phoneRaw = p.raw;
+      const idx = raw.indexOf(phoneRaw, reporterField.lineStart);
+      if (idx >= 0) phoneRange = [idx, idx + phoneRaw.length];
+    }
+  }
+  if (!phoneRaw) {
+    const managerRanges: [number, number][] = fields
+      .filter((f) => f.norm.includes('담당자'))
+      .map((f) => [f.lineStart, f.spanEnd] as [number, number]);
+    const masked = maskRanges(raw, managerRanges);
+    const p = findPhone(masked);
+    if (p) {
+      phoneRaw = p.raw;
+      phoneRange = [p.start, p.end];
+    }
+  }
+
+  // ③ 호기 — 구조화 토큰 우선, 없으면 본문(접수·요청 내용)의 UNIT_PATTERNS 폴백
+  let unitQuery: UnitQuery | null = null;
+  let unitRange: [number, number] | null = null;
+  if (unitToken) {
+    unitQuery = parseUnitToken(unitToken);
+    if (unitQuery) {
+      const from = nameUnitField ? nameUnitField.lineStart : 0;
+      const idx = raw.indexOf(unitToken, from);
+      if (idx >= 0) unitRange = [idx, idx + unitToken.length];
+    }
+  }
+  if (!unitQuery) {
+    const fbText = fields
+      .filter((f) => /접수내용|요청내용|고장내용|접수사항|요청사항/.test(f.norm))
+      .map((f) => cleanStructuredValue(f.value))
+      .join(' ');
+    if (fbText) {
+      const hit = findUnit(fbText, []);
+      if (hit) unitQuery = hit.q;
+    }
+  }
+
+  return {
+    fields,
+    nameText,
+    addressText,
+    unitQuery,
+    unitRange,
+    phone: phoneRaw,
+    phoneRange,
+    symptom: buildStructuredSymptom(fields),
+  };
+}
+
+interface StructuredKeyScore {
+  score: number;
+  key: string;
+}
+
+const FULL_KEY_BASE = 200;
+
+function scoreKeyText(text: string, site: QuickSite): StructuredKeyScore {
+  if (!text) return { score: 0, key: '' };
+  const { s } = compactMap(text);
+  if (!s) return { score: 0, key: '' };
+  let best: StructuredKeyScore = { score: 0, key: '' };
+  for (const key of site.keys) {
+    if (key.length < 2) continue;
+    if (s.includes(key)) {
+      const sc = FULL_KEY_BASE + key.length;
+      if (sc > best.score) best = { score: sc, key };
+      continue;
+    }
+    const lc = longestCommon(s, key);
+    if (lc.len < 2) continue;
+    const matched = s.slice(lc.aStart, lc.aStart + lc.len);
+    if (GENERIC_MATCH.has(matched)) continue;
+    if (lc.len > best.score) best = { score: lc.len, key: matched };
+  }
+  return best;
+}
+
+function scoreAddressText(text: string, site: QuickSite): StructuredKeyScore {
+  if (!text) return { score: 0, key: '' };
+  let best = scoreKeyText(text, site);
+  const { s } = compactMap(text);
+  const sa = compactMap(site.address || '').s;
+  if (s.length >= 6 && sa.length >= 6) {
+    const lc = longestCommon(s, sa);
+    if (lc.len >= 6) {
+      const matched = s.slice(lc.aStart, lc.aStart + lc.len);
+      if (!/^(경기|서울|인천|강원|충청|전라|경상|제주)(도|북도|남도)?(파주시|파주)?$/.test(matched)) {
+        const sc = Math.min(lc.len, 60);
+        if (sc > best.score) best = { score: sc, key: matched };
+      }
+    }
+  }
+  return best;
+}
+
+function buildStructuredParse(raw: string, sms: StructuredSms, sites: QuickSite[]): QuickParse {
+  const ranked = sites.map((site) => {
+    const n = scoreKeyText(sms.nameText, site);
+    const a = scoreAddressText(sms.addressText, site);
+    return { site, name: n.score, nameKey: n.key, addr: a.score, addrKey: a.key };
+  });
+
+  // ① 현장명으로 먼저 — 현장명 전체 키가 들어 있으면 그 후보들
+  // ② 현장명이 안 되면 주소(건물명·도로명·주소)로 — 주소 전체 키가 들어 있는 후보들
+  // ③ 둘 다 전체 키는 아니면 부분 일치 점수 합으로 (약한 1~3글자 일치는 무시)
+  const nameFull = ranked.filter((r) => r.name >= FULL_KEY_BASE);
+  const addrFull = ranked.filter((r) => r.addr >= FULL_KEY_BASE);
+  let pool: typeof ranked = [];
+  let field: 'name' | 'address' | 'partial' = 'name';
+  if (nameFull.length) {
+    pool = nameFull;
+    field = 'name';
+  } else if (addrFull.length) {
+    pool = addrFull;
+    field = 'address';
+  } else {
+    const maxName = ranked.reduce((m, r) => Math.max(m, r.name), 0);
+    const maxAddr = ranked.reduce((m, r) => Math.max(m, r.addr), 0);
+    if (maxName >= 4 || maxAddr >= 4) {
+      const partial = ranked
+        .map((r) => ({ ...r, total: (r.name >= 4 ? r.name : 0) + (r.addr >= 4 ? r.addr : 0) }))
+        .filter((r) => r.total >= 4);
+      const top = partial.reduce((m, r) => Math.max(m, r.total), 0);
+      pool = partial.filter((r) => r.total === top);
+      field = 'partial';
+    }
+  }
+
+  // 동점이면 주소를 타이브레이커로
+  if (pool.length > 1) {
+    const maxA = pool.reduce((m, r) => Math.max(m, r.addr), 0);
+    if (maxA > 0) {
+      const narrowed = pool.filter((r) => r.addr === maxA);
+      if (narrowed.length >= 1 && narrowed.length < pool.length) pool = narrowed;
+    }
+  }
+  pool = pool.slice().sort((a, b) => b.name - a.name || b.addr - a.addr || a.site.name.localeCompare(b.site.name, 'ko'));
+
+  let state: QuickParseState;
+  let site: QuickSite | null = null;
+  let siteKey: string | null = null;
+  let unit: QuickUnit | null = null;
+  let candidates: QuickParseCandidate[] = [];
+  let unitCandidates: QuickUnit[] = [];
+
+  if (!pool.length) {
+    state = 'site_missing';
+  } else if (pool.length > 1) {
+    state = 'ambiguous';
+    const top = pool[0];
+    siteKey = field === 'address' ? (top.addrKey || top.nameKey) : (top.nameKey || top.addrKey);
+    candidates = pool.slice(0, 3).map((t) => {
+      const r = resolveUnit(t.site, sms.unitQuery);
+      return { site: t.site, unit: r.status === 'ok' ? r.unit : null };
+    });
+  } else {
+    site = pool[0].site;
+    const top = pool[0];
+    siteKey = field === 'address' ? (top.addrKey || top.nameKey) : (top.nameKey || top.addrKey);
+    const r = resolveUnit(site, sms.unitQuery);
+    if (r.status === 'ok') {
+      state = 'ok';
+      unit = r.unit;
+    } else {
+      state = 'unit_missing';
+      unitCandidates = r.candidates;
+    }
+  }
+
+  return {
+    raw,
+    state,
+    phone: sms.phone,
+    phoneRange: sms.phoneRange,
+    unitQuery: sms.unitQuery,
+    unitRange: sms.unitRange,
+    site,
+    siteKey,
+    siteSpan: null,
+    candidates,
+    unit,
+    unitCandidates,
+    symptom: sms.symptom,
+  };
+}
+
 function resolveUnit(site: QuickSite, q: UnitQuery | null): { status: 'ok'; unit: QuickUnit } | { status: 'ambiguous'; candidates: QuickUnit[] } | { status: 'missing'; candidates: QuickUnit[] } {
   if (!q) return { status: 'missing', candidates: [] };
   if (q.kind !== 'ho' && q.dong != null && q.ho != null) {
@@ -385,6 +752,10 @@ export function parseQuickFault(input: string, sites: QuickSite[]): QuickParse {
       site: null, siteKey: null, siteSpan: null, candidates: [], unit: null, unitCandidates: [], symptom: '',
     };
   }
+
+  // 구조화 문자(▶ 필드 · 콜센터/MAX 알림) 전용 경로 — 기존 한 줄 입력은 아래 100% 그대로
+  const structured = parseStructuredSms(raw);
+  if (structured) return buildStructuredParse(raw, structured, sites);
 
   const phone = findPhone(raw);
   const phoneRange: [number, number] | null = phone ? [phone.start, phone.end] : null;
